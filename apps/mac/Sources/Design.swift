@@ -13,9 +13,7 @@ enum Design {
     }
 
     enum Radius {
-        static let control: CGFloat = 8
         static let card: CGFloat = 12
-        static let sheet: CGFloat = 16
     }
 
     static let textColumn: CGFloat = 420

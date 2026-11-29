@@ -12,6 +12,7 @@ mod store;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub use legacy::LegacySummary;
 pub use receive::Conversation;
@@ -163,7 +164,7 @@ impl Core {
         let aci = libsignal_core::Aci::parse_from_service_id_string(&account.aci).ok_or(CoreError::Unlinked)?;
         let device = libsignal_core::DeviceId::try_from(account.device_id).map_err(|_| CoreError::Unlinked)?;
         let roots = receive::trust_roots();
-        let mut backoff = std::time::Duration::from_secs(1);
+        let mut backoff = Duration::from_secs(1);
         loop {
             let headers = AuthenticatedChatHeaders {
                 aci,
@@ -188,7 +189,7 @@ impl Core {
                 Err(CoreError::Unlinked) => return Err(CoreError::Unlinked),
                 Err(e) => log::warn!("receiving: {e}"),
                 Ok(connection) => {
-                    backoff = std::time::Duration::from_secs(1);
+                    backoff = Duration::from_secs(1);
                     let mut tried = std::collections::HashSet::new();
                     if self.fetch_names(&connection, &mut tried).await {
                         listener.conversations_changed();
@@ -219,7 +220,7 @@ impl Core {
                 }
             }
             tokio::time::sleep(backoff).await;
-            backoff = (backoff * 2).min(std::time::Duration::from_secs(60));
+            backoff = (backoff * 2).min(Duration::from_secs(60));
         }
     }
 }
@@ -248,7 +249,7 @@ impl Core {
                 headers: http::HeaderMap::new(),
                 body: None,
             };
-            let Ok(response) = chat.send(request, std::time::Duration::from_secs(10)).await else {
+            let Ok(response) = chat.send(request, Duration::from_secs(10)).await else {
                 continue;
             };
             let name = (response.status == http::StatusCode::OK)

@@ -34,33 +34,32 @@ fn db_error(e: rusqlite::Error) -> SignalProtocolError {
 }
 
 impl Store<'_> {
+    fn blob(&self, sql: &str, params: impl rusqlite::Params) -> Result<Option<Vec<u8>>> {
+        self.db
+            .query_row(sql, params, |r| r.get(0))
+            .optional()
+            .map_err(db_error)
+    }
+
+    fn run(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
+        self.db.execute(sql, params).map(drop).map_err(db_error)
+    }
+
     fn prekey(&self, kinds: &[u8], id: u32) -> Result<Option<Vec<u8>>> {
-        let mut found = None;
         for kind in kinds {
-            found = self
-                .db
-                .query_row(
-                    "SELECT record FROM prekey WHERE identity = ?1 AND kind = ?2 AND id = ?3",
-                    params![self.identity, kind, id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(db_error)?;
-            if found.is_some() {
-                break;
+            let sql = "SELECT record FROM prekey WHERE identity = ?1 AND kind = ?2 AND id = ?3";
+            if let Some(record) = self.blob(sql, params![self.identity, kind, id])? {
+                return Ok(Some(record));
             }
         }
-        Ok(found)
+        Ok(None)
     }
 
     fn save_prekey(&self, kind: u8, id: u32, record: Vec<u8>) -> Result<()> {
-        self.db
-            .execute(
-                "INSERT OR REPLACE INTO prekey VALUES (?1, ?2, ?3, ?4)",
-                params![self.identity, kind, id, record],
-            )
-            .map(drop)
-            .map_err(db_error)
+        self.run(
+            "INSERT OR REPLACE INTO prekey VALUES (?1, ?2, ?3, ?4)",
+            params![self.identity, kind, id, record],
+        )
     }
 }
 
@@ -79,12 +78,10 @@ impl IdentityKeyStore for Store<'_> {
         if existing.as_ref() == Some(identity) {
             return Ok(IdentityChange::NewOrUnchanged);
         }
-        self.db
-            .execute(
-                "INSERT OR REPLACE INTO identity VALUES (?1, ?2)",
-                params![address.name(), identity.serialize().as_ref()],
-            )
-            .map_err(db_error)?;
+        self.run(
+            "INSERT OR REPLACE INTO identity VALUES (?1, ?2)",
+            params![address.name(), identity.serialize().as_ref()],
+        )?;
         Ok(IdentityChange::from_changed(existing.is_some()))
     }
 
@@ -103,13 +100,7 @@ impl IdentityKeyStore for Store<'_> {
     }
 
     async fn get_identity(&self, address: &ProtocolAddress) -> Result<Option<IdentityKey>> {
-        let key: Option<Vec<u8>> = self
-            .db
-            .query_row("SELECT key FROM identity WHERE address = ?1", [address.name()], |r| {
-                r.get(0)
-            })
-            .optional()
-            .map_err(db_error)?;
+        let key = self.blob("SELECT key FROM identity WHERE address = ?1", [address.name()])?;
         key.map(|k| IdentityKey::decode(&k)).transpose()
     }
 }
@@ -128,13 +119,10 @@ impl PreKeyStore for Store<'_> {
     }
 
     async fn remove_pre_key(&mut self, id: PreKeyId) -> Result<()> {
-        self.db
-            .execute(
-                "DELETE FROM prekey WHERE identity = ?1 AND kind = ?2 AND id = ?3",
-                params![self.identity, ONE_TIME, u32::from(id)],
-            )
-            .map(drop)
-            .map_err(db_error)
+        self.run(
+            "DELETE FROM prekey WHERE identity = ?1 AND kind = ?2 AND id = ?3",
+            params![self.identity, ONE_TIME, u32::from(id)],
+        )
     }
 }
 
@@ -181,12 +169,11 @@ impl KyberPreKeyStore for Store<'_> {
             .map_err(db_error)?;
         if one_time == 0 {
             // No OR IGNORE: the constraint failure is what rejects a replayed message.
-            self.db
-                .execute(
-                    "INSERT INTO kyber_use VALUES (?1, ?2, ?3, ?4)",
-                    params![self.identity, id, u32::from(signed_id), base_key.serialize().as_ref()],
-                )
-                .map_err(|_| SignalProtocolError::InvalidState("kyber", "last-resort key reused".into()))?;
+            self.run(
+                "INSERT INTO kyber_use VALUES (?1, ?2, ?3, ?4)",
+                params![self.identity, id, u32::from(signed_id), base_key.serialize().as_ref()],
+            )
+            .map_err(|_| SignalProtocolError::InvalidState("kyber", "last-resort key reused".into()))?;
         }
         Ok(())
     }
@@ -195,61 +182,47 @@ impl KyberPreKeyStore for Store<'_> {
 #[async_trait(?Send)]
 impl SessionStore for Store<'_> {
     async fn load_session(&self, address: &ProtocolAddress) -> Result<Option<SessionRecord>> {
-        let record: Option<Vec<u8>> = self
-            .db
-            .query_row(
-                "SELECT record FROM session WHERE identity = ?1 AND address = ?2 AND device = ?3",
-                params![self.identity, address.name(), u32::from(address.device_id())],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(db_error)?;
+        let sql = "SELECT record FROM session WHERE identity = ?1 AND address = ?2 AND device = ?3";
+        let record = self.blob(
+            sql,
+            params![self.identity, address.name(), u32::from(address.device_id())],
+        )?;
         record.map(|r| SessionRecord::deserialize(&r)).transpose()
     }
 
     async fn store_session(&mut self, address: &ProtocolAddress, record: &SessionRecord) -> Result<()> {
-        self.db
-            .execute(
-                "INSERT OR REPLACE INTO session VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    self.identity,
-                    address.name(),
-                    u32::from(address.device_id()),
-                    record.serialize()?
-                ],
-            )
-            .map(drop)
-            .map_err(db_error)
+        self.run(
+            "INSERT OR REPLACE INTO session VALUES (?1, ?2, ?3, ?4)",
+            params![
+                self.identity,
+                address.name(),
+                u32::from(address.device_id()),
+                record.serialize()?
+            ],
+        )
     }
 }
 
 #[async_trait(?Send)]
 impl SenderKeyStore for Store<'_> {
     async fn store_sender_key(&mut self, sender: &ProtocolAddress, id: Uuid, record: &SenderKeyRecord) -> Result<()> {
-        self.db
-            .execute(
-                "INSERT OR REPLACE INTO sender_key VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    sender.name(),
-                    u32::from(sender.device_id()),
-                    id.as_bytes(),
-                    record.serialize()?
-                ],
-            )
-            .map(drop)
-            .map_err(db_error)
+        self.run(
+            "INSERT OR REPLACE INTO sender_key VALUES (?1, ?2, ?3, ?4)",
+            params![
+                sender.name(),
+                u32::from(sender.device_id()),
+                id.as_bytes(),
+                record.serialize()?
+            ],
+        )
     }
 
     async fn load_sender_key(&mut self, sender: &ProtocolAddress, id: Uuid) -> Result<Option<SenderKeyRecord>> {
-        let record: Option<Vec<u8>> = self
-            .db
-            .query_row(
-                "SELECT record FROM sender_key WHERE address = ?1 AND device = ?2 AND distribution_id = ?3",
-                params![sender.name(), u32::from(sender.device_id()), id.as_bytes()],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(db_error)?;
+        let sql = "SELECT record FROM sender_key WHERE address = ?1 AND device = ?2 AND distribution_id = ?3";
+        let record = self.blob(
+            sql,
+            params![sender.name(), u32::from(sender.device_id()), id.as_bytes()],
+        )?;
         record.map(|r| SenderKeyRecord::deserialize(&r)).transpose()
     }
 }
