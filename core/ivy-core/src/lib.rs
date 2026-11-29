@@ -326,14 +326,19 @@ impl Core {
 
     /// Stores a text message in a one-to-one chat as being sent, so it shows at once; `deliver` sends it.
     /// None for empty text.
-    pub fn queue_text(&self, conversation: i64, text: String) -> Result<Option<i64>, CoreError> {
+    /// `reply_to` makes it a reply quoting that message of the same chat.
+    pub fn queue_text(&self, conversation: i64, text: String, reply_to: Option<i64>) -> Result<Option<i64>, CoreError> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(None);
         }
         let db = self.db.lock().expect("not poisoned");
         Self::check_target(&db, conversation)?;
-        Ok(Some(send::save_outgoing(&db, conversation, text, store::now_ms())?))
+        let message = send::save_outgoing(&db, conversation, text, store::now_ms())?;
+        if let Some(quoted) = reply_to {
+            send::set_quote(&db, message, quoted)?;
+        }
+        Ok(Some(message))
     }
 
     /// Stores a file to send in a one-to-one chat, encrypted at once, with an optional caption; `deliver`
@@ -541,15 +546,22 @@ impl Core {
     }
 
     async fn deliver_queued(&self, message: i64) -> Result<(), CoreError> {
-        let (account, target, body, timestamp) = {
+        let (account, target, body, timestamp, quote) = {
             let db = self.db.lock().expect("not poisoned");
             let (thread, body, timestamp) = send::queued_message(&db, message)?.ok_or(CoreError::Unsupported)?;
             let account = account::load(&db)?.ok_or(CoreError::Unlinked)?;
             let target = send::target(&db, thread, &account.aci)?.ok_or(CoreError::Unsupported)?;
-            (account, target, body, timestamp)
+            let quote = send::quote_of(&db, message, &account.aci)?;
+            (account, target, body, timestamp, quote)
         };
         let attachments = self.upload_attachments(message).await?;
-        let contents = send::contents(&account, &target, &body, attachments, timestamp);
+        let data = proto::service::DataMessage {
+            body: Some(body).filter(|b| !b.is_empty()),
+            attachments,
+            quote,
+            ..Default::default()
+        };
+        let contents = send::wrap(&account, &target, data, None, timestamp);
         self.deliver_to(&account, &target, contents, timestamp).await
     }
 

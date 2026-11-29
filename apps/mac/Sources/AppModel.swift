@@ -186,6 +186,7 @@ final class AppModel: ObservableObject {
     func open(_ conversation: Int64?) {
         selected = conversation
         messages = []
+        replyingTo = nil
         guard let conversation else { return }
         _ = try? core?.markRead(conversation: conversation)
         loadMessages(count: Self.page)
@@ -200,8 +201,14 @@ final class AppModel: ObservableObject {
         hasOlder = older.count == Self.page
     }
 
+    /// The message the composer replies to.
+    @Published var replyingTo: ChatMessage?
+
     func send(_ text: String) {
-        guard let core, let selected, let message = try? core.queueText(conversation: selected, text: text) else { return }
+        guard let core, let selected,
+            let message = try? core.queueText(conversation: selected, text: text, replyTo: replyingTo?.id)
+        else { return }
+        replyingTo = nil
         reloadConversations()
         deliver(message)
     }

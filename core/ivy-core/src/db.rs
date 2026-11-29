@@ -114,6 +114,12 @@ const MIGRATIONS: &[&str] = &[
         author TEXT NOT NULL, sent_at INTEGER NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY (author, sent_at, kind)
     ) WITHOUT ROWID;
 ",
+    "
+    -- A reply's quote as it arrived: who wrote the quoted message ('' for this account), when, and its text.
+    ALTER TABLE message ADD COLUMN quote_author TEXT;
+    ALTER TABLE message ADD COLUMN quote_sent_at INTEGER;
+    ALTER TABLE message ADD COLUMN quote_text TEXT;
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {

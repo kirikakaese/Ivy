@@ -51,22 +51,6 @@ pub fn padded(content: &Content) -> Vec<u8> {
     bytes
 }
 
-/// The message and the transcript for this account's other devices.
-pub fn contents(
-    account: &Account,
-    target: &Target,
-    body: &str,
-    attachments: Vec<crate::proto::service::AttachmentPointer>,
-    timestamp: u64,
-) -> (Vec<u8>, Vec<u8>) {
-    let message = DataMessage {
-        body: Some(body.to_owned()).filter(|b| !b.is_empty()),
-        attachments,
-        ..Default::default()
-    };
-    wrap(account, target, message, None, timestamp)
-}
-
 /// `message` for the chat, as an edit of the own message sent at `edit_of` when given, and its
 /// transcript. Reactions and deletes are data messages too.
 pub fn wrap(
@@ -408,6 +392,41 @@ pub fn save_outgoing(db: &Connection, thread: i64, body: &str, timestamp: u64) -
     Ok(id)
 }
 
+/// Makes `message` a reply to `quoted`, in the same chat, quoting its text as it is now.
+pub fn set_quote(db: &Connection, message: i64, quoted: i64) -> rusqlite::Result<bool> {
+    Ok(db.execute(
+        "UPDATE message SET (quote_author, quote_sent_at, quote_text) =
+             (SELECT author, sent_at, body FROM message q WHERE q.id = ?2 AND q.thread = message.thread AND NOT q.deleted)
+         WHERE id = ?1 AND EXISTS (SELECT 1 FROM message q WHERE q.id = ?2 AND q.thread = message.thread AND NOT q.deleted)",
+        params![message, quoted],
+    )? == 1)
+}
+
+/// The quote to send with `message`, naming this account by `own`.
+pub fn quote_of(
+    db: &Connection,
+    message: i64,
+    own: &str,
+) -> rusqlite::Result<Option<crate::proto::service::data_message::Quote>> {
+    let row: Option<(Option<String>, Option<i64>, Option<String>)> = db
+        .query_row(
+            "SELECT quote_author, quote_sent_at, quote_text FROM message WHERE id = ?1",
+            [message],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Ok(row.and_then(|(author, sent_at, text)| {
+        let author = author?;
+        Some(crate::proto::service::data_message::Quote {
+            id: Some(sent_at? as u64),
+            author_aci: Some(if author.is_empty() { own.to_owned() } else { author }),
+            text,
+            r#type: Some(crate::proto::service::data_message::quote::Type::Normal as i32),
+            ..Default::default()
+        })
+    }))
+}
+
 pub fn set_status(db: &Connection, message: i64, status: u8) -> rusqlite::Result<()> {
     db.execute("UPDATE message SET status = ?2 WHERE id = ?1", params![message, status])
         .map(drop)
@@ -475,6 +494,22 @@ mod tests {
     use super::*;
     use crate::provisioning::LinkKeys;
     use crate::{account, db};
+
+    /// The message and the transcript for this account's other devices.
+    fn contents(
+        account: &Account,
+        target: &Target,
+        body: &str,
+        attachments: Vec<crate::proto::service::AttachmentPointer>,
+        timestamp: u64,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let message = DataMessage {
+            body: Some(body.to_owned()).filter(|b| !b.is_empty()),
+            attachments,
+            ..Default::default()
+        };
+        wrap(account, target, message, None, timestamp)
+    }
 
     const OURS: &str = "00000000-0000-4000-8000-0000000000aa";
     const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
@@ -790,5 +825,29 @@ mod tests {
             (sent.message, sent.edit_message.unwrap().target_sent_timestamp),
             (None, Some(5))
         );
+    }
+
+    #[test]
+    fn a_reply_quotes_a_message_of_its_own_chat() {
+        let (_dir, db, _account) = us();
+        db.execute_batch(&format!(
+            "INSERT INTO thread (service_id) VALUES ('{ALICE}'), ('{OURS}');
+             INSERT INTO message (thread, author, sent_at, received_at, body) VALUES (1, '{ALICE}', 5, 5, 'lunch?'), (2, '{OURS}', 6, 6, 'other chat');"
+        ))
+        .unwrap();
+        let reply = save_outgoing(&db, 1, "yes", 7).unwrap();
+        assert!(!set_quote(&db, reply, 2).unwrap(), "from another chat");
+        assert!(set_quote(&db, reply, 1).unwrap());
+        let quote = quote_of(&db, reply, OURS).unwrap().unwrap();
+        assert_eq!(
+            (quote.id, quote.author_aci.as_deref(), quote.text.as_deref()),
+            (Some(5), Some(ALICE), Some("lunch?"))
+        );
+        let shown = crate::receive::messages(&db, 1, None, 1)
+            .unwrap()
+            .remove(0)
+            .quote
+            .unwrap();
+        assert_eq!((shown.from_me, shown.body.as_str()), (false, "lunch?"));
     }
 }

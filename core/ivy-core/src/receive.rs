@@ -226,6 +226,7 @@ fn thread_id(db: &Connection, chat: &Chat) -> rusqlite::Result<i64> {
 /// Stores a message once; true when it is new.
 fn save_message(
     db: &Connection,
+    own: &str,
     chat: &Chat,
     author: &str,
     message: &DataMessage,
@@ -245,7 +246,21 @@ fn save_message(
         params![thread, author, sent_at as i64, received_at, body],
     )? == 1;
     if added {
-        crate::attachment::save_pointers(db, db.last_insert_rowid(), &message.attachments)?;
+        let id = db.last_insert_rowid();
+        crate::attachment::save_pointers(db, id, &message.attachments)?;
+        if let Some(quote) = &message.quote
+            && let Some(author) = aci_string(quote.author_aci_binary.as_deref(), quote.author_aci.as_deref())
+        {
+            db.execute(
+                "UPDATE message SET quote_author = ?2, quote_sent_at = ?3, quote_text = ?4 WHERE id = ?1",
+                params![
+                    id,
+                    if author == own { "" } else { author.as_str() },
+                    quote.id.unwrap_or_default() as i64,
+                    quote.text.clone().unwrap_or_default()
+                ],
+            )?;
+        }
         if !author.is_empty() {
             db.execute(
                 "INSERT OR IGNORE INTO receipt_out VALUES (?1, ?2, 1)",
@@ -417,7 +432,7 @@ fn apply_or_save(
         return updates::delete(db, author, delete.target_sent_timestamp());
     }
     match chat() {
-        Some(chat) => save_message(db, &chat, author, message, timestamp),
+        Some(chat) => save_message(db, own, &chat, author, message, timestamp),
         None => Ok(false),
     }
 }
@@ -490,6 +505,16 @@ pub struct ChatMessage {
     pub reactions: Vec<updates::ReactionCount>,
     /// An own sent message that can still be edited or deleted for everyone.
     pub changeable: bool,
+    /// The message this one replies to, as quoted when it was written.
+    pub quote: Option<Quote>,
+}
+
+#[derive(uniffi::Record, Debug, PartialEq, Clone)]
+pub struct Quote {
+    pub from_me: bool,
+    /// The quoted message's author's name, if known.
+    pub author: Option<String>,
+    pub body: String,
 }
 
 /// How far an own message got.
@@ -504,7 +529,9 @@ pub enum Receipt {
 pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -> rusqlite::Result<Vec<ChatMessage>> {
     let mut query = db.prepare(
         "SELECT m.id, m.author = '', CASE WHEN t.group_id IS NULL OR m.author = '' THEN NULL
-                ELSE coalesce(r.name, r.e164, '') END, m.body, m.sent_at, m.status, m.receipt, m.edited, m.deleted
+                ELSE coalesce(r.name, r.e164, '') END, m.body, m.sent_at, m.status, m.receipt, m.edited, m.deleted,
+                m.quote_sent_at IS NOT NULL, m.quote_author = '',
+                (SELECT coalesce(name, e164) FROM recipient WHERE service_id = m.quote_author), m.quote_text
          FROM message m JOIN thread t ON t.id = m.thread LEFT JOIN recipient r ON r.service_id = m.author
          WHERE m.thread = ?1 AND (?2 IS NULL OR (m.sent_at, m.id) < (SELECT sent_at, id FROM message WHERE id = ?2))
          ORDER BY m.sent_at DESC, m.id DESC LIMIT ?3",
@@ -532,6 +559,15 @@ pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -
                 deleted: r.get(8)?,
                 reactions: Vec::new(),
                 changeable: false,
+                quote: if r.get(9)? {
+                    Some(Quote {
+                        from_me: r.get(10)?,
+                        author: r.get(11)?,
+                        body: r.get::<_, Option<String>>(12)?.unwrap_or_default(),
+                    })
+                } else {
+                    None
+                },
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()
