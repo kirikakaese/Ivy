@@ -352,6 +352,12 @@ fn try_process(
     if sender == own {
         // From this account's other devices: what was sent there, and what was read there.
         let sync = content.sync_message.unwrap_or_default();
+        // The phone owns the read receipts setting and tells its linked devices when it changes.
+        if let Some(on) = sync.configuration.as_ref().and_then(|c| c.read_receipts)
+            && u32::from(decrypted.sender.device_id()) == 1
+        {
+            changed |= crate::account::set_read_receipts(db, on)?;
+        }
         changed |= updates::read_elsewhere(db, &sync.read, own)?;
         if let Some(sent) = sync.sent {
             let timestamp = sent

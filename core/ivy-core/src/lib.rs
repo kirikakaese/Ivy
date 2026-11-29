@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use account::Account;
 
+pub use account::NotificationPreview;
 pub use attachment::Attachment;
 pub use legacy::LegacySummary;
 pub use receive::{Arrival, ChatMessage, Conversation, MessageStatus, Receipt};
@@ -136,6 +137,12 @@ pub struct Core {
     receipts: tokio::sync::Notify,
 }
 
+#[derive(uniffi::Record, Debug, PartialEq)]
+pub struct Settings {
+    pub read_receipts: bool,
+    pub notification_preview: NotificationPreview,
+}
+
 /// Why a sealed send didn't go out.
 enum SealedError {
     /// The access key was refused (an old profile key): send identified instead.
@@ -217,6 +224,22 @@ impl Core {
             self.receipts.notify_one();
         }
         Ok(changed)
+    }
+
+    /// This device's settings. Read receipts follow the phone, which owns that setting.
+    pub fn settings(&self) -> Result<Settings, CoreError> {
+        let db = self.db.lock().expect("not poisoned");
+        Ok(Settings {
+            read_receipts: account::load(&db)?.is_some_and(|a| a.read_receipts),
+            notification_preview: account::notification_preview(&db)?,
+        })
+    }
+
+    pub fn set_notification_preview(&self, preview: NotificationPreview) -> Result<(), CoreError> {
+        Ok(account::set_notification_preview(
+            &self.db.lock().expect("not poisoned"),
+            preview,
+        )?)
     }
 
     /// Stores a text message in a one-to-one chat as being sent, so it shows at once; `deliver` sends it.
@@ -400,11 +423,16 @@ impl Core {
     /// Sends queued receipts, each tried once while connected: delivery receipts always, read receipts
     /// when the account allows them, and the read sync to this account's other devices.
     async fn send_receipts(&self, chat: &libsignal_net::chat::ChatConnection, account: &Account) {
-        let pending = send::pending_receipts(&self.db.lock().expect("not poisoned")).unwrap_or_default();
+        let (pending, read_receipts) = {
+            let db = self.db.lock().expect("not poisoned");
+            // Loaded again: the phone may have changed the setting since receiving started.
+            let read_receipts = account::load(&db).ok().flatten().is_some_and(|a| a.read_receipts);
+            (send::pending_receipts(&db).unwrap_or_default(), read_receipts)
+        };
         for (author, kind, times) in pending {
             let (receipt, sync) = send::receipt_contents(&author, kind, &times);
             let timestamp = store::now_ms();
-            if (kind == 1 || account.read_receipts)
+            if (kind == 1 || read_receipts)
                 && let Err(e) = self.send_to(chat, account, &author, &receipt, timestamp).await
             {
                 log::warn!("receipt not sent: {e}");

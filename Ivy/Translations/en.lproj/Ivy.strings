@@ -2643,3 +2643,6 @@
 
 /* Shown on an attachment that couldn't be downloaded. */
 "CORE_DOWNLOAD_FAILED" = "Couldn't download";
+
+/* Below the read receipts setting in the new Mac app: the phone owns it. */
+"CORE_READ_RECEIPTS_FROM_PHONE" = "Set on your phone under Settings > Privacy.";

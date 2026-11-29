@@ -66,6 +66,49 @@ pub fn save(db: &mut Connection, account: &Account, aci: &LinkKeys, pni: Option<
     Ok(tx.commit()?)
 }
 
+/// The account as stored, with read receipts set as the phone says.
+pub fn set_read_receipts(db: &Connection, on: bool) -> Result<bool, CoreError> {
+    let Some(mut account) = load(db)? else { return Ok(false) };
+    if account.read_receipts == on {
+        return Ok(false);
+    }
+    account.read_receipts = on;
+    db.execute(
+        "UPDATE kv SET value = ?1 WHERE key = 'account'",
+        [serde_json::to_vec(&account).expect("plain data")],
+    )?;
+    Ok(true)
+}
+
+/// What a notification shows; this device's choice, as in the Swift app.
+#[derive(uniffi::Enum, Debug, PartialEq, Clone, Copy)]
+pub enum NotificationPreview {
+    NameAndMessage,
+    NameOnly,
+    Nothing,
+}
+
+pub fn notification_preview(db: &Connection) -> rusqlite::Result<NotificationPreview> {
+    let value: Option<u8> = db
+        .query_row("SELECT value FROM kv WHERE key = 'notification_preview'", [], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(match value {
+        Some(1) => NotificationPreview::NameOnly,
+        Some(2) => NotificationPreview::Nothing,
+        _ => NotificationPreview::NameAndMessage,
+    })
+}
+
+pub fn set_notification_preview(db: &Connection, preview: NotificationPreview) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO kv VALUES ('notification_preview', ?1)",
+        [preview as u8],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::Account;
@@ -87,5 +130,24 @@ pub(crate) mod tests {
             media_root_backup_key: vec![0; 32],
             read_receipts: false,
         }
+    }
+
+    #[test]
+    fn settings_are_kept() {
+        use rand::TryRngCore as _;
+
+        use super::*;
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = crate::db::open_core(&dir.path().join("core.sqlite"), &[4; crate::db::KEY_SPEC_LEN]).unwrap();
+        let identity = libsignal_protocol::IdentityKeyPair::generate(&mut rand::rngs::OsRng.unwrap_err());
+        let keys = LinkKeys::generate(&identity);
+        save(&mut db, &account(keys.registration_id), &keys, None).unwrap();
+
+        assert!(set_read_receipts(&db, true).unwrap());
+        assert!(!set_read_receipts(&db, true).unwrap());
+        assert!(load(&db).unwrap().unwrap().read_receipts);
+        assert_eq!(notification_preview(&db).unwrap(), NotificationPreview::NameAndMessage);
+        set_notification_preview(&db, NotificationPreview::Nothing).unwrap();
+        assert_eq!(notification_preview(&db).unwrap(), NotificationPreview::Nothing);
     }
 }

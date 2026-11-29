@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     /// The open chat's messages, newest first.
     @Published var messages: [ChatMessage] = []
     @Published var hasOlder = false
+    /// Nil until linked.
+    @Published var settings: Settings?
     private var receiving: Task<Void, Never>?
     private let notifier = Notifier()
 
@@ -134,6 +136,7 @@ final class AppModel: ObservableObject {
         guard let core, receiving == nil else { return }
         notifier.open = { [weak self] in self?.open($0) }
         notifier.start()
+        loadSettings()
         reloadConversations()
         let listener = ConversationsListenerImpl(
             onChange: { [weak self] in
@@ -154,6 +157,16 @@ final class AppModel: ObservableObject {
             } catch {}
             screen = .failed(localized("UNLINKED_WARNING"))
         }
+    }
+
+    func loadSettings() {
+        settings = try? core?.settings()
+        notifier.preview = settings?.notificationPreview ?? .nameAndMessage
+    }
+
+    func setNotificationPreview(_ preview: NotificationPreview) {
+        try? core?.setNotificationPreview(preview: preview)
+        loadSettings()
     }
 
     private func reloadConversations() {

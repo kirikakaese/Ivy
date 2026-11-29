@@ -6,6 +6,7 @@ import UserNotifications
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Opens a chat when its notification is clicked.
     var open: (Int64) -> Void = { _ in }
+    var preview: NotificationPreview = .nameAndMessage
     private let center = UNUserNotificationCenter.current()
 
     func start() {
@@ -13,17 +14,25 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    // shortcut: always name and text, the Swift app's default; the settings slice adds the preview choice.
+    /// Shows as much as the preview setting allows; with nothing, neither who wrote nor what.
     func post(_ arrival: Arrival) {
         let content = UNMutableNotificationContent()
-        content.title = arrival.conversationTitle
-            ?? (arrival.isGroup ? IvyLocalizedString("CORE_GROUP_UNNAMED") : localized("UNKNOWN_USER"))
-        if let sender = arrival.sender {
-            content.subtitle = sender
+        if preview == .nothing {
+            content.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
+        } else {
+            content.title = arrival.conversationTitle
+                ?? (arrival.isGroup ? IvyLocalizedString("CORE_GROUP_UNNAMED") : localized("UNKNOWN_USER"))
+            if let sender = arrival.sender {
+                content.subtitle = sender
+            }
         }
-        content.body = arrival.body.isEmpty ? localized("ATTACHMENT_LABEL") : arrival.body
+        if preview == .nameAndMessage {
+            content.body = arrival.body.isEmpty ? localized("ATTACHMENT_LABEL") : arrival.body
+        } else {
+            content.body = localized("APN_Message")
+        }
         content.sound = .default
-        content.threadIdentifier = String(arrival.conversation)
+        content.threadIdentifier = preview == .nothing ? "" : String(arrival.conversation)
         content.userInfo = ["conversation": arrival.conversation]
         center.add(UNNotificationRequest(identifier: String(arrival.message), content: content, trigger: nil))
     }
