@@ -6,10 +6,10 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 
 use crate::proto::service::{DataMessage, data_message, receipt_message, sync_message};
 
-/// The message `author` ('' for this account) sent at `sent_at`, and its chat.
+/// The message `author` ('' for this account) sent at `sent_at`, or last edited at it, and its chat.
 fn find(db: &Connection, author: &str, sent_at: u64) -> rusqlite::Result<Option<(i64, i64)>> {
     db.query_row(
-        "SELECT id, thread FROM message WHERE author = ?1 AND sent_at = ?2",
+        "SELECT id, thread FROM message WHERE author = ?1 AND (sent_at = ?2 OR edited_at = ?2) LIMIT 1",
         params![author, sent_at as i64],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
@@ -122,8 +122,12 @@ pub fn edit(db: &Connection, author: &str, sent_at: u64, new: &DataMessage) -> r
         return Ok(false);
     };
     Ok(db.execute(
-        "UPDATE message SET body = ?2, edited = 1 WHERE id = ?1 AND deleted = 0",
-        params![message, new.body.clone().unwrap_or_default()],
+        "UPDATE message SET body = ?2, edited = 1, edited_at = coalesce(?3, edited_at) WHERE id = ?1 AND deleted = 0",
+        params![
+            message,
+            new.body.clone().unwrap_or_default(),
+            new.timestamp.map(|t| t as i64)
+        ],
     )? == 1)
 }
 
@@ -133,6 +137,8 @@ pub struct Target {
     /// '' for this account.
     pub author: String,
     pub sent_at: u64,
+    /// The timestamp others know it by now: the latest edit's, or `sent_at`.
+    pub latest: u64,
     pub deleted: bool,
     pub my_reaction: Option<String>,
 }
@@ -152,7 +158,8 @@ pub fn recent(sent_at: u64) -> bool {
 
 pub fn target(db: &Connection, message: i64) -> rusqlite::Result<Option<Target>> {
     db.query_row(
-        "SELECT thread, author, sent_at, deleted, (SELECT emoji FROM reaction WHERE message = ?1 AND author = '')
+        "SELECT thread, author, sent_at, deleted, (SELECT emoji FROM reaction WHERE message = ?1 AND author = ''),
+                coalesce(edited_at, sent_at)
          FROM message WHERE id = ?1",
         [message],
         |r| {
@@ -162,6 +169,7 @@ pub fn target(db: &Connection, message: i64) -> rusqlite::Result<Option<Target>>
                 sent_at: r.get::<_, i64>(2)? as u64,
                 deleted: r.get(3)?,
                 my_reaction: r.get(4)?,
+                latest: r.get::<_, i64>(5)? as u64,
             })
         },
     )
@@ -275,6 +283,28 @@ mod tests {
         assert!(delete(&db, BOB, 20).unwrap());
         assert_eq!(row(&db, 2), (String::new(), 0, true, true));
         assert!(!edit(&db, BOB, 20, &new).unwrap());
+    }
+
+    #[test]
+    fn an_edited_message_is_found_by_the_edits_timestamp() {
+        let (_dir, db) = chat_with_bob();
+        let first = DataMessage {
+            body: Some("his, fixed".into()),
+            timestamp: Some(25),
+            ..Default::default()
+        };
+        assert!(edit(&db, BOB, 20, &first).unwrap());
+        // A second edit names the message by the first edit's timestamp, as Signal does.
+        let second = DataMessage {
+            body: Some("his, fixed again".into()),
+            timestamp: Some(30),
+            ..Default::default()
+        };
+        assert!(edit(&db, BOB, 25, &second).unwrap());
+        assert_eq!(row(&db, 2).0, "his, fixed again");
+        assert_eq!(target(&db, 2).unwrap().unwrap().latest, 30);
+        assert!(delete(&db, BOB, 30).unwrap(), "a delete names the latest edit");
+        assert_eq!(row(&db, 2), (String::new(), 0, true, true));
     }
 
     #[test]

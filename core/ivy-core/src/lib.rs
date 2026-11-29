@@ -245,7 +245,7 @@ impl Core {
                     emoji: Some(emoji),
                     remove: Some(remove),
                     target_author_aci: Some(author.clone()),
-                    timestamp: Some(original.sent_at),
+                    timestamp: Some(original.latest),
                     ..Default::default()
                 };
                 Ok((
@@ -277,7 +277,7 @@ impl Core {
                     body: Some(text),
                     ..Default::default()
                 };
-                Ok((new, Some(original.sent_at)))
+                Ok((new, Some(original.latest)))
             },
             |db, _, original, sent| updates::edit(db, "", original.sent_at, sent),
         )
@@ -293,7 +293,7 @@ impl Core {
                     return Err(CoreError::Unsupported);
                 }
                 let delete = proto::service::data_message::Delete {
-                    target_sent_timestamp: Some(original.sent_at),
+                    target_sent_timestamp: Some(original.latest),
                 };
                 Ok((
                     proto::service::DataMessage {
@@ -478,6 +478,14 @@ impl Core {
                                     let db = self.db.lock().expect("not poisoned");
                                     receive::process(&db, &account, &envelope, server_delivery_timestamp, &roots)
                                 };
+                                let changed = match changed {
+                                    Ok(changed) => changed,
+                                    // Not acknowledged: reconnecting makes the server deliver it again.
+                                    Err(e) => {
+                                        log::warn!("not stored, receiving again later: {e}");
+                                        break;
+                                    }
+                                };
                                 // Only after it is stored, so a crash before this means it is delivered again.
                                 let _ = send_ack(http::StatusCode::OK);
                                 if changed {
@@ -584,8 +592,10 @@ impl Core {
             let chat = send::target(&db, original.thread, &account.aci)?.ok_or(CoreError::Unsupported)?;
             (account, chat, original)
         };
-        let (data, edit_of) = build(&account, &original)?;
+        let (mut data, edit_of) = build(&account, &original)?;
         let timestamp = store::now_ms();
+        // Applied here as it is sent: an edit takes this timestamp.
+        data.timestamp = Some(timestamp);
         let contents = send::wrap(&account, &chat, data.clone(), edit_of, timestamp);
         self.deliver_to(&account, &chat, contents, timestamp).await?;
         apply(&self.db.lock().expect("not poisoned"), &account, &original, &data)?;

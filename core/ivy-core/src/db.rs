@@ -120,6 +120,12 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE message ADD COLUMN quote_sent_at INTEGER;
     ALTER TABLE message ADD COLUMN quote_text TEXT;
 ",
+    "
+    -- An edited message takes the edit's timestamp, as in Signal: later edits, deletes, reactions and
+    -- receipts may name it by either.
+    ALTER TABLE message ADD COLUMN edited_at INTEGER;
+    CREATE INDEX message_by_edit ON message (author, edited_at);
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {

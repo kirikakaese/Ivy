@@ -11,7 +11,7 @@ use libsignal_protocol::{
 };
 use prost::Message as _;
 use rand::{TryRngCore as _, rngs::OsRng};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension as _, params};
 use zkgroup::groups::{GroupMasterKey, GroupSecretParams};
 
 use crate::CoreError;
@@ -299,21 +299,23 @@ pub(crate) fn remember(
 }
 
 /// Decrypts one envelope and stores what it says. True when the conversation list changed.
-/// Errors are logged and swallowed: the envelope is acknowledged either way, or the server
-/// would deliver it again forever.
+/// A database error is returned: nothing was stored, so the envelope must not be acknowledged and
+/// the server delivers it again. Any other error is logged and swallowed: the envelope is
+/// acknowledged, or the server would deliver it again forever.
 pub fn process(
     db: &Connection,
     account: &Account,
     envelope: &[u8],
     server_time: Timestamp,
     roots: &[PublicKey],
-) -> bool {
+) -> Result<bool, CoreError> {
     match try_process(db, account, envelope, server_time, roots) {
-        Ok(changed) => changed,
+        Ok(changed) => Ok(changed),
+        Err(e @ CoreError::Database(_)) => Err(e),
         Err(e) => {
             // shortcut: no retry receipt is sent, so the sender doesn't resend; add with the send slice.
             log::warn!("dropped an envelope: {e}");
-            false
+            Ok(false)
         }
     }
 }
@@ -341,7 +343,11 @@ fn try_process(
         local_name,
         DeviceId::try_from(account.device_id).map_err(|_| CoreError::InvalidProvisioning)?,
     );
-    let protocol_error = |e: SignalProtocolError| CoreError::Network(format!("decrypt: {e}"));
+    let protocol_error = |e: SignalProtocolError| match e {
+        // The stores failed to read or write: nothing about the message is wrong.
+        SignalProtocolError::InvalidState("database", e) => CoreError::Database(e),
+        e => CoreError::Network(format!("decrypt: {e}")),
+    };
 
     let tx = db.unchecked_transaction()?;
     let Some(decrypted) = decrypt(&store, account, &envelope, &local, server_time, roots).map_err(protocol_error)?
@@ -407,13 +413,41 @@ fn try_process(
         if let Some(message) = content.data_message.as_ref() {
             remember(db, &sender, decrypted.e164.as_deref(), message.profile_key.as_deref())?;
             let timestamp = message.timestamp.or(envelope.timestamp).unwrap_or_default();
-            changed |= apply_or_save(db, own, &sender, message, timestamp, || {
-                Some(group_of(message).unwrap_or(Chat::Contact(sender.clone())))
-            })?;
+            let group = group_of(message);
+            if may_post(db, group.as_ref(), &sender)? {
+                changed |= apply_or_save(db, own, &sender, message, timestamp, || {
+                    Some(group.unwrap_or(Chat::Contact(sender.clone())))
+                })?;
+            } else {
+                log::warn!("dropped a group message from someone who isn't a member");
+            }
         }
     }
     tx.commit()?;
     Ok(changed)
+}
+
+/// Whether `sender` may write in `chat`. Everyone may in a one-to-one chat. In a group they must be a
+/// member, unless its members aren't known yet or the message names a newer revision than the one on
+/// record (they may have just joined; the newer state is fetched next).
+fn may_post(db: &Connection, chat: Option<&Chat>, sender: &str) -> rusqlite::Result<bool> {
+    let Some(Chat::Group { id, revision, .. }) = chat else {
+        return Ok(true);
+    };
+    let known: Option<(i64, bool, bool)> = db
+        .query_row(
+            "SELECT fetched_revision,
+                    EXISTS (SELECT 1 FROM group_member WHERE thread = thread.id),
+                    EXISTS (SELECT 1 FROM group_member WHERE thread = thread.id AND service_id = ?2)
+             FROM thread WHERE group_id = ?1",
+            params![id.as_slice(), sender],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Ok(match known {
+        Some((fetched, true, member)) if i64::from(*revision) <= fetched => member,
+        _ => true,
+    })
 }
 
 /// A reaction or a delete for everyone applies to an earlier message; anything else is a new one.
@@ -656,6 +690,17 @@ pub(crate) mod tests {
     use crate::proto::service::{GroupContextV2, SyncMessage, data_message, sync_message};
     use crate::{account, db, provisioning::LinkKeys};
 
+    /// What a test expects most: the envelope was processed, without a database error.
+    fn process(
+        db: &Connection,
+        account: &Account,
+        envelope: &[u8],
+        server_time: Timestamp,
+        roots: &[PublicKey],
+    ) -> bool {
+        super::process(db, account, envelope, server_time, roots).unwrap()
+    }
+
     const OURS: &str = "00000000-0000-4000-8000-0000000000aa";
     const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
     const BOB: &str = "00000000-0000-4000-8000-0000000000b0";
@@ -794,6 +839,25 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_database_error_leaves_the_envelope_unacknowledged() {
+        let us = us();
+        let mut alice = sender(&us, ALICE, IdentityKeyPair::generate(&mut OsRng.unwrap_err())).await;
+        let content = Content {
+            data_message: Some(text("hi", 1_700_000_000_000)),
+            ..Default::default()
+        };
+        let envelope = session_envelope(&mut alice, ALICE, &content).await;
+        us.db.pragma_update(None, "query_only", true).unwrap();
+        assert!(matches!(
+            super::process(&us.db, &us.account, &envelope, time(), &trust_roots()),
+            Err(CoreError::Database(_))
+        ));
+        // Delivered again once the database works: stored then.
+        us.db.pragma_update(None, "query_only", false).unwrap();
+        assert!(process(&us.db, &us.account, &envelope, time(), &trust_roots()));
+    }
+
+    #[tokio::test]
     async fn sealed_group_message_checks_the_trust_root() {
         let us = us();
         let mut rng = OsRng.unwrap_err();
@@ -870,6 +934,19 @@ pub(crate) mod tests {
         crate::groups::save_state(&us.db, thread, &state).unwrap();
         assert!(crate::groups::stale(&us.db).unwrap().is_empty());
         assert_eq!(conversations(&us.db).unwrap()[0].title.as_deref(), Some("Climbing"));
+
+        // Someone who isn't a member at the known revision can't post into the group.
+        let group = |revision| Chat::Group {
+            id: GroupSecretParams::derive_from_master_key(GroupMasterKey::new([7; 32])).get_group_identifier(),
+            master_key: [7; 32],
+            revision,
+        };
+        assert!(may_post(&us.db, Some(&group(1)), ALICE).unwrap());
+        assert!(!may_post(&us.db, Some(&group(1)), BOB).unwrap());
+        assert!(
+            may_post(&us.db, Some(&group(2)), BOB).unwrap(),
+            "a newer revision may have added them"
+        );
     }
 
     #[tokio::test]
