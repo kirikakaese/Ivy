@@ -199,6 +199,10 @@ public final class IvyStarManager {
     }
 
     func linksToMessage(timestamp: UInt64) -> Bool {
+        // Only the main app keeps the stars in memory; extensions read the store.
+        guard CurrentAppContext().isMainApp else {
+            return IvyStarStore.all(store: store).contains { $0.message.timestamp == timestamp }
+        }
         lock.lock()
         defer { lock.unlock() }
         return starredMessages.contains { $0.timestamp == timestamp }

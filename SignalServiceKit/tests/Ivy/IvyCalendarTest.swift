@@ -305,4 +305,19 @@ final class IvyCalendarTest: XCTestCase {
         XCTAssertEqual(scheduled.first?.start, date(2026, 10, 19, 19))
         XCTAssertEqual(scheduled.first?.alertAt, date(2026, 10, 19, 18, 30))
     }
+
+    func testAnAllDayEventTodayKeepsItsMorningAlert() {
+        let birthday = IvyEvent(
+            title: "Birthday",
+            startAt: date(2026, 10, 17),
+            endAt: date(2026, 10, 17),
+            isAllDay: true,
+            recurrence: IvyRecurrence(frequency: .yearly),
+            alertMinutes: 0,
+        )
+        let early = IvyEventNotifications.scheduled([birthday], after: date(2026, 10, 17, 7), calendar: calendar)
+        XCTAssertEqual(early.first?.alertAt, date(2026, 10, 17, IvyTask.allDayReminderHour), "today's alert, not next year's")
+        let late = IvyEventNotifications.scheduled([birthday], after: date(2026, 10, 17, 10), calendar: calendar)
+        XCTAssertEqual(late.first?.start, date(2027, 10, 17), "after the alert, the next occurrence")
+    }
 }

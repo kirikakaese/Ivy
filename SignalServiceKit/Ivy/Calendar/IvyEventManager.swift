@@ -91,8 +91,13 @@ public final class IvyEventManager {
 
     func linksToMessage(timestamp: UInt64) -> Bool {
         sourceLock.lock()
-        defer { sourceLock.unlock() }
-        return sourceTimestamps?.contains(timestamp) == true
+        let cached = sourceTimestamps
+        sourceLock.unlock()
+        // As for tasks: the main app keeps the timestamps, extensions read the store.
+        if let cached, CurrentAppContext().isMainApp {
+            return cached.contains(timestamp)
+        }
+        return IvyEventStore.all(store: store).contains { $0.source?.message.timestamp == timestamp }
     }
 
     func removeSources(_ messages: Set<IvyMessageReference>) {
@@ -120,6 +125,23 @@ public enum IvyMessageLinks {
             let thread = message.thread(tx: tx),
             let reference = IvyMessageReference(message: message, thread: thread)
         else {
+            return
+        }
+        guard CurrentAppContext().isMainApp else {
+            // Extensions keep no managers: the stores change directly, and the app picks it up as it does
+            // any change from another process.
+            tx.addSyncCompletion {
+                let store = IvyData.shared?.store
+                if linkedFromTask {
+                    _ = IvyTaskStore.removeSources([reference], store: store)
+                }
+                if linkedFromEvent {
+                    _ = IvyEventStore.removeSources([reference], store: store)
+                }
+                if isStarred {
+                    IvyStarStore.delete(message: reference, store: store)
+                }
+            }
             return
         }
         tx.addSyncCompletion {
@@ -175,14 +197,29 @@ public enum IvyEventNotifications {
                 continue
             }
             let lead = TimeInterval(minutes * 60)
-            // The first occurrence whose alert is still ahead.
-            guard let start = event.nextStart(onOrAfter: now.addingTimeInterval(lead), calendar: calendar) else {
+            let allDayAtStart = event.isAllDay && minutes == 0
+            func alert(for start: Date) -> Date {
+                guard allDayAtStart else {
+                    return start.addingTimeInterval(-lead)
+                }
+                return calendar.date(bySettingHour: IvyTask.allDayReminderHour, minute: 0, second: 0, of: start) ?? start
+            }
+            // The first occurrence whose alert is still ahead. An all-day event's "at start" alert comes at 9:00,
+            // after its day began, so today's occurrence still counts until then.
+            let from = allDayAtStart ? calendar.startOfDay(for: now) : now.addingTimeInterval(lead)
+            guard var start = event.nextStart(onOrAfter: from, calendar: calendar) else {
                 continue
             }
-            var alertAt = start.addingTimeInterval(-lead)
-            if event.isAllDay, minutes == 0 {
-                alertAt = calendar.date(bySettingHour: IvyTask.allDayReminderHour, minute: 0, second: 0, of: start) ?? start
+            if alert(for: start) <= now {
+                guard
+                    let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)),
+                    let next = event.nextStart(onOrAfter: nextDay, calendar: calendar)
+                else {
+                    continue
+                }
+                start = next
             }
+            let alertAt = alert(for: start)
             if alertAt > now {
                 result.append((event, start, alertAt))
             }

@@ -274,14 +274,4 @@ public final class IvyReminderManager {
         }
         return result
     }
-
-    /// Chats with any open reminder, for the marker in the chat list.
-    public func chatsWithReminders() -> Set<IvyChatReference> {
-        return Set(openReminders().map(\.chat))
-    }
-
-    /// Messages with an open reminder, for the marker on the message.
-    public func messagesWithReminders() -> Set<IvyMessageReference> {
-        return Set(openReminders().compactMap(\.message))
-    }
 }

@@ -142,10 +142,14 @@ public final class IvyTaskManager {
 
     func linksToMessage(timestamp: UInt64) -> Bool {
         sourceLock.lock()
-        defer { sourceLock.unlock() }
-        // Nil until `start()`, which the main app calls at launch; tests and
-        // extensions don't keep tasks.
-        return sourceTimestamps?.contains(timestamp) == true
+        let cached = sourceTimestamps
+        sourceLock.unlock()
+        // Nil until `start()`, which only the main app calls; extensions read the store each time, since the
+        // app may have changed it meanwhile.
+        if let cached, CurrentAppContext().isMainApp {
+            return cached.contains(timestamp)
+        }
+        return IvyTaskStore.all(store: store).contains { $0.source?.message.timestamp == timestamp }
     }
 
     func removeSources(_ messages: Set<IvyMessageReference>) {

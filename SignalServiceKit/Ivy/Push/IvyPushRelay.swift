@@ -133,13 +133,6 @@ public final class IvyPushRelay {
         return relayURL(from: host)
     }
 
-    /// Whether the user turned instant notifications off.
-    public var isOptedOut: Bool {
-        SSKEnvironment.shared.databaseStorageRef.read { tx in
-            store.getBool(Self.optedOutKey, defaultValue: false, transaction: tx)
-        }
-    }
-
     private func setOptedOut(_ optedOut: Bool) async {
         await SSKEnvironment.shared.databaseStorageRef.awaitableWrite { tx in
             self.store.setBool(optedOut, key: Self.optedOutKey, transaction: tx)
