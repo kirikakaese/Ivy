@@ -134,8 +134,10 @@ pub fn decrypt(secret: &GroupSecretParams, group: &Group) -> GroupState {
     }
 }
 
+/// One transaction: a large group is one disk flush, and a crash never leaves it without members.
 pub fn save_state(db: &Connection, thread: i64, state: &GroupState) -> rusqlite::Result<()> {
-    db.execute(
+    let tx = db.unchecked_transaction()?;
+    tx.execute(
         "UPDATE thread SET title = ?2, fetched_revision = ?3, revision = max(revision, ?3) WHERE id = ?1",
         params![thread, state.title, state.revision],
     )?;
@@ -149,7 +151,7 @@ pub fn save_state(db: &Connection, thread: i64, state: &GroupState) -> rusqlite:
     for (member, key) in &state.profile_keys {
         crate::receive::remember(db, member, None, Some(key))?;
     }
-    Ok(())
+    tx.commit()
 }
 
 /// Groups whose state is older than the newest revision a message mentioned.

@@ -4,6 +4,7 @@ mod account;
 mod attachment;
 mod db;
 mod groups;
+mod keys;
 mod legacy;
 mod link;
 mod net;
@@ -60,6 +61,8 @@ pub enum CoreError {
     Unlinked,
     #[error("the contact's safety number changed; sending again works in a moment")]
     IdentityChanged,
+    #[error("the recipient is no longer on Signal")]
+    NoLongerOnSignal,
     #[error("not possible yet in this version")]
     Unsupported,
 }
@@ -205,6 +208,28 @@ impl Core {
         let mut db = self.db.lock().expect("not poisoned");
         account::save(&mut db, &linked.account, &linked.aci_keys, linked.pni_keys.as_ref())?;
         Ok((&linked.account).into())
+    }
+
+    /// Forgets everything this installation holds, as Signal does when a device is unlinked, so it can be
+    /// linked again. The database key stays.
+    pub fn reset(&self) -> Result<(), CoreError> {
+        {
+            let db = self.db.lock().expect("not poisoned");
+            let tables = db
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")?
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let tx = db.unchecked_transaction()?;
+            for table in tables {
+                tx.execute(&format!("DELETE FROM \"{table}\""), [])?;
+            }
+            tx.commit()?;
+        }
+        *self.chat.lock().expect("not poisoned") = None;
+        match std::fs::remove_dir_all(&self.files) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(CoreError::Database(format!("attachments: {e}"))),
+            _ => Ok(()),
+        }
     }
 
     /// A page of a chat's messages, newest first; pass the oldest shown message's id for the page before it.
@@ -458,6 +483,9 @@ impl Core {
                         listener.conversations_changed();
                     }
                     self.send_receipts(&connection, &account).await;
+                    if let Err(e) = self.refresh_keys(&connection, &account).await {
+                        log::warn!("prekeys not refreshed: {e}");
+                    }
                     loop {
                         let event = tokio::select! {
                             event = inbox.recv() => event,
@@ -808,9 +836,16 @@ impl Core {
         };
         let mut failure = None;
         for name in recipients {
-            if let Err(e) = self.send_to(&chat, account, name, &message, timestamp, true).await {
-                log::warn!("not delivered to a recipient: {e}");
-                failure.get_or_insert(e);
+            match self.send_to(&chat, account, name, &message, timestamp, true).await {
+                Ok(()) => {}
+                // A member who deleted their account can't get it; the others did.
+                Err(CoreError::NoLongerOnSignal) if matches!(target, send::Target::Group { .. }) => {
+                    log::warn!("a group member is no longer on Signal");
+                }
+                Err(e) => {
+                    log::warn!("not delivered to a recipient: {e}");
+                    failure.get_or_insert(e);
+                }
             }
         }
         self.send_identified(&chat, account, &account.aci, &transcript, timestamp, true, true)
@@ -865,6 +900,57 @@ impl Core {
             404 => Err(CoreError::Network("not found".into())),
             status => Err(CoreError::Network(format!("{path}: {status}"))),
         }
+    }
+
+    /// `PUT` of a JSON body on the authenticated connection.
+    async fn put(
+        chat: &libsignal_net::chat::ChatConnection,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<(), CoreError> {
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("application/json"),
+        );
+        let request = libsignal_net::chat::Request {
+            method: http::Method::PUT,
+            path: path.parse().map_err(|_| CoreError::Network("bad path".into()))?,
+            headers,
+            body: Some(serde_json::to_vec(body).expect("plain data").into()),
+        };
+        let response = chat
+            .send(request, Duration::from_secs(30))
+            .await
+            .map_err(|e| CoreError::Network(e.to_string()))?;
+        match response.status.as_u16() {
+            200..=299 => Ok(()),
+            status => Err(CoreError::Network(format!("{path}: {status}"))),
+        }
+    }
+
+    /// Tops up and rotates this device's prekeys on the server (see `keys.rs`), for each identity.
+    async fn refresh_keys(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        account: &Account,
+    ) -> Result<(), CoreError> {
+        for (identity, name, keys) in keys::identities(account)? {
+            let path = format!("/v2/keys?identity={name}");
+            let counts = keys::counts(&Self::get(chat, &path).await?)
+                .ok_or_else(|| CoreError::Network("unreadable key counts".into()))?;
+            let upload = keys::prepare(
+                &self.db.lock().expect("not poisoned"),
+                identity,
+                &keys,
+                counts,
+                store::now_ms(),
+            )?;
+            if let Some(upload) = upload {
+                Self::put(chat, &path, &upload).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Starts sessions with `devices` of `name` (all when `None`), from keys fetched on the authenticated connection.
@@ -950,7 +1036,7 @@ impl Core {
                     Ok(()) => return Ok(()),
                     Err(RequestError::Other(UnsealedSendFailure::MismatchedDevices(mismatch))) => mismatch,
                     Err(RequestError::Other(UnsealedSendFailure::ServiceIdNotFound)) => {
-                        return Err(CoreError::Network("no longer on Signal".into()));
+                        return Err(CoreError::NoLongerOnSignal);
                     }
                     Err(e) => return Err(CoreError::Network(e.to_string())),
                 }
@@ -1106,7 +1192,7 @@ impl Core {
                 Ok(()) => return Ok(()),
                 Err(RequestError::Other(SealedSendFailure::Unauthorized)) => return Err(SealedError::Unauthorized),
                 Err(RequestError::Other(SealedSendFailure::ServiceIdNotFound)) => {
-                    return Err(network("no longer on Signal".into()));
+                    return Err(SealedError::Core(CoreError::NoLongerOnSignal));
                 }
                 Err(RequestError::Other(SealedSendFailure::MismatchedDevices(m))) => {
                     self.fix_devices(
@@ -1154,6 +1240,29 @@ mod tests {
         let path = dir.path().join("core.sqlite").to_str().unwrap().to_owned();
         let core = super::Core::new(path, super::new_key_spec(), "macOS/15.0".into()).unwrap();
         assert!(core.account().unwrap().is_none());
+    }
+
+    #[test]
+    fn reset_forgets_the_account() {
+        use rand::TryRngCore as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("core.sqlite").to_str().unwrap().to_owned();
+        let core = super::Core::new(path, super::new_key_spec(), "macOS/15.0".into()).unwrap();
+        let identity = libsignal_protocol::IdentityKeyPair::generate(&mut rand::rngs::OsRng.unwrap_err());
+        let keys = super::provisioning::LinkKeys::generate(&identity);
+        let mut account = super::account::tests::account(keys.registration_id);
+        account.aci_identity = identity.serialize().into_vec();
+        super::account::save(&mut core.db.lock().unwrap(), &account, &keys, None).unwrap();
+        assert!(core.account().unwrap().is_some());
+        core.reset().unwrap();
+        assert!(core.account().unwrap().is_none());
+        let prekeys: u32 = core
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT count(*) FROM prekey", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(prekeys, 0);
     }
 
     #[test]

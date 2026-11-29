@@ -486,6 +486,8 @@ pub struct Conversation {
     pub snippet: String,
     pub timestamp_ms: u64,
     pub unread: u32,
+    /// This account wrote in the chat, so its attachments download by themselves.
+    pub accepted: bool,
 }
 
 /// The snippet skips messages deleted for everyone.
@@ -493,7 +495,8 @@ pub struct Conversation {
 pub fn conversations(db: &Connection) -> rusqlite::Result<Vec<Conversation>> {
     let mut query = db.prepare(
         "SELECT t.id, coalesce(t.title, r.name, r.e164), t.group_id IS NOT NULL, t.last_at, t.unread,
-                (SELECT body FROM message m WHERE m.thread = t.id AND NOT m.deleted ORDER BY m.sent_at DESC LIMIT 1)
+                (SELECT body FROM message m WHERE m.thread = t.id AND NOT m.deleted ORDER BY m.sent_at DESC LIMIT 1),
+                EXISTS (SELECT 1 FROM message m WHERE m.thread = t.id AND m.author = '')
          FROM thread t LEFT JOIN recipient r ON r.service_id = t.service_id
          ORDER BY t.last_at DESC",
     )?;
@@ -506,6 +509,7 @@ pub fn conversations(db: &Connection) -> rusqlite::Result<Vec<Conversation>> {
                 timestamp_ms: r.get::<_, i64>(3)? as u64,
                 unread: r.get(4)?,
                 snippet: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                accepted: r.get(6)?,
             })
         })?
         .collect()
@@ -831,6 +835,7 @@ pub(crate) mod tests {
             snippet: "hi".into(),
             timestamp_ms: 1_700_000_000_000,
             unread: 1,
+            accepted: false,
         };
         assert_eq!(conversations(&us.db).unwrap(), vec![expected]);
         // Delivered twice: stored once.
@@ -1112,7 +1117,10 @@ pub(crate) mod tests {
 
         assert!(process(&us.db, &us.account, &envelope, time(), &trust_roots()));
         let list = conversations(&us.db).unwrap();
-        assert_eq!((list[0].snippet.as_str(), list[0].unread), ("see you", 0));
+        assert_eq!(
+            (list[0].snippet.as_str(), list[0].unread, list[0].accepted),
+            ("see you", 0, true)
+        );
         let thread: String = us
             .db
             .query_row("SELECT service_id FROM thread", [], |r| r.get(0))

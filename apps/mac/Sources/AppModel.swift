@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -13,6 +14,8 @@ final class AppModel: ObservableObject {
         case existingData(LegacySummary)
         case link
         case linked(AccountSummary)
+        /// The phone removed this Mac; linking again starts over.
+        case unlinked
     }
 
     enum Link {
@@ -155,8 +158,26 @@ final class AppModel: ObservableObject {
             do {
                 try await core.receive(listener: listener)
             } catch {}
-            screen = .failed(localized("UNLINKED_WARNING"))
+            receiving = nil
+            screen = .unlinked
         }
+    }
+
+    /// Forgets the old link's data and shows a new link code.
+    func linkAgain() {
+        guard let core else { return }
+        do {
+            try core.reset()
+        } catch {
+            screen = .failed(error.localizedDescription)
+            return
+        }
+        conversations = []
+        open(nil)
+        settings = nil
+        notifier.setBadge(0)
+        screen = .link
+        startLinking()
     }
 
     func loadSettings() {
@@ -286,6 +307,25 @@ final class AppModel: ObservableObject {
 
     func attachmentData(_ attachment: Int64) -> Data? {
         try? core?.attachmentData(attachment: attachment)
+    }
+
+    /// An attachment as an image no larger than `maxPixels` on its long side, decrypted and decoded off the
+    /// main thread, so a huge or crafted file from someone else can't freeze the window.
+    func image(_ attachment: Int64, maxPixels: Int = 1280) async -> CGImage? {
+        guard let core else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            guard
+                let data = try? core.attachmentData(attachment: attachment),
+                let source = CGImageSourceCreateWithData(data as CFData, nil)
+            else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
     }
 
     private func loadMessages(count: Int) {

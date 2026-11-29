@@ -36,6 +36,14 @@ struct RootView: View {
                 message: String(format: IvyLocalizedString("CORE_EXISTING_DATA_MESSAGE_FORMAT"), summary.chats, summary.messages))
         case .failed(let message):
             notice(symbol: "exclamationmark.triangle", title: IvyLocalizedString("CORE_START_FAILED_TITLE"), message: message)
+        case .unlinked:
+            VStack(alignment: .leading, spacing: Design.Space.m) {
+                Text(localized("UNLINKED_WARNING")).foregroundStyle(.secondary)
+                Button(IvyLocalizedString("CORE_LINK_AGAIN")) { model.linkAgain() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .frame(maxWidth: Design.textColumn, alignment: .leading)
+            .padding(Design.Space.xxl)
         }
     }
 

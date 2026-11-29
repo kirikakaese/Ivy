@@ -348,12 +348,16 @@ struct AttachmentView: View {
     @State private var image: NSImage?
 
     private var isImage: Bool { attachment.contentType.hasPrefix("image/") }
+    /// Images download by themselves only in chats this account wrote in; elsewhere they wait for a click.
+    private var downloadsItself: Bool {
+        model.conversations.first { $0.id == model.selected }?.accepted ?? false
+    }
     private var failed: Bool { model.failedDownloads.contains(attachment.id) }
     private var name: String { attachment.fileName ?? localized("ATTACHMENT_LABEL") }
     private var size: String { ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) }
 
     var body: some View {
-        if isImage && !failed {
+        if isImage && !failed && (attachment.downloaded || downloadsItself) {
             Group {
                 if let image {
                     Image(nsImage: image)
@@ -369,7 +373,7 @@ struct AttachmentView: View {
             }
             .task(id: attachment.downloaded) {
                 if attachment.downloaded {
-                    image = model.attachmentData(attachment.id).flatMap(NSImage.init(data:))
+                    image = await model.image(attachment.id).map { NSImage(cgImage: $0, size: .zero) }
                 } else {
                     model.download(attachment.id)
                 }
