@@ -520,13 +520,13 @@ impl Core {
             let (receipt, sync) = send::receipt_contents(&author, kind, &times);
             let timestamp = store::now_ms();
             if (kind == 1 || read_receipts)
-                && let Err(e) = self.send_to(chat, account, &author, &receipt, timestamp).await
+                && let Err(e) = self.send_to(chat, account, &author, &receipt, timestamp, false).await
             {
                 log::warn!("receipt not sent: {e}");
             }
             if let Some(sync) = sync
                 && let Err(e) = self
-                    .send_identified(chat, account, &account.aci, &sync, timestamp, true)
+                    .send_identified(chat, account, &account.aci, &sync, timestamp, true, false)
                     .await
             {
                 log::warn!("read sync not sent: {e}");
@@ -798,12 +798,12 @@ impl Core {
         };
         let mut failure = None;
         for name in recipients {
-            if let Err(e) = self.send_to(&chat, account, name, &message, timestamp).await {
+            if let Err(e) = self.send_to(&chat, account, name, &message, timestamp, true).await {
                 log::warn!("not delivered to a recipient: {e}");
                 failure.get_or_insert(e);
             }
         }
-        self.send_identified(&chat, account, &account.aci, &transcript, timestamp, true)
+        self.send_identified(&chat, account, &account.aci, &transcript, timestamp, true, true)
             .await?;
         failure.map_or(Ok(()), Err)
     }
@@ -815,16 +815,21 @@ impl Core {
         name: &str,
         message: &[u8],
         timestamp: u64,
+        // False for receipts: the server then doesn't wake the recipient's phone.
+        urgent: bool,
     ) -> Result<(), CoreError> {
         let access = send::access_key(&self.db.lock().expect("not poisoned"), name)?;
         if let Some(access) = access {
-            match self.send_sealed(chat, account, name, access, message, timestamp).await {
+            match self
+                .send_sealed(chat, account, name, access, message, timestamp, urgent)
+                .await
+            {
                 Ok(()) => return Ok(()),
                 Err(SealedError::Unauthorized) => {}
                 Err(SealedError::Core(e)) => return Err(e),
             }
         }
-        self.send_identified(chat, account, name, message, timestamp, false)
+        self.send_identified(chat, account, name, message, timestamp, false, urgent)
             .await
     }
 
@@ -878,6 +883,7 @@ impl Core {
         Ok(bundles.len())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_identified(
         &self,
         chat: &libsignal_net::chat::ChatConnection,
@@ -886,6 +892,7 @@ impl Core {
         plaintext: &[u8],
         timestamp: u64,
         to_own_devices: bool,
+        urgent: bool,
     ) -> Result<(), CoreError> {
         use libsignal_net_chat::api::messages::{
             AuthenticatedChatApi as _, SingleOutboundMessage, UnsealedSendFailure,
@@ -923,13 +930,13 @@ impl Core {
                 })
                 .collect();
             let mismatch = if to_own_devices {
-                match Auth(chat).send_sync_message(time, &outbound, true).await {
+                match Auth(chat).send_sync_message(time, &outbound, urgent).await {
                     Ok(()) => return Ok(()),
                     Err(RequestError::Other(mismatch)) => mismatch,
                     Err(e) => return Err(CoreError::Network(format!("{:?}", e))),
                 }
             } else {
-                match Auth(chat).send_message(target, time, &outbound, false, true).await {
+                match Auth(chat).send_message(target, time, &outbound, false, urgent).await {
                     Ok(()) => return Ok(()),
                     Err(RequestError::Other(UnsealedSendFailure::MismatchedDevices(mismatch))) => mismatch,
                     Err(RequestError::Other(UnsealedSendFailure::ServiceIdNotFound)) => {
@@ -1012,6 +1019,7 @@ impl Core {
         Ok(connection)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_sealed(
         &self,
         chat: &libsignal_net::chat::ChatConnection,
@@ -1020,6 +1028,7 @@ impl Core {
         access: [u8; 16],
         plaintext: &[u8],
         timestamp: u64,
+        urgent: bool,
     ) -> Result<(), SealedError> {
         use std::borrow::Cow;
 
@@ -1081,7 +1090,7 @@ impl Core {
                 .collect();
             let auth = UserBasedSendAuthorization::User(UserBasedAuthorization::AccessKey(access));
             match Unauth(&*unauth)
-                .send_message(target, time, contents, auth, false, true)
+                .send_message(target, time, contents, auth, false, urgent)
                 .await
             {
                 Ok(()) => return Ok(()),
