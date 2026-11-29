@@ -35,9 +35,10 @@ public final class IvyWakeCapture {
 
     private let state = AtomicValue(State(), lock: .init())
 
-    /// Starts capturing for one wake-up, in the notification service.
+    /// Starts capturing for one wake-up, in the notification service. Wake-ups can be handled in parallel, so a
+    /// message already captured by one still in progress is kept for it.
     public func begin() {
-        state.set(State(isCapturing: true, captured: nil))
+        state.update { $0.isCapturing = true }
     }
 
     /// Ends the wake-up and returns the captured notification, if any.

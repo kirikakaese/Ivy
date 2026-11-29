@@ -68,7 +68,8 @@ public final class IvyLockedChats {
         lock.lock()
         let value = cached
         lock.unlock()
-        if let value {
+        // Extensions hear nothing when the app changes the list, so they read it every time.
+        if let value, CurrentAppContext().isMainApp {
             return value
         }
         reload()

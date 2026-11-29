@@ -66,6 +66,16 @@ final class IvyPushRelayTest: XCTestCase {
         XCTAssertFalse(capture.take(second), "capturing ends with the wake-up")
     }
 
+    func testASecondWakeUpKeepsTheFirstOnesMessage() {
+        let capture = IvyWakeCapture()
+        let first = UNMutableNotificationContent()
+        first.body = "first"
+        capture.begin()
+        XCTAssertTrue(capture.take(first))
+        capture.begin()
+        XCTAssertEqual(capture.end()?.body, "first", "a parallel wake-up doesn't drop a captured message")
+    }
+
     func testWakeFallbackKeepsTheWakeTextAndIsMarked() {
         let wake = UNMutableNotificationContent()
         wake.body = "You may have new messages"

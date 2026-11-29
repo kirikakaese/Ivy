@@ -1947,6 +1947,9 @@
 /* Shown in the list of scheduled messages when there are none. */
 "SCHEDULED_EMPTY" = "No scheduled messages. Hold or right-click the send button to send a message later.";
 
+/* Notification when a scheduled message is due but Ivy was not running to send it. */
+"SCHEDULED_OPEN_TO_SEND" = "A scheduled message is waiting. Open Ivy to send it.";
+
 /* Menu of the send button that sends the message at a later time. */
 "SCHEDULED_SEND_LATER" = "Send Later";
 

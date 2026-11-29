@@ -66,9 +66,11 @@ public enum IvySearch {
     ) -> [IvySearchResult] {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var results = [IvySearchResult]()
+        let hiddenChats = privateChats()
+        let hiddenThreads = privateThreadIds(hiddenChats, tx: tx)
         if !query.isEmpty {
             FullTextSearchIndexer.search(for: query, maxResults: maxIndexedMatches, tx: tx) { message, snippet, stop in
-                guard matches(message, filter: filter, tx: tx) else {
+                guard !hiddenThreads.contains(message.uniqueThreadId), matches(message, filter: filter, tx: tx) else {
                     return
                 }
                 results.append(.message(
@@ -120,12 +122,26 @@ public enum IvySearch {
             }
         }
         for (chat, note) in chatNotes.sorted(by: { $0.key.rawValue < $1.key.rawValue }) where contains(query, in: [note]) {
-            if filter.threadUniqueId != nil, chat != chatFilter {
+            if hiddenChats.contains(chat) || (filter.threadUniqueId != nil && chat != chatFilter) {
                 continue
             }
             results.append(.chatNote(chat, text: note))
         }
         return results
+    }
+
+    /// Chats search and the library must not show: hidden chats while they
+    /// aren't revealed, and locked chats not opened since Ivy last locked.
+    static func privateChats() -> Set<IvyChatReference> {
+        let hidden = IvyHiddenChats.shared
+        let locked = IvyLockedChats.shared
+        var chats = hidden.isRevealed ? [] : hidden.chats
+        chats.formUnion(locked.chats.filter { !locked.isOpen($0) })
+        return chats
+    }
+
+    static func privateThreadIds(_ chats: Set<IvyChatReference>, tx: DBReadTransaction) -> Set<String> {
+        Set(chats.compactMap { $0.thread(tx: tx)?.uniqueId })
     }
 
     /// Whether every word of the query appears in one of the texts,
@@ -231,13 +247,20 @@ public enum IvyLibrary {
     /// The newest items of a kind, or of every kind when `kind` is nil.
     public static func items(kind: Kind?, filter: IvySearchFilter, limit: Int, tx: DBReadTransaction) -> [Item] {
         var items = [Item]()
+        let hiddenThreads = IvySearch.privateThreadIds(IvySearch.privateChats(), tx: tx)
         for kind in kind.map({ [$0] }) ?? Kind.allCases {
-            items += fetch(kind: kind, filter: filter, limit: limit, tx: tx)
+            items += fetch(kind: kind, filter: filter, hiddenThreads: hiddenThreads, limit: limit, tx: tx)
         }
         return Array(items.sorted { ($0.timestamp, $0.messageUniqueId) > ($1.timestamp, $1.messageUniqueId) }.prefix(limit))
     }
 
-    private static func fetch(kind: Kind, filter: IvySearchFilter, limit: Int, tx: DBReadTransaction) -> [Item] {
+    private static func fetch(
+        kind: Kind,
+        filter: IvySearchFilter,
+        hiddenThreads: Set<String>,
+        limit: Int,
+        tx: DBReadTransaction,
+    ) -> [Item] {
         var conditions = ["i.editState IS NOT \(pastRevisionEditState)", "IFNULL(i.wasRemotelyDeleted, 0) = 0"]
         var arguments = [DatabaseValueConvertible?]()
         if let threadUniqueId = filter.threadUniqueId {
@@ -280,7 +303,10 @@ public enum IvyLibrary {
                     break
                 }
                 let messageId: String = row["messageId"]
-                guard let message = TSMessage.fetchMessageViaCache(uniqueId: messageId, transaction: tx) else {
+                guard
+                    let message = TSMessage.fetchMessageViaCache(uniqueId: messageId, transaction: tx),
+                    !hiddenThreads.contains(message.uniqueThreadId)
+                else {
                     continue
                 }
                 if let author = filter.author {

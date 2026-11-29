@@ -13,14 +13,14 @@ public enum IvyMessageDetection {
 
     /// Whether dates and times in messages are underlined. On by default.
     public static var detectsDates: Bool {
-        get { UserDefaults.standard.object(forKey: datesKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: datesKey) }
+        get { IvySharedDefaults.defaults(movingKey: datesKey).object(forKey: datesKey) as? Bool ?? true }
+        set { IvySharedDefaults.defaults(movingKey: datesKey).set(newValue, forKey: datesKey) }
     }
 
     /// Whether requests like "Can you…" are underlined. On by default.
     public static var detectsTasks: Bool {
-        get { UserDefaults.standard.object(forKey: tasksKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: tasksKey) }
+        get { IvySharedDefaults.defaults(movingKey: tasksKey).object(forKey: tasksKey) as? Bool ?? true }
+        set { IvySharedDefaults.defaults(movingKey: tasksKey).set(newValue, forKey: tasksKey) }
     }
 }
 

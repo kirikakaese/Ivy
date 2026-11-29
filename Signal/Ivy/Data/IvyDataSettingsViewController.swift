@@ -171,7 +171,7 @@ final class IvyDataSettingsViewController: OWSTableViewController2, UIDocumentPi
             let result = Result { try IvyDataBackup.import(fileData, passphrase: passphrase) }
             // Imported edits merge like edits from another device: newer
             // values on this device are kept. What changed syncs on.
-            let applied = (try? result.get()).map { store.applyImported($0) }
+            let applied = (try? result.get()).map { store.applyImported(IvyScheduledStore.withoutOverdue($0)) }
             DispatchQueue.main.async {
                 modal.dismiss {
                     switch result {

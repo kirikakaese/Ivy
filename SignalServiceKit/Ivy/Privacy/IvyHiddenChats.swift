@@ -63,8 +63,12 @@ public final class IvyHiddenChats {
         }
         let chats = Set(store.entities(kind: Self.kind).keys.compactMap(IvyChatReference.init(rawValue:)))
         lock.lock()
+        let changed = hidden != chats
         hidden = chats
         lock.unlock()
+        guard changed else {
+            return
+        }
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: Self.hiddenChatsDidChange, object: nil)
         }
@@ -75,7 +79,8 @@ public final class IvyHiddenChats {
         lock.lock()
         let cached = hidden
         lock.unlock()
-        if let cached {
+        // Extensions hear nothing when the app changes the list, so they read it every time.
+        if let cached, CurrentAppContext().isMainApp {
             return cached
         }
         reload()

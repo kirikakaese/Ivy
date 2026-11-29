@@ -58,17 +58,18 @@ public enum IvyNotificationFocus {
     /// Folders the current Apple Focus lets notify. Nil when no Focus with
     /// an Ivy filter is on. Kept on this device.
     public static var focusFolderIds: Set<Data>? {
-        guard let hex = UserDefaults.standard.stringArray(forKey: focusFoldersKey) else {
+        guard let hex = IvySharedDefaults.defaults(movingKey: focusFoldersKey).stringArray(forKey: focusFoldersKey) else {
             return nil
         }
         return Set(hex.compactMap { Data(hex: $0) })
     }
 
     public static func setFocusFolderIds(_ ids: Set<Data>?) {
+        let defaults = IvySharedDefaults.defaults(movingKey: focusFoldersKey)
         if let ids {
-            UserDefaults.standard.set(ids.map(\.hexadecimalString).sorted(), forKey: focusFoldersKey)
+            defaults.set(ids.map(\.hexadecimalString).sorted(), forKey: focusFoldersKey)
         } else {
-            UserDefaults.standard.removeObject(forKey: focusFoldersKey)
+            defaults.removeObject(forKey: focusFoldersKey)
         }
     }
 
@@ -108,5 +109,19 @@ public enum IvyNotificationFocus {
             FolderRule(folderId: folder.id, hours: ChatFolderExtras.fetch(folderId: folder.id, store: store).notificationHours)
         }
         return allows(folders: rules, focusFolderIds: focusFolderIds, now: now, calendar: .current)
+    }
+}
+
+/// Settings the notification extension reads too. They live in the app group's defaults; values the app kept in
+/// its own defaults before are moved there on first use.
+enum IvySharedDefaults {
+    static func defaults(movingKey key: String) -> UserDefaults {
+        let context = CurrentAppContext()
+        let shared = context.appUserDefaults()
+        if context.isMainApp, shared.object(forKey: key) == nil, let old = UserDefaults.standard.object(forKey: key) {
+            shared.set(old, forKey: key)
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        return shared
     }
 }

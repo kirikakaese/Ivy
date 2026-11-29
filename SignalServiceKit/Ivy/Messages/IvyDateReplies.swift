@@ -32,8 +32,8 @@ public enum IvyDateReplies {
     /// Whether the buttons are shown. On by default; they also need date
     /// detection to be on.
     public static var showsButtons: Bool {
-        get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+        get { IvySharedDefaults.defaults(movingKey: enabledKey).object(forKey: enabledKey) as? Bool ?? true }
+        set { IvySharedDefaults.defaults(movingKey: enabledKey).set(newValue, forKey: enabledKey) }
     }
 
     /// The date the buttons are for: the first upcoming date in a recent

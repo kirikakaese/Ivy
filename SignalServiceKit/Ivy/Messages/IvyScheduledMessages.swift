@@ -174,6 +174,18 @@ public enum IvyScheduledStore {
         store?.delete(kind: kind, entityId: id)
     }
 
+    /// An imported file without its scheduled messages whose time has passed: they were sent, or are too late to
+    /// send without asking.
+    public static func withoutOverdue(_ changes: [IvyDataChange], now: Date = Date()) -> [IvyDataChange] {
+        var overdue = Set<String>()
+        for change in changes where change.kind == kind && change.field == Field.sendAt {
+            if let sendAt = date(change.value), sendAt < now {
+                overdue.insert(change.entityId)
+            }
+        }
+        return changes.filter { $0.kind != kind || !overdue.contains($0.entityId) }
+    }
+
     /// Forgets sent messages older than `keepSentFor`.
     public static func removeOldSent(now: Date = Date(), store: IvyDataStore?) {
         for message in all(store: store) where message.state == .sent {

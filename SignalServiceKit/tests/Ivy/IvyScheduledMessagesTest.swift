@@ -26,6 +26,22 @@ final class IvyScheduledMessagesTest: XCTestCase {
         )
     }
 
+    func testImportDropsScheduledMessagesWhoseTimeHasPassed() {
+        func change(_ id: String, _ field: String, _ value: String) -> IvyDataChange {
+            IvyDataChange(kind: IvyScheduledStore.kind, entityId: id, field: field, value: value, timestamp: .init(millis: 1, deviceId: 1))
+        }
+        let millis = UInt64(sendAt.timeIntervalSince1970 * 1000)
+        let changes = [
+            change("past", "sendAt", "\(millis)"),
+            change("past", "state", "\"pending\""),
+            change("future", "sendAt", "\(millis + 60_000)"),
+            IvyDataChange(kind: "folder", entityId: "past", field: "color", value: "\"red\"", timestamp: .init(millis: 1, deviceId: 1)),
+        ]
+        let kept = IvyScheduledStore.withoutOverdue(changes, now: sendAt.addingTimeInterval(1))
+        XCTAssertEqual(kept.map(\.entityId), ["future", "past"])
+        XCTAssertEqual(kept.map(\.kind), [IvyScheduledStore.kind, "folder"])
+    }
+
     func testTheWritingDeviceSendsOnTime() {
         let message = message(createdBy: 1)
         XCTAssertEqual(message.decision(for: 1, now: sendAt.addingTimeInterval(-60)), .wait(until: sendAt))

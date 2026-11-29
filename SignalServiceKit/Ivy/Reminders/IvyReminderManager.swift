@@ -37,7 +37,19 @@ public final class IvyReminderManager {
                 name: IvyDataStore.dataDidChange,
                 object: nil,
             )
+            // Pending reminder notifications carry the chat's name; hiding a chat rewrites them.
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(hiddenChatsDidChange),
+                name: IvyHiddenChats.hiddenChatsDidChange,
+                object: nil,
+            )
         }
+        refresh()
+    }
+
+    @objc
+    private func hiddenChatsDidChange() {
         refresh()
     }
 

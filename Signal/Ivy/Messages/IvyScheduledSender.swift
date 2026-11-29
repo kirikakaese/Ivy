@@ -5,6 +5,7 @@
 
 import SignalServiceKit
 import SignalUI
+import UserNotifications
 
 /// Sends scheduled messages when they are due (see
 /// `IvyScheduledMessage.decision(for:now:)` for which device sends).
@@ -21,6 +22,10 @@ final class IvyScheduledSender {
     /// Whether messages queued while this device was away have been received. Until then its copy can be stale:
     /// another device may already have sent, rescheduled or deleted a message.
     private var isCaughtUp = false
+    /// True only during a check that runs right after the connection was open and the queue drained. Sending and
+    /// taking over wait for it: a device that is open but offline would queue its copy while another device takes over.
+    private var isConfirmedOnline = false
+    private var isConfirming = false
 
     private var store: IvyDataStore? { IvyData.shared?.store }
 
@@ -110,8 +115,16 @@ final class IvyScheduledSender {
         }
         let now = Date()
         var nextCheck: Date?
-        for message in IvyScheduledStore.pending(store: store) {
-            switch message.decision(for: device, now: now) {
+        var needsConfirmation = false
+        let pending = IvyScheduledStore.pending(store: store)
+        updateReminders(pending.filter { $0.createdBy == device && $0.sendAt > now })
+        for message in pending {
+            let decision = message.decision(for: device, now: now)
+            if decision == .claim || decision == .send, !isConfirmedOnline {
+                needsConfirmation = true
+                continue
+            }
+            switch decision {
             case .none:
                 break
             case .wait(let date):
@@ -134,6 +147,52 @@ final class IvyScheduledSender {
             RunLoop.main.add(timer, forMode: .common)
             self.timer = timer
         }
+        if needsConfirmation {
+            confirmOnlineThenCheck()
+        }
+    }
+
+    /// Waits for an open connection and the messages queued meanwhile, then checks again.
+    private func confirmOnlineThenCheck() {
+        guard !isConfirming else {
+            return
+        }
+        isConfirming = true
+        Task {
+            try? await DependenciesBridge.shared.chatConnectionManager.waitForIdentifiedConnectionToOpen()
+            try? await SSKEnvironment.shared.messageProcessorRef.waitForFetchingAndProcessing()
+            isConfirming = false
+            isConfirmedOnline = true
+            check()
+            isConfirmedOnline = false
+        }
+    }
+
+    // MARK: - Reminders
+
+    private static let reminderPrefix = "ivy-scheduled-"
+    /// Ivy sends at the time itself while it runs; the reminder only shows when iOS kept it from running.
+    private static let reminderDelay: TimeInterval = 60
+
+    /// One notification per message this device sends, a minute after its time, so a message waiting for a
+    /// suspended app isn't silently late.
+    private func updateReminders(_ messages: [IvyScheduledMessage]) {
+        let wanted = Dictionary(messages.map { (Self.reminderPrefix + $0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { requests in
+            let stale = requests.map(\.identifier).filter { $0.hasPrefix(Self.reminderPrefix) && wanted[$0] == nil }
+            center.removePendingNotificationRequests(withIdentifiers: stale)
+        }
+        for (identifier, message) in wanted {
+            let content = UNMutableNotificationContent()
+            content.body = IvyLocalizedString(
+                "SCHEDULED_OPEN_TO_SEND",
+                comment: "Notification when a scheduled message is due but Ivy was not running to send it.",
+            )
+            let fireAt = message.sendAt.addingTimeInterval(Self.reminderDelay)
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(fireAt.timeIntervalSinceNow, 1), repeats: false)
+            center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+        }
     }
 
     private func send(_ message: IvyScheduledMessage, now: Date) {
@@ -151,6 +210,7 @@ final class IvyScheduledSender {
         sent.state = .sent
         sent.sentAt = now
         IvyScheduledStore.save(sent, store: store)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.reminderPrefix + message.id])
         ThreadUtil.enqueueMessage(body: body, thread: thread)
         NotificationCenter.default.post(name: Self.scheduledDidChange, object: nil)
     }

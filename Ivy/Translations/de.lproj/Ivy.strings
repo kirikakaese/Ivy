@@ -1947,6 +1947,9 @@
 /* Shown in the list of scheduled messages when there are none. */
 "SCHEDULED_EMPTY" = "Keine geplanten Nachrichten. Halte den Senden-Knopf gedrückt oder klicke mit rechts darauf, um eine Nachricht später zu senden.";
 
+/* Notification when a scheduled message is due but Ivy was not running to send it. */
+"SCHEDULED_OPEN_TO_SEND" = "Eine geplante Nachricht wartet. Öffne Ivy, um sie zu senden.";
+
 /* Menu of the send button that sends the message at a later time. */
 "SCHEDULED_SEND_LATER" = "Später senden";
 
