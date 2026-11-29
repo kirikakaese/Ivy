@@ -59,41 +59,59 @@ pub fn contents(
     attachments: Vec<crate::proto::service::AttachmentPointer>,
     timestamp: u64,
 ) -> (Vec<u8>, Vec<u8>) {
-    let (destination, group) = match target {
-        Target::Contact(name) => (Some(name.clone()), None),
-        Target::Group {
-            master_key, revision, ..
-        } => (
-            None,
-            Some(crate::proto::service::GroupContextV2 {
-                master_key: Some(master_key.clone()),
-                revision: Some(*revision),
-                group_change: None,
-            }),
-        ),
-    };
     let message = DataMessage {
         body: Some(body.to_owned()).filter(|b| !b.is_empty()),
         attachments,
-        group_v2: group,
-        timestamp: Some(timestamp),
-        profile_key: Some(account.profile_key.clone()),
+        ..Default::default()
+    };
+    wrap(account, target, message, None, timestamp)
+}
+
+/// `message` for the chat, as an edit of the own message sent at `edit_of` when given, and its
+/// transcript. Reactions and deletes are data messages too.
+pub fn wrap(
+    account: &Account,
+    target: &Target,
+    mut message: DataMessage,
+    edit_of: Option<u64>,
+    timestamp: u64,
+) -> (Vec<u8>, Vec<u8>) {
+    let destination = match target {
+        Target::Contact(name) => Some(name.clone()),
+        Target::Group {
+            master_key, revision, ..
+        } => {
+            message.group_v2 = Some(crate::proto::service::GroupContextV2 {
+                master_key: Some(master_key.clone()),
+                revision: Some(*revision),
+                group_change: None,
+            });
+            None
+        }
+    };
+    message.timestamp = Some(timestamp);
+    message.profile_key = Some(account.profile_key.clone());
+    let edit = edit_of.map(|target| crate::proto::service::EditMessage {
+        target_sent_timestamp: Some(target),
+        data_message: Some(message.clone()),
+    });
+    let content = Content {
+        data_message: edit.is_none().then(|| message.clone()),
+        edit_message: edit.clone(),
         ..Default::default()
     };
     let transcript = SyncMessage {
         sent: Some(sync_message::Sent {
             destination_service_id: destination,
             timestamp: Some(timestamp),
-            message: Some(message.clone()),
+            message: edit.is_none().then_some(message),
+            edit_message: edit,
             ..Default::default()
         }),
         ..Default::default()
     };
     (
-        padded(&Content {
-            data_message: Some(message),
-            ..Default::default()
-        }),
+        padded(&content),
         padded(&Content {
             sync_message: Some(transcript),
             ..Default::default()
@@ -749,5 +767,28 @@ mod tests {
             "a group transcript names the group, not a person"
         );
         assert_eq!(sent.message.unwrap().group_v2.unwrap().revision, Some(3));
+    }
+
+    #[test]
+    fn an_edit_names_the_original_for_the_recipient_and_the_transcript() {
+        let (_dir, _db, account) = us();
+        let new = DataMessage {
+            body: Some("fixed".into()),
+            ..Default::default()
+        };
+        let (message, transcript) = wrap(&account, &Target::Contact(ALICE.into()), new, Some(5), 9);
+        let decode = |bytes| Content::decode(crate::receive::tests::unpad(bytes).as_slice()).unwrap();
+        let message = decode(message);
+        assert!(message.data_message.is_none());
+        let edit = message.edit_message.unwrap();
+        assert_eq!(
+            (edit.target_sent_timestamp, edit.data_message.unwrap().timestamp),
+            (Some(5), Some(9))
+        );
+        let sent = decode(transcript).sync_message.unwrap().sent.unwrap();
+        assert_eq!(
+            (sent.message, sent.edit_message.unwrap().target_sent_timestamp),
+            (None, Some(5))
+        );
     }
 }

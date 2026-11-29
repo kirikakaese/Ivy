@@ -127,6 +127,47 @@ pub fn edit(db: &Connection, author: &str, sent_at: u64, new: &DataMessage) -> r
     )? == 1)
 }
 
+/// A message to react to, edit or delete.
+pub struct Target {
+    pub thread: i64,
+    /// '' for this account.
+    pub author: String,
+    pub sent_at: u64,
+    pub deleted: bool,
+    pub my_reaction: Option<String>,
+}
+
+/// Edits and deletes for everyone: own messages, up to a day old, as in the Swift app.
+const CHANGE_WINDOW_MS: u64 = 24 * 60 * 60 * 1000;
+
+impl Target {
+    pub fn changeable(&self) -> bool {
+        self.author.is_empty() && !self.deleted && recent(self.sent_at)
+    }
+}
+
+pub fn recent(sent_at: u64) -> bool {
+    crate::store::now_ms().saturating_sub(sent_at) < CHANGE_WINDOW_MS
+}
+
+pub fn target(db: &Connection, message: i64) -> rusqlite::Result<Option<Target>> {
+    db.query_row(
+        "SELECT thread, author, sent_at, deleted, (SELECT emoji FROM reaction WHERE message = ?1 AND author = '')
+         FROM message WHERE id = ?1",
+        [message],
+        |r| {
+            Ok(Target {
+                thread: r.get(0)?,
+                author: r.get(1)?,
+                sent_at: r.get::<_, i64>(2)? as u64,
+                deleted: r.get(3)?,
+                my_reaction: r.get(4)?,
+            })
+        },
+    )
+    .optional()
+}
+
 /// Reactions on a message: each emoji with how many reacted and whether this account did.
 #[derive(uniffi::Record, Debug, PartialEq, Clone)]
 pub struct ReactionCount {
@@ -247,5 +288,18 @@ mod tests {
         assert!(read_elsewhere(&db, &[read], OURS).unwrap());
         let unread: u32 = db.query_row("SELECT unread FROM thread", [], |r| r.get(0)).unwrap();
         assert_eq!(unread, 0);
+    }
+
+    #[test]
+    fn only_recent_own_messages_change_for_everyone() {
+        let (_dir, db) = chat_with_bob();
+        let now = crate::store::now_ms() as i64;
+        db.execute("UPDATE message SET sent_at = ?1 WHERE id = 1", [now - 1000])
+            .unwrap();
+        assert!(target(&db, 1).unwrap().unwrap().changeable());
+        assert!(!target(&db, 2).unwrap().unwrap().changeable(), "someone else's");
+        db.execute("UPDATE message SET sent_at = ?1 WHERE id = 1", [now - 25 * 3600 * 1000])
+            .unwrap();
+        assert!(!target(&db, 1).unwrap().unwrap().changeable(), "too old");
     }
 }

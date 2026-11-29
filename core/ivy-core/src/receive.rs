@@ -488,6 +488,8 @@ pub struct ChatMessage {
     /// Deleted for everyone by its author; its text and attachments are gone.
     pub deleted: bool,
     pub reactions: Vec<updates::ReactionCount>,
+    /// An own sent message that can still be edited or deleted for everyone.
+    pub changeable: bool,
 }
 
 /// How far an own message got.
@@ -529,6 +531,7 @@ pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -
                 edited: r.get(7)?,
                 deleted: r.get(8)?,
                 reactions: Vec::new(),
+                changeable: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()
@@ -536,6 +539,10 @@ pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -
             for message in &mut page {
                 message.attachments = crate::attachment::of_message(db, message.id)?;
                 message.reactions = updates::reactions(db, message.id)?;
+                message.changeable = message.outgoing
+                    && !message.deleted
+                    && message.status == MessageStatus::Done
+                    && updates::recent(message.sent_at_ms);
             }
             Ok(page)
         })

@@ -17,6 +17,7 @@ struct ChatView: View {
             Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) })
                 .id(model.selected)
         }
+        .alert(localized("SEND_FAILED_NOTIFICATION_BODY"), isPresented: $model.updateFailed) {}
     }
 
     private var messages: some View {
@@ -48,6 +49,12 @@ struct MessageBubble: View {
     let contact: String
     @ObservedObject var model: AppModel
     let retry: () -> Void
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var confirmingDelete = false
+
+    /// The reactions offered, as in Signal's default set.
+    private static let emoji = ["❤️", "👍", "👎", "😂", "😮", "😢"]
 
     private var text: String {
         if message.deleted {
@@ -113,6 +120,60 @@ struct MessageBubble: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
+        .contextMenu { if !message.deleted && message.status == .done { actions } }
+        .confirmationDialog(
+            localized("MESSAGE_ACTION_DELETE_FOR_EVERYONE_CONFIRMATION"), isPresented: $confirmingDelete
+        ) {
+            Button(localized("MESSAGE_ACTION_DELETE_FOR_EVERYONE"), role: .destructive) {
+                model.deleteForEveryone(message.id)
+            }
+        }
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: Design.Space.m) {
+                Text(localized("MESSAGE_ACTION_EDIT_MESSAGE")).font(.headline)
+                TextField("", text: $draft, axis: .vertical)
+                    .lineLimit(1...8)
+                    .accessibilityLabel(localized("MESSAGE_ACTION_EDIT_MESSAGE"))
+                HStack {
+                    Spacer()
+                    Button(localized("TXT_CANCEL_TITLE"), role: .cancel) { editing = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button(localized("ALERT_SAVE")) {
+                        model.edit(message.id, draft)
+                        editing = false
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft == message.body)
+                }
+            }
+            .padding(Design.Space.xl)
+            .frame(width: Design.textColumn)
+        }
+    }
+
+    /// Reactions for any message; edit and delete for everyone for own recent ones.
+    @ViewBuilder private var actions: some View {
+        let mine = message.reactions.first { $0.mine }?.emoji
+        ForEach(Self.emoji, id: \.self) { emoji in
+            // Choosing the reaction already given takes it back.
+            Button(emoji == mine ? "\(emoji) ✓" : emoji) { model.react(message.id, emoji == mine ? nil : emoji) }
+        }
+        if !message.body.isEmpty {
+            Divider()
+            Button(localized("MESSAGE_ACTION_COPY_TEXT")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(message.body, forType: .string)
+            }
+        }
+        if message.changeable {
+            if !message.body.isEmpty {
+                Button(localized("MESSAGE_ACTION_EDIT_MESSAGE")) {
+                    draft = message.body
+                    editing = true
+                }
+            }
+            Button(localized("MESSAGE_ACTION_DELETE_FOR_EVERYONE"), role: .destructive) { confirmingDelete = true }
+        }
     }
 
     private var bubble: some View {

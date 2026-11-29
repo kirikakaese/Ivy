@@ -232,6 +232,34 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Set when a reaction, edit or delete didn't go out; the chat shows it.
+    @Published var updateFailed = false
+
+    /// Reacts with `emoji`, or takes this account's reaction back with nil.
+    func react(_ message: Int64, _ emoji: String?) {
+        update { try await $0.react(message: message, emoji: emoji) }
+    }
+
+    func edit(_ message: Int64, _ text: String) {
+        update { try await $0.edit(message: message, text: text) }
+    }
+
+    func deleteForEveryone(_ message: Int64) {
+        update { try await $0.deleteForEveryone(message: message) }
+    }
+
+    private func update(_ send: @escaping (Core) async throws -> Void) {
+        guard let core else { return }
+        Task {
+            do {
+                try await send(core)
+            } catch {
+                updateFailed = true
+            }
+            reloadConversations()
+        }
+    }
+
     @Published var failedDownloads: Set<Int64> = []
     private var downloading: Set<Int64> = []
 

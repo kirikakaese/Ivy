@@ -226,6 +226,88 @@ impl Core {
         Ok(changed)
     }
 
+    /// Reacts to a message with an emoji, or takes this account's reaction back with `None`.
+    pub async fn react(&self, message: i64, emoji: Option<String>) -> Result<(), CoreError> {
+        self.update_message(
+            message,
+            |account, original| {
+                let (emoji, remove) = match &emoji {
+                    Some(emoji) => (emoji.clone(), false),
+                    // Signal names the emoji being taken back.
+                    None => (original.my_reaction.clone().ok_or(CoreError::Unsupported)?, true),
+                };
+                let author = if original.author.is_empty() {
+                    &account.aci
+                } else {
+                    &original.author
+                };
+                let reaction = proto::service::data_message::Reaction {
+                    emoji: Some(emoji),
+                    remove: Some(remove),
+                    target_author_aci: Some(author.clone()),
+                    timestamp: Some(original.sent_at),
+                    ..Default::default()
+                };
+                Ok((
+                    proto::service::DataMessage {
+                        reaction: Some(reaction),
+                        ..Default::default()
+                    },
+                    None,
+                ))
+            },
+            |db, account, _, sent| match &sent.reaction {
+                Some(reaction) => updates::reaction(db, "", &account.aci, reaction),
+                None => Ok(false),
+            },
+        )
+        .await
+    }
+
+    /// Changes the text of an own message, for everyone, within a day of sending it.
+    pub async fn edit(&self, message: i64, text: String) -> Result<(), CoreError> {
+        let text = text.trim().to_owned();
+        self.update_message(
+            message,
+            |_, original| {
+                if text.is_empty() || !original.changeable() {
+                    return Err(CoreError::Unsupported);
+                }
+                let new = proto::service::DataMessage {
+                    body: Some(text),
+                    ..Default::default()
+                };
+                Ok((new, Some(original.sent_at)))
+            },
+            |db, _, original, sent| updates::edit(db, "", original.sent_at, sent),
+        )
+        .await
+    }
+
+    /// Deletes an own message for everyone, within a day of sending it.
+    pub async fn delete_for_everyone(&self, message: i64) -> Result<(), CoreError> {
+        self.update_message(
+            message,
+            |_, original| {
+                if !original.changeable() {
+                    return Err(CoreError::Unsupported);
+                }
+                let delete = proto::service::data_message::Delete {
+                    target_sent_timestamp: Some(original.sent_at),
+                };
+                Ok((
+                    proto::service::DataMessage {
+                        delete: Some(delete),
+                        ..Default::default()
+                    },
+                    None,
+                ))
+            },
+            |db, _, original, _| updates::delete(db, "", original.sent_at),
+        )
+        .await
+    }
+
     /// This device's settings. Read receipts follow the phone, which owns that setting.
     pub fn settings(&self) -> Result<Settings, CoreError> {
         let db = self.db.lock().expect("not poisoned");
@@ -459,18 +541,43 @@ impl Core {
     }
 
     async fn deliver_queued(&self, message: i64) -> Result<(), CoreError> {
-        let (target, body, timestamp) = {
+        let (account, target, body, timestamp) = {
             let db = self.db.lock().expect("not poisoned");
             let (thread, body, timestamp) = send::queued_message(&db, message)?.ok_or(CoreError::Unsupported)?;
             let account = account::load(&db)?.ok_or(CoreError::Unlinked)?;
-            (
-                send::target(&db, thread, &account.aci)?.ok_or(CoreError::Unsupported)?,
-                body,
-                timestamp,
-            )
+            let target = send::target(&db, thread, &account.aci)?.ok_or(CoreError::Unsupported)?;
+            (account, target, body, timestamp)
         };
         let attachments = self.upload_attachments(message).await?;
-        self.deliver_text(&target, &body, attachments, timestamp).await
+        let contents = send::contents(&account, &target, &body, attachments, timestamp);
+        self.deliver_to(&account, &target, contents, timestamp).await
+    }
+
+    /// Sends a reaction, an edit or a delete for an own message in `message`'s chat, then applies it here.
+    async fn update_message(
+        &self,
+        message: i64,
+        build: impl FnOnce(&Account, &updates::Target) -> Result<(proto::service::DataMessage, Option<u64>), CoreError>,
+        apply: impl FnOnce(
+            &rusqlite::Connection,
+            &Account,
+            &updates::Target,
+            &proto::service::DataMessage,
+        ) -> rusqlite::Result<bool>,
+    ) -> Result<(), CoreError> {
+        let (account, chat, original) = {
+            let db = self.db.lock().expect("not poisoned");
+            let account = account::load(&db)?.ok_or(CoreError::Unlinked)?;
+            let original = updates::target(&db, message)?.ok_or(CoreError::Unsupported)?;
+            let chat = send::target(&db, original.thread, &account.aci)?.ok_or(CoreError::Unsupported)?;
+            (account, chat, original)
+        };
+        let (data, edit_of) = build(&account, &original)?;
+        let timestamp = store::now_ms();
+        let contents = send::wrap(&account, &chat, data.clone(), edit_of, timestamp);
+        self.deliver_to(&account, &chat, contents, timestamp).await?;
+        apply(&self.db.lock().expect("not poisoned"), &account, &original, &data)?;
+        Ok(())
     }
 }
 
@@ -660,33 +767,31 @@ impl Core {
     /// Sends to every recipient (each copy sealed when their profile key is known), then the transcript
     /// to this account's other devices. Fails if any recipient failed; a retry keeps the timestamp,
     /// so those who already have it see it once.
-    async fn deliver_text(
+    async fn deliver_to(
         &self,
+        account: &Account,
         target: &send::Target,
-        body: &str,
-        attachments: Vec<proto::service::AttachmentPointer>,
+        (message, transcript): (Vec<u8>, Vec<u8>),
         timestamp: u64,
     ) -> Result<(), CoreError> {
-        let account = account::load(&self.db.lock().expect("not poisoned"))?.ok_or(CoreError::Unlinked)?;
         let chat = self
             .chat
             .lock()
             .expect("not poisoned")
             .clone()
             .ok_or_else(|| CoreError::Network("not connected".into()))?;
-        let (message, transcript) = send::contents(&account, target, body, attachments, timestamp);
         let recipients = match target {
             send::Target::Contact(name) => std::slice::from_ref(name),
             send::Target::Group { members, .. } => members.as_slice(),
         };
         let mut failure = None;
         for name in recipients {
-            if let Err(e) = self.send_to(&chat, &account, name, &message, timestamp).await {
+            if let Err(e) = self.send_to(&chat, account, name, &message, timestamp).await {
                 log::warn!("not delivered to a recipient: {e}");
                 failure.get_or_insert(e);
             }
         }
-        self.send_identified(&chat, &account, &account.aci, &transcript, timestamp, true)
+        self.send_identified(&chat, account, &account.aci, &transcript, timestamp, true)
             .await?;
         failure.map_or(Ok(()), Err)
     }
