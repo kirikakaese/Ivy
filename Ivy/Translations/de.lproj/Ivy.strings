@@ -2646,3 +2646,9 @@
 
 /* Below the read receipts setting in the new Mac app: the phone owns it. */
 "CORE_READ_RECEIPTS_FROM_PHONE" = "Wird auf deinem Telefon unter Einstellungen > Datenschutz festgelegt.";
+
+/* Shown under the messages of a one-to-one chat while the other person is typing. */
+"CORE_TYPING" = "Schreibt…";
+
+/* Shown under the messages of a group chat while members are typing. Embeds {{ names }}. */
+"CORE_TYPING_FORMAT" = "%@ schreibt…";

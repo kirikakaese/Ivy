@@ -4,7 +4,7 @@
 
 use rusqlite::{Connection, OptionalExtension as _, params};
 
-use crate::proto::service::{DataMessage, data_message, receipt_message, sync_message};
+use crate::proto::service::{DataMessage, TypingMessage, data_message, receipt_message, sync_message, typing_message};
 
 /// The message `author` ('' for this account) sent at `sent_at`, and its chat.
 fn find(db: &Connection, author: &str, sent_at: u64) -> rusqlite::Result<Option<(i64, i64)>> {
@@ -125,6 +125,47 @@ pub fn edit(db: &Connection, author: &str, sent_at: u64, new: &DataMessage) -> r
         "UPDATE message SET body = ?2, edited = 1 WHERE id = ?1 AND deleted = 0",
         params![message, new.body.clone().unwrap_or_default()],
     )? == 1)
+}
+
+/// How long "typing" shows after the last word from its author, as in the Swift app.
+pub const TYPING_SHOWN_MS: u64 = 15_000;
+
+/// Someone in a chat started or stopped typing.
+pub fn typing(db: &Connection, from: &str, typing: &TypingMessage) -> rusqlite::Result<bool> {
+    let thread: Option<i64> = match &typing.group_id {
+        Some(group) => db.query_row("SELECT id FROM thread WHERE group_id = ?1", [group], |r| r.get(0)),
+        None => db.query_row("SELECT id FROM thread WHERE service_id = ?1", [from], |r| r.get(0)),
+    }
+    .optional()?;
+    let Some(thread) = thread else { return Ok(false) };
+    if !in_chat(db, thread, from)? {
+        return Ok(false);
+    }
+    if typing.action() == typing_message::Action::Started {
+        db.execute(
+            "INSERT OR REPLACE INTO typing VALUES (?1, ?2, ?3)",
+            params![thread, from, (crate::store::now_ms() + TYPING_SHOWN_MS) as i64],
+        )?;
+        return Ok(true);
+    }
+    Ok(db.execute(
+        "DELETE FROM typing WHERE thread = ?1 AND author = ?2",
+        params![thread, from],
+    )? == 1)
+}
+
+/// Names of those typing in a chat now ('' when unknown); none when typing indicators are off.
+pub fn typists(db: &Connection, thread: i64) -> rusqlite::Result<Vec<String>> {
+    if !crate::account::typing_indicators(db)? {
+        return Ok(Vec::new());
+    }
+    let mut query = db.prepare(
+        "SELECT coalesce(r.name, r.e164, '') FROM typing t LEFT JOIN recipient r ON r.service_id = t.author
+         WHERE t.thread = ?1 AND t.until > ?2 ORDER BY t.author",
+    )?;
+    query
+        .query_map(params![thread, crate::store::now_ms() as i64], |r| r.get(0))?
+        .collect()
 }
 
 /// A message to react to, edit or delete.
@@ -301,5 +342,26 @@ mod tests {
         db.execute("UPDATE message SET sent_at = ?1 WHERE id = 1", [now - 25 * 3600 * 1000])
             .unwrap();
         assert!(!target(&db, 1).unwrap().unwrap().changeable(), "too old");
+    }
+
+    #[test]
+    fn typing_shows_for_people_in_the_chat_until_they_stop() {
+        let (_dir, db) = chat_with_bob();
+        let says = |action: typing_message::Action| TypingMessage {
+            timestamp: Some(1),
+            action: Some(action as i32),
+            group_id: None,
+        };
+        assert!(
+            !typing(&db, ALICE, &says(typing_message::Action::Started)).unwrap(),
+            "no chat with Alice"
+        );
+        assert!(typing(&db, BOB, &says(typing_message::Action::Started)).unwrap());
+        assert_eq!(typists(&db, 1).unwrap(), vec![String::new()]);
+        crate::account::set_typing_indicators(&db, false).unwrap();
+        assert!(typists(&db, 1).unwrap().is_empty(), "turned off on the phone");
+        crate::account::set_typing_indicators(&db, true).unwrap();
+        assert!(typing(&db, BOB, &says(typing_message::Action::Stopped)).unwrap());
+        assert!(typists(&db, 1).unwrap().is_empty());
     }
 }

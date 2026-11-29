@@ -19,6 +19,8 @@ struct SettingsView: View {
             Section {
                 Toggle(localized("SETTINGS_READ_RECEIPT"), isOn: .constant(model.settings?.readReceipts ?? false))
                     .disabled(true)
+                Toggle(localized("SETTINGS_TYPING_INDICATORS"), isOn: .constant(model.settings?.typingIndicators ?? true))
+                    .disabled(true)
             } header: {
                 Text(localized("SETTINGS_PRIVACY_TITLE"))
             } footer: {

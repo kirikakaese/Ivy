@@ -101,6 +101,22 @@ pub fn notification_preview(db: &Connection) -> rusqlite::Result<NotificationPre
     })
 }
 
+/// Typing indicators as the phone sets them: on unless it said off.
+pub fn typing_indicators(db: &Connection) -> rusqlite::Result<bool> {
+    let value: Option<bool> = db
+        .query_row("SELECT value FROM kv WHERE key = 'typing_indicators'", [], |r| r.get(0))
+        .optional()?;
+    Ok(value.unwrap_or(true))
+}
+
+pub fn set_typing_indicators(db: &Connection, on: bool) -> rusqlite::Result<bool> {
+    if typing_indicators(db)? == on {
+        return Ok(false);
+    }
+    db.execute("INSERT OR REPLACE INTO kv VALUES ('typing_indicators', ?1)", [on])?;
+    Ok(true)
+}
+
 pub fn set_notification_preview(db: &Connection, preview: NotificationPreview) -> rusqlite::Result<()> {
     db.execute(
         "INSERT OR REPLACE INTO kv VALUES ('notification_preview', ?1)",

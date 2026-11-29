@@ -10,14 +10,29 @@ struct ChatView: View {
     }
 
 
+    /// "Typing…" in a one-to-one chat; in a group, who.
+    private var typingText: String {
+        let names = model.typing.filter { !$0.isEmpty }
+        guard !names.isEmpty else { return IvyLocalizedString("CORE_TYPING") }
+        return String(format: IvyLocalizedString("CORE_TYPING_FORMAT"), names.formatted(.list(type: .and)))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             messages
             Divider()
+            if !model.typing.isEmpty {
+                Text(typingText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Design.Space.xl)
+                    .padding(.vertical, Design.Space.xs)
+            }
             if let reply = model.replyingTo {
                 ReplyBanner(message: reply, contact: contact) { model.replyingTo = nil }
             }
-            Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) })
+            Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) }, typing: { model.composing($0) })
                 .id(model.selected)
         }
         .alert(localized("SEND_FAILED_NOTIFICATION_BODY"), isPresented: $model.updateFailed) {}
@@ -292,6 +307,8 @@ struct Composer: View {
     let send: (String) -> Void
     /// A picked file and the text to go with it.
     let attach: (URL, String) -> Void
+    /// Whether text is in the composer; the core decides when to tell the chat.
+    let typing: (Bool) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -322,6 +339,7 @@ struct Composer: View {
         }
         .padding(Design.Space.m)
         .onAppear { focused = true }
+        .onChange(of: text) { _ in typing(!isEmpty) }
     }
 
     // The open panel is the system's; the file is read and encrypted by the core.

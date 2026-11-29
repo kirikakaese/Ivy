@@ -247,6 +247,11 @@ fn save_message(
     )? == 1;
     if added {
         let id = db.last_insert_rowid();
+        // A message ends its author's typing in that chat.
+        db.execute(
+            "DELETE FROM typing WHERE thread = ?1 AND author = ?2",
+            params![thread, author],
+        )?;
         crate::attachment::save_pointers(db, id, &message.attachments)?;
         if let Some(quote) = &message.quote
             && let Some(author) = aci_string(quote.author_aci_binary.as_deref(), quote.author_aci.as_deref())
@@ -373,6 +378,11 @@ fn try_process(
         {
             changed |= crate::account::set_read_receipts(db, on)?;
         }
+        if let Some(on) = sync.configuration.as_ref().and_then(|c| c.typing_indicators)
+            && u32::from(decrypted.sender.device_id()) == 1
+        {
+            changed |= crate::account::set_typing_indicators(db, on)?;
+        }
         changed |= updates::read_elsewhere(db, &sync.read, own)?;
         if let Some(sent) = sync.sent {
             let timestamp = sent
@@ -396,6 +406,9 @@ fn try_process(
             }
         }
     } else {
+        if let Some(typing) = content.typing_message.as_ref() {
+            changed |= updates::typing(db, &sender, typing)?;
+        }
         if let Some(receipt) = content.receipt_message.as_ref() {
             changed |= updates::receipt(db, &sender, receipt.r#type(), &receipt.timestamp)?;
         }

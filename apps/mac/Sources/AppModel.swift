@@ -176,6 +176,7 @@ final class AppModel: ObservableObject {
             loadMessages(count: max(Self.page, messages.count))
         }
         conversations = (try? core?.conversations()) ?? conversations
+        loadTyping()
         if let unread = try? core?.unreadTotal() {
             notifier.setBadge(unread)
         }
@@ -187,6 +188,7 @@ final class AppModel: ObservableObject {
         selected = conversation
         messages = []
         replyingTo = nil
+        loadTyping()
         guard let conversation else { return }
         _ = try? core?.markRead(conversation: conversation)
         loadMessages(count: Self.page)
@@ -201,6 +203,27 @@ final class AppModel: ObservableObject {
         hasOlder = older.count == Self.page
     }
 
+    /// Names of those typing in the open chat ('' when unknown).
+    @Published var typing: [String] = []
+    private var typingRefresh: Task<Void, Never>?
+
+    /// Asks the core who is typing; while someone is, again once their indicator may have expired.
+    private func loadTyping() {
+        typing = selected.flatMap { try? core?.typing(conversation: $0) } ?? []
+        typingRefresh?.cancel()
+        guard !typing.isEmpty else { return }
+        typingRefresh = Task {
+            // The core's TYPING_SHOWN_MS.
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled { loadTyping() }
+        }
+    }
+
+    func composing(_ typing: Bool) {
+        guard let core, let selected else { return }
+        Task { try? await core.composing(conversation: selected, typing: typing) }
+    }
+
     /// The message the composer replies to.
     @Published var replyingTo: ChatMessage?
 
@@ -209,6 +232,7 @@ final class AppModel: ObservableObject {
             let message = try? core.queueText(conversation: selected, text: text, replyTo: replyingTo?.id)
         else { return }
         replyingTo = nil
+        composing(false)
         reloadConversations()
         deliver(message)
     }

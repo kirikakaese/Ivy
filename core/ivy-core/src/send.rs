@@ -103,6 +103,30 @@ pub fn wrap(
     )
 }
 
+/// "Started" or "stopped" typing, naming the group in a group chat.
+pub fn typing_contents(target: &Target, started: bool, timestamp: u64) -> Vec<u8> {
+    use crate::proto::service::{TypingMessage, typing_message};
+    let group_id = match target {
+        Target::Contact(_) => None,
+        Target::Group { master_key, .. } => {
+            crate::groups::secret_params(master_key).map(|p| p.get_group_identifier().to_vec())
+        }
+    };
+    let action = if started {
+        typing_message::Action::Started
+    } else {
+        typing_message::Action::Stopped
+    };
+    padded(&Content {
+        typing_message: Some(TypingMessage {
+            timestamp: Some(timestamp),
+            action: Some(action as i32),
+            group_id,
+        }),
+        ..Default::default()
+    })
+}
+
 /// Queued receipts, grouped by author and kind (1 delivered, 2 read).
 pub fn pending_receipts(db: &Connection) -> rusqlite::Result<Vec<(String, u8, Vec<u64>)>> {
     let mut query = db.prepare("SELECT author, kind, sent_at FROM receipt_out ORDER BY author, kind, sent_at")?;

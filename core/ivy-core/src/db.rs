@@ -160,6 +160,11 @@ pub fn open_core(path: &Path, key_spec: &[u8]) -> Result<Connection, CoreError> 
         tx.pragma_update(None, "user_version", i as u32 + 1)?;
         tx.commit()?;
     }
+    // Who is typing where, until when: in memory only, gone when the app quits.
+    db.execute_batch(
+        "CREATE TEMP TABLE typing (thread INTEGER NOT NULL, author TEXT NOT NULL, until INTEGER NOT NULL,
+                                   PRIMARY KEY (thread, author)) WITHOUT ROWID;",
+    )?;
     Ok(db)
 }
 

@@ -135,12 +135,34 @@ pub struct Core {
     unauth: tokio::sync::Mutex<Option<Arc<libsignal_net::chat::ChatConnection>>>,
     /// Wakes `receive` to send queued receipts.
     receipts: tokio::sync::Notify,
+    /// When "typing" was last sent to each chat.
+    typing_sent: Mutex<std::collections::HashMap<i64, u64>>,
 }
 
 #[derive(uniffi::Record, Debug, PartialEq)]
 pub struct Settings {
     pub read_receipts: bool,
+    pub typing_indicators: bool,
     pub notification_preview: NotificationPreview,
+}
+
+/// What is being sent, for the server: whether to wake the recipient's phone (urgent) and whether to
+/// drop it for devices that aren't connected (online only), as in the Swift app.
+#[derive(Clone, Copy)]
+enum How {
+    Message,
+    Receipt,
+    Typing,
+}
+
+impl How {
+    fn urgent(self) -> bool {
+        matches!(self, How::Message)
+    }
+
+    fn online_only(self) -> bool {
+        matches!(self, How::Typing)
+    }
 }
 
 /// Why a sealed send didn't go out.
@@ -179,6 +201,7 @@ impl Core {
             chat: Mutex::new(None),
             unauth: tokio::sync::Mutex::new(None),
             receipts: tokio::sync::Notify::new(),
+            typing_sent: Mutex::default(),
         }))
     }
 
@@ -308,11 +331,63 @@ impl Core {
         .await
     }
 
+    /// Who is typing in a chat: their names, empty when unknown. Each shows for at most
+    /// `TYPING_SHOWN_MS` after they last said so; ask again then.
+    pub fn typing(&self, conversation: i64) -> Result<Vec<String>, CoreError> {
+        Ok(updates::typists(&self.db.lock().expect("not poisoned"), conversation)?)
+    }
+
+    /// Tells the chat whether this account is writing: "started" at most every 10 seconds while text is
+    /// in the composer, "stopped" once when it is emptied or sent. Nothing when typing indicators are off.
+    // shortcut: no "stopped" after a pause in typing; recipients stop showing it after 15 seconds anyway.
+    pub async fn composing(&self, conversation: i64, typing: bool) -> Result<(), CoreError> {
+        let now = store::now_ms();
+        {
+            let mut sent = self.typing_sent.lock().expect("not poisoned");
+            let last = sent.get(&conversation).copied();
+            if typing && last.is_some_and(|last| now.saturating_sub(last) < 10_000) || !typing && last.is_none() {
+                return Ok(());
+            }
+            if typing {
+                sent.insert(conversation, now);
+            } else {
+                sent.remove(&conversation);
+            }
+        }
+        let (account, target) = {
+            let db = self.db.lock().expect("not poisoned");
+            if !account::typing_indicators(&db)? {
+                return Ok(());
+            }
+            let account = account::load(&db)?.ok_or(CoreError::Unlinked)?;
+            let target = send::target(&db, conversation, &account.aci)?.ok_or(CoreError::Unsupported)?;
+            (account, target)
+        };
+        let chat = self
+            .chat
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .ok_or_else(|| CoreError::Network("not connected".into()))?;
+        let message = send::typing_contents(&target, typing, now);
+        let recipients = match &target {
+            send::Target::Contact(name) => std::slice::from_ref(name),
+            send::Target::Group { members, .. } => members.as_slice(),
+        };
+        for name in recipients {
+            if let Err(e) = self.send_to(&chat, &account, name, &message, now, How::Typing).await {
+                log::warn!("typing not sent: {e}");
+            }
+        }
+        Ok(())
+    }
+
     /// This device's settings. Read receipts follow the phone, which owns that setting.
     pub fn settings(&self) -> Result<Settings, CoreError> {
         let db = self.db.lock().expect("not poisoned");
         Ok(Settings {
             read_receipts: account::load(&db)?.is_some_and(|a| a.read_receipts),
+            typing_indicators: account::typing_indicators(&db)?,
             notification_preview: account::notification_preview(&db)?,
         })
     }
@@ -520,13 +595,15 @@ impl Core {
             let (receipt, sync) = send::receipt_contents(&author, kind, &times);
             let timestamp = store::now_ms();
             if (kind == 1 || read_receipts)
-                && let Err(e) = self.send_to(chat, account, &author, &receipt, timestamp, false).await
+                && let Err(e) = self
+                    .send_to(chat, account, &author, &receipt, timestamp, How::Receipt)
+                    .await
             {
                 log::warn!("receipt not sent: {e}");
             }
             if let Some(sync) = sync
                 && let Err(e) = self
-                    .send_identified(chat, account, &account.aci, &sync, timestamp, true, false)
+                    .send_identified(chat, account, &account.aci, &sync, timestamp, true, How::Receipt)
                     .await
             {
                 log::warn!("read sync not sent: {e}");
@@ -798,12 +875,15 @@ impl Core {
         };
         let mut failure = None;
         for name in recipients {
-            if let Err(e) = self.send_to(&chat, account, name, &message, timestamp, true).await {
+            if let Err(e) = self
+                .send_to(&chat, account, name, &message, timestamp, How::Message)
+                .await
+            {
                 log::warn!("not delivered to a recipient: {e}");
                 failure.get_or_insert(e);
             }
         }
-        self.send_identified(&chat, account, &account.aci, &transcript, timestamp, true, true)
+        self.send_identified(&chat, account, &account.aci, &transcript, timestamp, true, How::Message)
             .await?;
         failure.map_or(Ok(()), Err)
     }
@@ -815,13 +895,12 @@ impl Core {
         name: &str,
         message: &[u8],
         timestamp: u64,
-        // False for receipts: the server then doesn't wake the recipient's phone.
-        urgent: bool,
+        how: How,
     ) -> Result<(), CoreError> {
         let access = send::access_key(&self.db.lock().expect("not poisoned"), name)?;
         if let Some(access) = access {
             match self
-                .send_sealed(chat, account, name, access, message, timestamp, urgent)
+                .send_sealed(chat, account, name, access, message, timestamp, how)
                 .await
             {
                 Ok(()) => return Ok(()),
@@ -829,7 +908,7 @@ impl Core {
                 Err(SealedError::Core(e)) => return Err(e),
             }
         }
-        self.send_identified(chat, account, name, message, timestamp, false, urgent)
+        self.send_identified(chat, account, name, message, timestamp, false, how)
             .await
     }
 
@@ -892,7 +971,7 @@ impl Core {
         plaintext: &[u8],
         timestamp: u64,
         to_own_devices: bool,
-        urgent: bool,
+        how: How,
     ) -> Result<(), CoreError> {
         use libsignal_net_chat::api::messages::{
             AuthenticatedChatApi as _, SingleOutboundMessage, UnsealedSendFailure,
@@ -930,13 +1009,16 @@ impl Core {
                 })
                 .collect();
             let mismatch = if to_own_devices {
-                match Auth(chat).send_sync_message(time, &outbound, urgent).await {
+                match Auth(chat).send_sync_message(time, &outbound, how.urgent()).await {
                     Ok(()) => return Ok(()),
                     Err(RequestError::Other(mismatch)) => mismatch,
                     Err(e) => return Err(CoreError::Network(format!("{:?}", e))),
                 }
             } else {
-                match Auth(chat).send_message(target, time, &outbound, false, urgent).await {
+                match Auth(chat)
+                    .send_message(target, time, &outbound, how.online_only(), how.urgent())
+                    .await
+                {
                     Ok(()) => return Ok(()),
                     Err(RequestError::Other(UnsealedSendFailure::MismatchedDevices(mismatch))) => mismatch,
                     Err(RequestError::Other(UnsealedSendFailure::ServiceIdNotFound)) => {
@@ -1028,7 +1110,7 @@ impl Core {
         access: [u8; 16],
         plaintext: &[u8],
         timestamp: u64,
-        urgent: bool,
+        how: How,
     ) -> Result<(), SealedError> {
         use std::borrow::Cow;
 
@@ -1090,7 +1172,7 @@ impl Core {
                 .collect();
             let auth = UserBasedSendAuthorization::User(UserBasedAuthorization::AccessKey(access));
             match Unauth(&*unauth)
-                .send_message(target, time, contents, auth, false, urgent)
+                .send_message(target, time, contents, auth, how.online_only(), how.urgent())
                 .await
             {
                 Ok(()) => return Ok(()),
