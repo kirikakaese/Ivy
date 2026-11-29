@@ -109,7 +109,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # Ed25519 private key (PEM). The beta only installs updates signed with it (IvyMacBetaRelease.signingKey).
+          SIGNING_KEY: ${{ secrets.IVY_MAC_BETA_SIGNING_KEY }}
         run: |
+          set -euo pipefail
+          : "${SIGNING_KEY:?Set the IVY_MAC_BETA_SIGNING_KEY secret; see docs/MAC_BETA.md}"
           TAG="mac-beta-${{ github.run_number }}"
           SHORT_SHA="${GITHUB_SHA::7}"
           # The pull requests merged since the last beta, for the updater's
@@ -126,6 +130,12 @@ jobs:
           if [ -n "$CHANGES" ]; then
             CHANGES=$(printf 'Changes:\n%s\n' "$CHANGES")
           fi
+          SHA256=$(cut -d' ' -f1 build/mac-beta/Ivy-Mac-Beta.zip.sha256)
+          # The number is signed with the digest, so an older beta can't be offered as a newer one.
+          printf 'Ivy Mac beta %s %s' "${{ github.run_number }}" "$SHA256" > "$RUNNER_TEMP/signed"
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          SIGNATURE=$(openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in "$RUNNER_TEMP/signed" | base64 -w0)
+          rm -f "$RUNNER_TEMP/key.pem"
           cat > notes.md <<NOTES
           Mac beta built from ${SHORT_SHA}. Signed ad hoc, without a developer certificate.
 
@@ -133,7 +143,8 @@ jobs:
 
           How to install and update: see [docs/MAC_BETA.md](https://github.com/${{ github.repository }}/blob/main/docs/MAC_BETA.md).
 
-          SHA-256: $(cut -d' ' -f1 build/mac-beta/Ivy-Mac-Beta.zip.sha256)
+          SHA-256: ${SHA256}
+          Signature: ${SIGNATURE}
           NOTES
           gh release create "$TAG" build/mac-beta/Ivy-Mac-Beta.zip \
             --prerelease \

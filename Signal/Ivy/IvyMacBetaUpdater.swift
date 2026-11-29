@@ -196,7 +196,10 @@ enum IvyMacBetaUpdater {
         guard run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path]) == 0 else {
             throw UpdateError.unpackFailed
         }
-        guard let app = try FileManager.default.contentsOfDirectory(at: work, includingPropertiesForKeys: nil).first(where: { $0.pathExtension == "app" }) else {
+        guard
+            let app = try FileManager.default.contentsOfDirectory(at: work, includingPropertiesForKeys: nil).first(where: { $0.pathExtension == "app" }),
+            Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier
+        else {
             throw UpdateError.noAppInArchive
         }
         return app

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
+import CryptoKit
 import Foundation
 
 /// A Mac beta on the releases page ("Ivy Mac beta N", tag `mac-beta-N`),
@@ -19,8 +20,19 @@ public struct IvyMacBetaRelease: Equatable, Sendable {
     public static let releasesURL = URL(string: "https://api.github.com/repos/kirikakaese/Ivy/releases?per_page=20")!
     public static let releasesPageURL = URL(string: "https://github.com/kirikakaese/Ivy/releases")!
 
-    /// The newest beta in a GitHub releases listing, or nil.
-    public static func newest(inReleasesJSON data: Data) -> IvyMacBetaRelease? {
+    /// The key the publish job signs each beta with (secret IVY_MAC_BETA_SIGNING_KEY). A release that anyone with
+    /// write access to the repository could make, or a replaced zip, isn't signed with it, so it isn't offered.
+    public static let signingKey = try! Curve25519.Signing.PublicKey(
+        rawRepresentation: Data(base64Encoded: "NvGTsj8Z43bjOH24hyTQDP4HBNGp0f8oPqJuZs0BB08=")!,
+    )
+
+    /// What is signed: the number and the zip's digest, so an older beta can't pose as a newer one.
+    static func signedMessage(number: Int, sha256: String) -> Data {
+        Data("Ivy Mac beta \(number) \(sha256)".utf8)
+    }
+
+    /// The newest beta in a GitHub releases listing signed with `key`, or nil.
+    public static func newest(inReleasesJSON data: Data, signedBy key: Curve25519.Signing.PublicKey = signingKey) -> IvyMacBetaRelease? {
         struct Release: Decodable {
             struct Asset: Decodable {
                 let name: String
@@ -40,7 +52,9 @@ public struct IvyMacBetaRelease: Equatable, Sendable {
                 release.tag_name.hasPrefix("mac-beta-"),
                 let number = Int(release.tag_name.dropFirst("mac-beta-".count)),
                 let asset = release.assets.first(where: { $0.name == assetName }),
-                let sha256 = sha256(inNotes: release.body ?? "")
+                let sha256 = sha256(inNotes: release.body ?? ""),
+                let signature = signature(inNotes: release.body ?? ""),
+                key.isValidSignature(signature, for: signedMessage(number: number, sha256: sha256))
             else {
                 return nil
             }
@@ -56,6 +70,14 @@ public struct IvyMacBetaRelease: Equatable, Sendable {
             return nil
         }
         return String(notes[range].suffix(64))
+    }
+
+    /// The signature line of the release notes ("Signature: <base64>").
+    static func signature(inNotes notes: String) -> Data? {
+        guard let range = notes.range(of: #"Signature:\s*[A-Za-z0-9+/]{86}=="#, options: .regularExpression) else {
+            return nil
+        }
+        return Data(base64Encoded: String(notes[range].suffix(88)))
     }
 
     /// The lines of the "Changes:" list in the release notes.
