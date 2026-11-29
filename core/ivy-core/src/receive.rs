@@ -18,6 +18,7 @@ use crate::CoreError;
 use crate::account::Account;
 use crate::proto::service::{Content, DataMessage, Envelope, envelope};
 use crate::store::{self, Store};
+use crate::updates;
 
 /// Signal's production sealed sender trust roots, as in the Swift app (TSConstants.kUDTrustRoots).
 const TRUST_ROOTS: [&str; 2] = [
@@ -230,7 +231,6 @@ fn save_message(
     message: &DataMessage,
     sent_at: u64,
 ) -> rusqlite::Result<bool> {
-    // shortcut: reactions, deletes, edits and other updates are not shown yet; the read slice adds them.
     let body = message.body.clone().unwrap_or_default();
     if body.is_empty() && message.attachments.is_empty() && message.sticker.is_none() {
         return Ok(false);
@@ -341,42 +341,77 @@ fn try_process(
         .map_err(protocol_error)?;
     }
 
+    let own = account.aci.as_str();
     let mut changed = false;
-    if sender == account.aci {
-        // Sent from this account's other devices.
-        if let Some(sent) = content.sync_message.and_then(|s| s.sent)
-            && let Some(message) = sent.message.as_ref()
-        {
-            let chat = group_of(message).or_else(|| {
-                service_id(
-                    sent.destination_service_id_binary.as_deref(),
-                    sent.destination_service_id.as_deref(),
-                )
-                .map(|id| Chat::Contact(id.service_id_string()))
-            });
-            if let Some(chat) = chat {
-                changed = save_message(
-                    db,
-                    &chat,
-                    "",
-                    message,
-                    sent.timestamp.or(message.timestamp).unwrap_or_default(),
-                )?;
+    if sender == own {
+        // From this account's other devices: what was sent there, and what was read there.
+        let sync = content.sync_message.unwrap_or_default();
+        changed |= updates::read_elsewhere(db, &sync.read, own)?;
+        if let Some(sent) = sync.sent {
+            let timestamp = sent
+                .timestamp
+                .or(sent.message.as_ref().and_then(|m| m.timestamp))
+                .unwrap_or_default();
+            if let Some(edit) = sent.edit_message.as_ref()
+                && let Some(message) = edit.data_message.as_ref()
+            {
+                changed |= updates::edit(db, "", edit.target_sent_timestamp(), message)?;
+            } else if let Some(message) = sent.message.as_ref() {
+                changed |= apply_or_save(db, own, "", message, timestamp, || {
+                    group_of(message).or_else(|| {
+                        service_id(
+                            sent.destination_service_id_binary.as_deref(),
+                            sent.destination_service_id.as_deref(),
+                        )
+                        .map(|id| Chat::Contact(id.service_id_string()))
+                    })
+                })?;
             }
         }
-    } else if let Some(message) = content.data_message.as_ref() {
-        remember(db, &sender, decrypted.e164.as_deref(), message.profile_key.as_deref())?;
-        let chat = group_of(message).unwrap_or(Chat::Contact(sender.clone()));
-        changed = save_message(
-            db,
-            &chat,
-            &sender,
-            message,
-            message.timestamp.or(envelope.timestamp).unwrap_or_default(),
-        )?;
+    } else {
+        if let Some(receipt) = content.receipt_message.as_ref() {
+            changed |= updates::receipt(db, &sender, receipt.r#type(), &receipt.timestamp)?;
+        }
+        if let Some(edit) = content.edit_message.as_ref()
+            && let Some(message) = edit.data_message.as_ref()
+        {
+            changed |= updates::edit(db, &sender, edit.target_sent_timestamp(), message)?;
+        }
+        if let Some(message) = content.data_message.as_ref() {
+            remember(db, &sender, decrypted.e164.as_deref(), message.profile_key.as_deref())?;
+            let timestamp = message.timestamp.or(envelope.timestamp).unwrap_or_default();
+            changed |= apply_or_save(db, own, &sender, message, timestamp, || {
+                Some(group_of(message).unwrap_or(Chat::Contact(sender.clone())))
+            })?;
+        }
     }
     tx.commit()?;
     Ok(changed)
+}
+
+/// A reaction or a delete for everyone applies to an earlier message; anything else is a new one.
+fn apply_or_save(
+    db: &Connection,
+    own: &str,
+    author: &str,
+    message: &DataMessage,
+    timestamp: u64,
+    chat: impl FnOnce() -> Option<Chat>,
+) -> rusqlite::Result<bool> {
+    if let Some(reaction) = message.reaction.as_ref() {
+        return updates::reaction(db, author, own, reaction);
+    }
+    if let Some(delete) = message.delete.as_ref() {
+        return updates::delete(db, author, delete.target_sent_timestamp());
+    }
+    match chat() {
+        Some(chat) => save_message(db, &chat, author, message, timestamp),
+        None => Ok(false),
+    }
+}
+
+pub(crate) fn aci_string(binary: Option<&[u8]>, text: Option<&str>) -> Option<String> {
+    service_id(binary, text).map(|id| id.service_id_string())
 }
 
 /// One row of the conversation list.
@@ -392,10 +427,12 @@ pub struct Conversation {
     pub unread: u32,
 }
 
+/// The snippet skips messages deleted for everyone.
+// shortcut: a chat whose only message was deleted shows the attachment label; give Conversation a deleted flag if that matters.
 pub fn conversations(db: &Connection) -> rusqlite::Result<Vec<Conversation>> {
     let mut query = db.prepare(
         "SELECT t.id, coalesce(t.title, r.name, r.e164), t.group_id IS NOT NULL, t.last_at, t.unread,
-                (SELECT body FROM message m WHERE m.thread = t.id ORDER BY m.sent_at DESC LIMIT 1)
+                (SELECT body FROM message m WHERE m.thread = t.id AND NOT m.deleted ORDER BY m.sent_at DESC LIMIT 1)
          FROM thread t LEFT JOIN recipient r ON r.service_id = t.service_id
          ORDER BY t.last_at DESC",
     )?;
@@ -434,13 +471,26 @@ pub struct ChatMessage {
     pub sent_at_ms: u64,
     pub status: MessageStatus,
     pub attachments: Vec<crate::attachment::Attachment>,
+    pub receipt: Receipt,
+    pub edited: bool,
+    /// Deleted for everyone by its author; its text and attachments are gone.
+    pub deleted: bool,
+    pub reactions: Vec<updates::ReactionCount>,
+}
+
+/// How far an own message got.
+#[derive(uniffi::Enum, Debug, PartialEq, Clone, Copy)]
+pub enum Receipt {
+    None,
+    Delivered,
+    Read,
 }
 
 /// A page of a chat's messages, newest first: the newest `limit`, or those just older than `before`.
 pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -> rusqlite::Result<Vec<ChatMessage>> {
     let mut query = db.prepare(
         "SELECT m.id, m.author = '', CASE WHEN t.group_id IS NULL OR m.author = '' THEN NULL
-                ELSE coalesce(r.name, r.e164, '') END, m.body, m.sent_at, m.status
+                ELSE coalesce(r.name, r.e164, '') END, m.body, m.sent_at, m.status, m.receipt, m.edited, m.deleted
          FROM message m JOIN thread t ON t.id = m.thread LEFT JOIN recipient r ON r.service_id = m.author
          WHERE m.thread = ?1 AND (?2 IS NULL OR (m.sent_at, m.id) < (SELECT sent_at, id FROM message WHERE id = ?2))
          ORDER BY m.sent_at DESC, m.id DESC LIMIT ?3",
@@ -459,12 +509,21 @@ pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -
                     _ => MessageStatus::Done,
                 },
                 attachments: Vec::new(),
+                receipt: match r.get::<_, u8>(6)? {
+                    0 => Receipt::None,
+                    1 => Receipt::Delivered,
+                    _ => Receipt::Read,
+                },
+                edited: r.get(7)?,
+                deleted: r.get(8)?,
+                reactions: Vec::new(),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()
         .and_then(|mut page| {
             for message in &mut page {
                 message.attachments = crate::attachment::of_message(db, message.id)?;
+                message.reactions = updates::reactions(db, message.id)?;
             }
             Ok(page)
         })
@@ -533,7 +592,7 @@ pub(crate) mod tests {
     };
 
     use super::*;
-    use crate::proto::service::{GroupContextV2, SyncMessage, sync_message};
+    use crate::proto::service::{GroupContextV2, SyncMessage, data_message, sync_message};
     use crate::{account, db, provisioning::LinkKeys};
 
     const OURS: &str = "00000000-0000-4000-8000-0000000000aa";
@@ -921,5 +980,30 @@ pub(crate) mod tests {
             .query_row("SELECT service_id FROM thread", [], |r| r.get(0))
             .unwrap();
         assert_eq!(thread, BOB);
+    }
+
+    #[tokio::test]
+    async fn a_delete_from_the_author_reaches_the_stored_message() {
+        let us = us();
+        let mut alice = sender(&us, ALICE, IdentityKeyPair::generate(&mut OsRng.unwrap_err())).await;
+        for message in [
+            text("oops", 1_700_000_000_000),
+            DataMessage {
+                delete: Some(data_message::Delete {
+                    target_sent_timestamp: Some(1_700_000_000_000),
+                }),
+                timestamp: Some(1_700_000_000_001),
+                ..Default::default()
+            },
+        ] {
+            let content = Content {
+                data_message: Some(message),
+                ..Default::default()
+            };
+            let envelope = session_envelope(&mut alice, ALICE, &content).await;
+            assert!(process(&us.db, &us.account, &envelope, time(), &trust_roots()));
+        }
+        let shown = messages(&us.db, 1, None, 10).unwrap();
+        assert_eq!((shown.len(), shown[0].body.as_str(), shown[0].deleted), (1, "", true));
     }
 }

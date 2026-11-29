@@ -12,6 +12,7 @@ mod provisioning;
 mod receive;
 mod send;
 mod store;
+mod updates;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -21,7 +22,8 @@ use account::Account;
 
 pub use attachment::Attachment;
 pub use legacy::LegacySummary;
-pub use receive::{Arrival, ChatMessage, Conversation, MessageStatus};
+pub use receive::{Arrival, ChatMessage, Conversation, MessageStatus, Receipt};
+pub use updates::ReactionCount;
 
 #[allow(clippy::all, dead_code)]
 mod proto {

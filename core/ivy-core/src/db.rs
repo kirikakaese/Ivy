@@ -96,6 +96,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE thread ADD COLUMN fetched_revision INTEGER NOT NULL DEFAULT -1;
     CREATE TABLE group_member (thread INTEGER NOT NULL, service_id TEXT NOT NULL, PRIMARY KEY (thread, service_id)) WITHOUT ROWID;
 ",
+    "
+    -- Own messages: 1 delivered, 2 read. Edited and deleted-for-everyone messages are marked.
+    ALTER TABLE message ADD COLUMN receipt INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE message ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE message ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE reaction (
+        message INTEGER NOT NULL REFERENCES message (id), author TEXT NOT NULL, emoji TEXT NOT NULL,
+        PRIMARY KEY (message, author)
+    ) WITHOUT ROWID;
+    -- Updates name their message by author and timestamp.
+    CREATE INDEX message_by_author ON message (author, sent_at);
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {

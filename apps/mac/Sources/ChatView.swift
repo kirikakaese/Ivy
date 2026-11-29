@@ -50,7 +50,10 @@ struct MessageBubble: View {
     let retry: () -> Void
 
     private var text: String {
-        message.body.isEmpty ? localized("ATTACHMENT_LABEL") : message.body
+        if message.deleted {
+            return localized(message.outgoing ? "YOU_DELETED_THIS_MESSAGE" : "THIS_MESSAGE_WAS_DELETED")
+        }
+        return message.body.isEmpty ? localized("ATTACHMENT_LABEL") : message.body
     }
 
     private var time: String {
@@ -62,15 +65,44 @@ struct MessageBubble: View {
 
     private var status: String? {
         switch message.status {
-        case .done: nil
+        case .done:
+            switch message.receipt {
+            case _ where !message.outgoing: nil
+            case .none: localized("MESSAGE_STATUS_SENT")
+            case .delivered: localized("MESSAGE_STATUS_DELIVERED")
+            case .read: localized("MESSAGE_STATUS_READ")
+            }
         case .sending: localized("MESSAGE_STATUS_SENDING")
         case .failed: localized("MESSAGE_STATUS_FAILED_SHORT")
+        }
+    }
+
+    /// One tick sent, a ring delivered, a filled ring read.
+    private var tick: String? {
+        guard message.outgoing, message.status == .done else { return nil }
+        switch message.receipt {
+        case .none: return "checkmark"
+        case .delivered: return "checkmark.circle"
+        case .read: return "checkmark.circle.fill"
         }
     }
 
     var body: some View {
         VStack(alignment: message.outgoing ? .trailing : .leading, spacing: Design.Space.xs) {
             bubble
+            if !message.reactions.isEmpty {
+                HStack(spacing: Design.Space.xs) {
+                    ForEach(message.reactions, id: \.emoji) { reaction in
+                        Text(reaction.count > 1 ? "\(reaction.emoji) \(reaction.count)" : reaction.emoji)
+                            .font(.caption)
+                            .padding(.horizontal, Design.Space.s)
+                            .padding(.vertical, Design.Space.xs / 2)
+                            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                            .overlay(Capsule().strokeBorder(reaction.mine ? Design.accent : Color(nsColor: .separatorColor)))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
             if message.status == .failed {
                 HStack(spacing: Design.Space.s) {
                     Label(localized("MESSAGE_STATUS_FAILED_SHORT"), systemImage: "exclamationmark.circle")
@@ -95,15 +127,25 @@ struct MessageBubble: View {
                 ForEach(message.attachments, id: \.id) { attachment in
                     AttachmentView(attachment: attachment, model: model)
                 }
-                if !message.body.isEmpty || message.attachments.isEmpty {
+                if message.deleted {
+                    Text(text).italic().opacity(0.7)
+                } else if !message.body.isEmpty || message.attachments.isEmpty {
                     Text(text)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(message.status == .sending ? localized("MESSAGE_STATUS_SENDING") : time)
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .opacity(0.7)
+                HStack(spacing: Design.Space.xs) {
+                    Text(message.status == .sending ? localized("MESSAGE_STATUS_SENDING") : time)
+                        .monospacedDigit()
+                    if message.edited && !message.deleted {
+                        Text(localized("MESSAGE_STATUS_EDITED"))
+                    }
+                    if let tick {
+                        Image(systemName: tick)
+                    }
+                }
+                .font(.caption2)
+                .opacity(0.7)
             }
             .foregroundStyle(message.outgoing ? Color.white : Color.primary)
             .padding(.horizontal, Design.Space.m)
@@ -122,7 +164,10 @@ struct MessageBubble: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message.outgoing ? localized("YOU") : (message.author ?? contact))
-        .accessibilityValue([text, time, status].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(
+            [text, time, message.edited && !message.deleted ? localized("MESSAGE_STATUS_EDITED") : nil, status]
+                .compactMap { $0 }.joined(separator: ", ")
+        )
     }
 }
 
