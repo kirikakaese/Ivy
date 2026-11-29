@@ -225,6 +225,7 @@ fn save_message(
         params![thread, author, sent_at as i64, received_at, body],
     )? == 1;
     if added {
+        crate::attachment::save_pointers(db, db.last_insert_rowid(), &message.attachments)?;
         db.execute(
             "UPDATE thread SET last_at = max(last_at, ?2), unread = unread + ?3 WHERE id = ?1",
             params![thread, sent_at as i64, !author.is_empty()],
@@ -407,6 +408,7 @@ pub struct ChatMessage {
     pub body: String,
     pub sent_at_ms: u64,
     pub status: MessageStatus,
+    pub attachments: Vec<crate::attachment::Attachment>,
 }
 
 /// A page of a chat's messages, newest first: the newest `limit`, or those just older than `before`.
@@ -431,9 +433,16 @@ pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -
                     2 => MessageStatus::Failed,
                     _ => MessageStatus::Done,
                 },
+                attachments: Vec::new(),
             })
         })?
-        .collect()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .and_then(|mut page| {
+            for message in &mut page {
+                message.attachments = crate::attachment::of_message(db, message.id)?;
+            }
+            Ok(page)
+        })
 }
 
 /// shortcut: only on this device; read receipts and the sync to other devices come with sending.
@@ -692,6 +701,66 @@ pub(crate) mod tests {
         assert!(mark_read(&us.db, thread).unwrap());
         assert_eq!(conversations(&us.db).unwrap()[0].unread, 0);
         assert!(!mark_read(&us.db, thread).unwrap(), "nothing changed the second time");
+    }
+
+    #[tokio::test]
+    async fn attachments_arrive_with_their_message_and_open_from_disk() {
+        use crate::attachment;
+        use crate::proto::service::AttachmentPointer;
+
+        let us = us();
+        let mut alice = sender(&us, ALICE, IdentityKeyPair::generate(&mut OsRng.unwrap_err())).await;
+        let key = [8u8; 64];
+        let (file, digest) = attachment::tests::encrypt(&key, b"\x89PNG...");
+        let mut message = text("", 1_700_000_000_005);
+        message.attachments = vec![AttachmentPointer {
+            cdn_number: Some(3),
+            cdn_key: Some("abc123".into()),
+            key: Some(key.to_vec()),
+            digest: Some(digest.clone()),
+            size: Some(7),
+            content_type: Some("image/png".into()),
+            width: Some(640),
+            height: Some(480),
+            ..Default::default()
+        }];
+        let content = Content {
+            data_message: Some(message),
+            ..Default::default()
+        };
+        assert!(process(
+            &us.db,
+            &us.account,
+            &session_envelope(&mut alice, ALICE, &content).await,
+            time(),
+            &trust_roots()
+        ));
+
+        let thread = conversations(&us.db).unwrap()[0].id;
+        let shown = &messages(&us.db, thread, None, 1).unwrap()[0];
+        let attachment = &shown.attachments[0];
+        assert_eq!(
+            (
+                attachment.content_type.as_str(),
+                attachment.width,
+                attachment.downloaded
+            ),
+            ("image/png", 640, false)
+        );
+
+        // What `Core::download` does once the CDN answered, and `Core::attachment_data` after.
+        let (_, path, key, stored_digest, size) = attachment::source(&us.db, attachment.id).unwrap().unwrap();
+        assert_eq!((path.as_str(), stored_digest), ("/attachments/abc123", digest.clone()));
+        assert!(attachment::decrypt(&key, Some(&digest), &file, size).is_some());
+        attachment::store_file(us._dir.path(), attachment.id, &file).unwrap();
+        attachment::mark_downloaded(&us.db, attachment.id).unwrap();
+        let on_disk = attachment::read_file(us._dir.path(), attachment.id).unwrap();
+        assert_eq!(on_disk, file, "kept encrypted");
+        assert_eq!(
+            attachment::decrypt(&key, None, &on_disk, size).as_deref(),
+            Some(&b"\x89PNG..."[..])
+        );
+        assert!(messages(&us.db, thread, None, 1).unwrap()[0].attachments[0].downloaded);
     }
 
     #[test]

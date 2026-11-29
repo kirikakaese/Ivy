@@ -55,6 +55,61 @@ impl Net {
         }
     }
 
+    /// Downloads `path` from one of Signal's CDNs over HTTP/2, pinned to Signal's root certificate
+    /// like the chat connection (the Swift app pins the CDNs the same way).
+    pub async fn cdn_get(&self, cdn: u32, path: &str, max_size: usize) -> Result<Vec<u8>, CoreError> {
+        use libsignal_net::certs::SIGNAL_ROOT_CERTIFICATES;
+        use libsignal_net::connect_state::ServiceName;
+        use libsignal_net::env::ConnectionConfig;
+        use libsignal_net_infra::http_client::{AggregatingHttp2Client, Http2Connector};
+        use libsignal_net_infra::route::HttpVersion;
+
+        let (hostname, service) = match cdn {
+            0 => ("cdn.signal.org", "cdn0"),
+            2 => ("cdn2.signal.org", "cdn2"),
+            3 => ("cdn3.signal.org", "cdn3"),
+            _ => return Err(CoreError::Network(format!("unknown CDN {cdn}"))),
+        };
+        let config = ConnectionConfig {
+            service: ServiceName(service),
+            hostname,
+            port: std::num::NonZeroU16::new(443).expect("not zero"),
+            cert: SIGNAL_ROOT_CERTIFICATES,
+            min_tls_version: None,
+            http_version: Some(HttpVersion::Http2),
+            confirmation_header_name: None,
+            proxy: None,
+        };
+        let routes = DirectOrProxyProvider {
+            inner: config.route_provider(EnableDomainFronting::No, OverrideNagleAlgorithm::UseSystemDefault),
+            mode: DirectOrProxyMode::DirectOnly,
+        };
+        let network_change_event = no_network_change_events();
+        let resources = ConnectionResources {
+            connect_state: &self.connect_state,
+            dns_resolver: &self.dns,
+            network_change_event: &network_change_event,
+            confirmation_header_name: None,
+        };
+        let (client, _) = resources
+            .connect_h2(ServiceName(service), routes, Http2Connector::new(), "cdn")
+            .await
+            .map_err(|e| CoreError::Network(format!("cdn: {e:?}")))?;
+        let (parts, body) = AggregatingHttp2Client::new(client, max_size)
+            .send_request_aggregate_response(
+                path.parse().map_err(|_| CoreError::Network("bad CDN path".into()))?,
+                http::Method::GET,
+                http::HeaderMap::new(),
+                bytes::Bytes::new(),
+            )
+            .await
+            .map_err(|e| CoreError::Network(format!("cdn: {e}")))?;
+        if parts.status != http::StatusCode::OK {
+            return Err(CoreError::Network(format!("cdn: {}", parts.status)));
+        }
+        Ok(body.to_vec())
+    }
+
     /// Opens a chat websocket on `path`; `listener` gets what the server sends.
     pub async fn connect(
         &self,

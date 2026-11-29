@@ -66,6 +66,10 @@ cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodepr
 
 A text message is stored as being sent (`Core::queue_text`) so it shows at once, then sent (`Core::deliver`); a failed one is queued again by `Core::retry` and keeps its timestamp, so the recipient sees it once. When the recipient's profile key is known the message goes by sealed sender over an unauthenticated connection, with keys fetched by access key, so the server doesn't learn who wrote; otherwise it is sent identified, as in the Swift app. A transcript then goes to this account's other devices. When the server reports missing, extra or stale devices, sessions are corrected and the message is encrypted again (up to three times). A contact's changed identity key is recorded and the send fails; sending works again five seconds later, the same rule as the Swift app's.
 
+## Attachments
+
+A message's attachment pointers are stored with it. `Core::download` fetches the file from Signal's CDN over HTTP/2 through libsignal-net, pinned to Signal's root certificate as the Swift app pins the CDNs, up to the Swift app's default receive limit (125 MiB). The file is kept only after its HMAC and the sender's SHA-256 digest check out, and it is kept encrypted, as the Swift app keeps attachments; `Core::attachment_data` decrypts it (checking the HMAC again) when it is shown or saved. CDN keys from other people are used only when they are URL-safe.
+
 ## Not as strong as the Swift app yet
 
 | Area | Swift app | Core today |
@@ -85,7 +89,7 @@ A text message is stored as being sent (`Core::queue_text`) so it shows at once,
 2. Conversation list — receiving, storing, profile names and the list are done and tested in the core; the Mac list builds in CI. Not yet run against a real account. Group names come with groups
 3. Open a chat and read — pages of messages newest first, sender names in groups, marked read when opened; tested in the core, the Mac chat builds in CI. Not yet run against a real account
 4. Send text — one-to-one chats: sealed sender when possible, identified otherwise, transcript to the other devices, retry with the original timestamp; tested in the core (the recipient decrypts both kinds), the Mac composer builds in CI. Not yet run against a real account. Groups come with groups
-5. Attachments
+5. Attachments — receiving: stored with the message, downloaded pinned to Signal's root, verified and kept encrypted; images inline, other files saved through the save panel. Tested in the core; the Mac view builds in CI. Sending attachments is next
 6. Groups
 7. Calls
 8. Settings

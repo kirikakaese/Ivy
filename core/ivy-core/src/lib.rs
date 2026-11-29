@@ -1,6 +1,7 @@
 //! Ivy's core: everything that is not screen or OS glue. See docs/CORE.md.
 
 mod account;
+mod attachment;
 mod db;
 mod legacy;
 mod link;
@@ -17,6 +18,7 @@ use std::time::Duration;
 
 use account::Account;
 
+pub use attachment::Attachment;
 pub use legacy::LegacySummary;
 pub use receive::{ChatMessage, Conversation, MessageStatus};
 
@@ -115,6 +117,8 @@ pub trait ConversationsListener: Send + Sync {
 #[derive(uniffi::Object)]
 pub struct Core {
     db: Mutex<rusqlite::Connection>,
+    /// Downloaded attachments, encrypted, next to the database.
+    files: std::path::PathBuf,
     net: net::Net,
     /// The authenticated connection while `receive` holds one; sends go through it.
     chat: Mutex<Option<Arc<libsignal_net::chat::ChatConnection>>>,
@@ -150,8 +154,10 @@ impl Core {
         let db = db::open_core(Path::new(&database_path), &key_spec)?;
         // A send that was under way when the app ended didn't finish; it can be sent again.
         db.execute("UPDATE message SET status = 2 WHERE status = 1", [])?;
+        let files = Path::new(&database_path).with_file_name("attachments");
         Ok(Arc::new(Self {
             db: Mutex::new(db),
+            files,
             net: net::Net::new(&os_version),
             chat: Mutex::new(None),
             unauth: tokio::sync::Mutex::new(None),
@@ -230,6 +236,29 @@ impl Core {
             if result.is_ok() { 0 } else { 2 },
         )?;
         result
+    }
+
+    /// Downloads an attachment and keeps it, encrypted, once its MAC and digest check out.
+    pub async fn download(&self, attachment: i64) -> Result<(), CoreError> {
+        let source = attachment::source(&self.db.lock().expect("not poisoned"), attachment)?;
+        let (cdn, path, key, digest, size) = source.ok_or(CoreError::Unsupported)?;
+        let encrypted = self.net.cdn_get(cdn, &path, attachment::MAX_ENCRYPTED).await?;
+        attachment::decrypt(&key, Some(&digest), &encrypted, size)
+            .ok_or_else(|| CoreError::Network("attachment failed its integrity check".into()))?;
+        attachment::store_file(&self.files, attachment, &encrypted)?;
+        Ok(attachment::mark_downloaded(
+            &self.db.lock().expect("not poisoned"),
+            attachment,
+        )?)
+    }
+
+    /// A downloaded attachment's content, decrypted for showing or saving.
+    pub fn attachment_data(&self, attachment: i64) -> Result<Vec<u8>, CoreError> {
+        let source = attachment::source(&self.db.lock().expect("not poisoned"), attachment)?;
+        let (_, _, key, _, size) = source.ok_or(CoreError::Unsupported)?;
+        let encrypted = attachment::read_file(&self.files, attachment)?;
+        attachment::decrypt(&key, None, &encrypted, size)
+            .ok_or_else(|| CoreError::Database("attachment file damaged".into()))
     }
 
     /// The chats, most recent first.

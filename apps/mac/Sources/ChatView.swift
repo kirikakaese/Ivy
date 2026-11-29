@@ -34,7 +34,7 @@ struct ChatView: View {
                             .onAppear { model.loadOlder() }
                     }
                     ForEach(model.messages.reversed(), id: \.id) { message in
-                        MessageBubble(message: message, contact: contact) { model.retry(message.id) }
+                        MessageBubble(message: message, contact: contact, model: model) { model.retry(message.id) }
                     }
                 }
                 .padding(Design.Space.xl)
@@ -52,6 +52,7 @@ struct ChatView: View {
 struct MessageBubble: View {
     let message: ChatMessage
     let contact: String
+    @ObservedObject var model: AppModel
     let retry: () -> Void
 
     private var text: String {
@@ -97,9 +98,14 @@ struct MessageBubble: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                Text(text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(message.attachments, id: \.id) { attachment in
+                    AttachmentView(attachment: attachment, model: model)
+                }
+                if !message.body.isEmpty || message.attachments.isEmpty {
+                    Text(text)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(message.status == .sending ? localized("MESSAGE_STATUS_SENDING") : time)
                     .font(.caption2)
                     .monospacedDigit()
@@ -158,5 +164,71 @@ struct Composer: View {
         guard !isEmpty else { return }
         send(text)
         text = ""
+    }
+}
+
+/// An image shows inline once downloaded (images download as they come into view); other files get a
+/// row with their name and size.
+struct AttachmentView: View {
+    let attachment: Attachment
+    @ObservedObject var model: AppModel
+    @State private var image: NSImage?
+
+    private var isImage: Bool { attachment.contentType.hasPrefix("image/") }
+    private var failed: Bool { model.failedDownloads.contains(attachment.id) }
+    private var name: String { attachment.fileName ?? localized("ATTACHMENT_LABEL") }
+    private var size: String { ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) }
+
+    var body: some View {
+        if isImage && !failed {
+            Group {
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 320, maxHeight: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: Design.Radius.card - Design.Space.xs))
+                        .accessibilityLabel(name)
+                } else {
+                    ProgressView()
+                        .frame(width: 160, height: 120)
+                }
+            }
+            .task(id: attachment.downloaded) {
+                if attachment.downloaded {
+                    image = model.attachmentData(attachment.id).flatMap(NSImage.init(data:))
+                } else {
+                    model.download(attachment.id)
+                }
+            }
+        } else {
+            HStack(spacing: Design.Space.s) {
+                Image(systemName: "doc")
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading) {
+                    Text(name).lineLimit(1)
+                    Text(failed ? IvyLocalizedString("CORE_DOWNLOAD_FAILED") : size)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .opacity(0.7)
+                }
+                Spacer(minLength: Design.Space.s)
+                if attachment.downloaded {
+                    Button(localized("MESSAGE_ACTION_SAVE_MEDIA"), action: save)
+                } else {
+                    Button(IvyLocalizedString("CORE_DOWNLOAD")) { model.download(attachment.id) }
+                }
+            }
+            .frame(minWidth: 220)
+        }
+    }
+
+    // The save panel is the system's; the core supplies the decrypted bytes.
+    private func save() {
+        guard let data = model.attachmentData(attachment.id) else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = attachment.fileName ?? "Attachment"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? data.write(to: url)
     }
 }

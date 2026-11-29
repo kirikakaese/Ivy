@@ -190,6 +190,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @Published var failedDownloads: Set<Int64> = []
+    private var downloading: Set<Int64> = []
+
+    func download(_ attachment: Int64) {
+        guard let core, downloading.insert(attachment).inserted else { return }
+        failedDownloads.remove(attachment)
+        Task {
+            do {
+                try await core.download(attachment: attachment)
+            } catch {
+                failedDownloads.insert(attachment)
+            }
+            downloading.remove(attachment)
+            reloadConversations()
+        }
+    }
+
+    func attachmentData(_ attachment: Int64) -> Data? {
+        try? core?.attachmentData(attachment: attachment)
+    }
+
     private func loadMessages(count: Int) {
         guard let selected, let page = try? core?.messages(conversation: selected, before: nil, limit: UInt32(count)) else { return }
         messages = page

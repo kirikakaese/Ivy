@@ -2637,3 +2637,9 @@
 
 /* Read by VoiceOver for a chat with unread messages. Embeds {{ number of unread messages }}. */
 "CORE_UNREAD_FORMAT" = "%d ungelesen";
+
+/* Button that downloads an attachment in the new Mac app. */
+"CORE_DOWNLOAD" = "Laden";
+
+/* Shown on an attachment that couldn't be downloaded. */
+"CORE_DOWNLOAD_FAILED" = "Laden fehlgeschlagen";

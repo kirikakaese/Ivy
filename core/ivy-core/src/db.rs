@@ -71,6 +71,24 @@ const MIGRATIONS: &[&str] = &[
     -- 0 received or sent, 1 sending, 2 failed to send.
     ALTER TABLE message ADD COLUMN status INTEGER NOT NULL DEFAULT 0;
 ",
+    "
+    -- Pointers to attachments on Signal's CDNs; the file, once downloaded, is kept encrypted.
+    CREATE TABLE attachment (
+        id INTEGER PRIMARY KEY,
+        message INTEGER NOT NULL REFERENCES message (id),
+        cdn INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        key BLOB NOT NULL,
+        digest BLOB NOT NULL,
+        size INTEGER NOT NULL,
+        content_type TEXT NOT NULL,
+        file_name TEXT,
+        width INTEGER NOT NULL DEFAULT 0,
+        height INTEGER NOT NULL DEFAULT 0,
+        downloaded INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX attachment_by_message ON attachment (message);
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {
