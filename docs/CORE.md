@@ -65,6 +65,8 @@ cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodepr
 
 Updates to stored messages (`updates.rs`) name their message by author and timestamp. Delivery and read receipts count only from someone in that chat and never move back; reactions only from chat members; edits and deletes for everyone only from the message's author. A delete removes the text and the attachment rows, so the keys to the encrypted files are gone. Reads on this account's phone lower the chat's unread count.
 
+This account's own reactions, edits and deletes for everyone go out like a message (`send::wrap`: an edit as `EditMessage` naming the original's timestamp), to the chat and as a transcript to the other devices, and are applied here once sent. Edits and deletes are allowed for own messages up to a day old.
+
 ## Sending
 
 A text message is stored as being sent (`Core::queue_text`) so it shows at once, then sent (`Core::deliver`); a failed one is queued again by `Core::retry` and keeps its timestamp, so the recipient sees it once. When the recipient's profile key is known the message goes by sealed sender over an unauthenticated connection, with keys fetched by access key, so the server doesn't learn who wrote; otherwise it is sent identified, as in the Swift app. A transcript then goes to this account's other devices. When the server reports missing, extra or stale devices, sessions are corrected and the message is encrypted again (up to three times). A contact's changed identity key is recorded and the send fails; sending works again five seconds later, the same rule as the Swift app's.

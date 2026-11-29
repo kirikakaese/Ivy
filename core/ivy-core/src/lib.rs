@@ -226,6 +226,88 @@ impl Core {
         Ok(changed)
     }
 
+    /// Reacts to a message with an emoji, or takes this account's reaction back with `None`.
+    pub async fn react(&self, message: i64, emoji: Option<String>) -> Result<(), CoreError> {
+        self.update_message(
+            message,
+            |account, original| {
+                let (emoji, remove) = match &emoji {
+                    Some(emoji) => (emoji.clone(), false),
+                    // Signal names the emoji being taken back.
+                    None => (original.my_reaction.clone().ok_or(CoreError::Unsupported)?, true),
+                };
+                let author = if original.author.is_empty() {
+                    &account.aci
+                } else {
+                    &original.author
+                };
+                let reaction = proto::service::data_message::Reaction {
+                    emoji: Some(emoji),
+                    remove: Some(remove),
+                    target_author_aci: Some(author.clone()),
+                    timestamp: Some(original.sent_at),
+                    ..Default::default()
+                };
+                Ok((
+                    proto::service::DataMessage {
+                        reaction: Some(reaction),
+                        ..Default::default()
+                    },
+                    None,
+                ))
+            },
+            |db, account, _, sent| match &sent.reaction {
+                Some(reaction) => updates::reaction(db, "", &account.aci, reaction),
+                None => Ok(false),
+            },
+        )
+        .await
+    }
+
+    /// Changes the text of an own message, for everyone, within a day of sending it.
+    pub async fn edit(&self, message: i64, text: String) -> Result<(), CoreError> {
+        let text = text.trim().to_owned();
+        self.update_message(
+            message,
+            |_, original| {
+                if text.is_empty() || !original.changeable() {
+                    return Err(CoreError::Unsupported);
+                }
+                let new = proto::service::DataMessage {
+                    body: Some(text),
+                    ..Default::default()
+                };
+                Ok((new, Some(original.sent_at)))
+            },
+            |db, _, original, sent| updates::edit(db, "", original.sent_at, sent),
+        )
+        .await
+    }
+
+    /// Deletes an own message for everyone, within a day of sending it.
+    pub async fn delete_for_everyone(&self, message: i64) -> Result<(), CoreError> {
+        self.update_message(
+            message,
+            |_, original| {
+                if !original.changeable() {
+                    return Err(CoreError::Unsupported);
+                }
+                let delete = proto::service::data_message::Delete {
+                    target_sent_timestamp: Some(original.sent_at),
+                };
+                Ok((
+                    proto::service::DataMessage {
+                        delete: Some(delete),
+                        ..Default::default()
+                    },
+                    None,
+                ))
+            },
+            |db, _, original, _| updates::delete(db, "", original.sent_at),
+        )
+        .await
+    }
+
     /// This device's settings. Read receipts follow the phone, which owns that setting.
     pub fn settings(&self) -> Result<Settings, CoreError> {
         let db = self.db.lock().expect("not poisoned");
@@ -244,14 +326,19 @@ impl Core {
 
     /// Stores a text message in a one-to-one chat as being sent, so it shows at once; `deliver` sends it.
     /// None for empty text.
-    pub fn queue_text(&self, conversation: i64, text: String) -> Result<Option<i64>, CoreError> {
+    /// `reply_to` makes it a reply quoting that message of the same chat.
+    pub fn queue_text(&self, conversation: i64, text: String, reply_to: Option<i64>) -> Result<Option<i64>, CoreError> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(None);
         }
         let db = self.db.lock().expect("not poisoned");
         Self::check_target(&db, conversation)?;
-        Ok(Some(send::save_outgoing(&db, conversation, text, store::now_ms())?))
+        let message = send::save_outgoing(&db, conversation, text, store::now_ms())?;
+        if let Some(quoted) = reply_to {
+            send::set_quote(&db, message, quoted)?;
+        }
+        Ok(Some(message))
     }
 
     /// Stores a file to send in a one-to-one chat, encrypted at once, with an optional caption; `deliver`
@@ -433,13 +520,13 @@ impl Core {
             let (receipt, sync) = send::receipt_contents(&author, kind, &times);
             let timestamp = store::now_ms();
             if (kind == 1 || read_receipts)
-                && let Err(e) = self.send_to(chat, account, &author, &receipt, timestamp).await
+                && let Err(e) = self.send_to(chat, account, &author, &receipt, timestamp, false).await
             {
                 log::warn!("receipt not sent: {e}");
             }
             if let Some(sync) = sync
                 && let Err(e) = self
-                    .send_identified(chat, account, &account.aci, &sync, timestamp, true)
+                    .send_identified(chat, account, &account.aci, &sync, timestamp, true, false)
                     .await
             {
                 log::warn!("read sync not sent: {e}");
@@ -459,18 +546,50 @@ impl Core {
     }
 
     async fn deliver_queued(&self, message: i64) -> Result<(), CoreError> {
-        let (target, body, timestamp) = {
+        let (account, target, body, timestamp, quote) = {
             let db = self.db.lock().expect("not poisoned");
             let (thread, body, timestamp) = send::queued_message(&db, message)?.ok_or(CoreError::Unsupported)?;
             let account = account::load(&db)?.ok_or(CoreError::Unlinked)?;
-            (
-                send::target(&db, thread, &account.aci)?.ok_or(CoreError::Unsupported)?,
-                body,
-                timestamp,
-            )
+            let target = send::target(&db, thread, &account.aci)?.ok_or(CoreError::Unsupported)?;
+            let quote = send::quote_of(&db, message, &account.aci)?;
+            (account, target, body, timestamp, quote)
         };
         let attachments = self.upload_attachments(message).await?;
-        self.deliver_text(&target, &body, attachments, timestamp).await
+        let data = proto::service::DataMessage {
+            body: Some(body).filter(|b| !b.is_empty()),
+            attachments,
+            quote,
+            ..Default::default()
+        };
+        let contents = send::wrap(&account, &target, data, None, timestamp);
+        self.deliver_to(&account, &target, contents, timestamp).await
+    }
+
+    /// Sends a reaction, an edit or a delete for an own message in `message`'s chat, then applies it here.
+    async fn update_message(
+        &self,
+        message: i64,
+        build: impl FnOnce(&Account, &updates::Target) -> Result<(proto::service::DataMessage, Option<u64>), CoreError>,
+        apply: impl FnOnce(
+            &rusqlite::Connection,
+            &Account,
+            &updates::Target,
+            &proto::service::DataMessage,
+        ) -> rusqlite::Result<bool>,
+    ) -> Result<(), CoreError> {
+        let (account, chat, original) = {
+            let db = self.db.lock().expect("not poisoned");
+            let account = account::load(&db)?.ok_or(CoreError::Unlinked)?;
+            let original = updates::target(&db, message)?.ok_or(CoreError::Unsupported)?;
+            let chat = send::target(&db, original.thread, &account.aci)?.ok_or(CoreError::Unsupported)?;
+            (account, chat, original)
+        };
+        let (data, edit_of) = build(&account, &original)?;
+        let timestamp = store::now_ms();
+        let contents = send::wrap(&account, &chat, data.clone(), edit_of, timestamp);
+        self.deliver_to(&account, &chat, contents, timestamp).await?;
+        apply(&self.db.lock().expect("not poisoned"), &account, &original, &data)?;
+        Ok(())
     }
 }
 
@@ -660,33 +779,31 @@ impl Core {
     /// Sends to every recipient (each copy sealed when their profile key is known), then the transcript
     /// to this account's other devices. Fails if any recipient failed; a retry keeps the timestamp,
     /// so those who already have it see it once.
-    async fn deliver_text(
+    async fn deliver_to(
         &self,
+        account: &Account,
         target: &send::Target,
-        body: &str,
-        attachments: Vec<proto::service::AttachmentPointer>,
+        (message, transcript): (Vec<u8>, Vec<u8>),
         timestamp: u64,
     ) -> Result<(), CoreError> {
-        let account = account::load(&self.db.lock().expect("not poisoned"))?.ok_or(CoreError::Unlinked)?;
         let chat = self
             .chat
             .lock()
             .expect("not poisoned")
             .clone()
             .ok_or_else(|| CoreError::Network("not connected".into()))?;
-        let (message, transcript) = send::contents(&account, target, body, attachments, timestamp);
         let recipients = match target {
             send::Target::Contact(name) => std::slice::from_ref(name),
             send::Target::Group { members, .. } => members.as_slice(),
         };
         let mut failure = None;
         for name in recipients {
-            if let Err(e) = self.send_to(&chat, &account, name, &message, timestamp).await {
+            if let Err(e) = self.send_to(&chat, account, name, &message, timestamp, true).await {
                 log::warn!("not delivered to a recipient: {e}");
                 failure.get_or_insert(e);
             }
         }
-        self.send_identified(&chat, &account, &account.aci, &transcript, timestamp, true)
+        self.send_identified(&chat, account, &account.aci, &transcript, timestamp, true, true)
             .await?;
         failure.map_or(Ok(()), Err)
     }
@@ -698,16 +815,21 @@ impl Core {
         name: &str,
         message: &[u8],
         timestamp: u64,
+        // False for receipts: the server then doesn't wake the recipient's phone.
+        urgent: bool,
     ) -> Result<(), CoreError> {
         let access = send::access_key(&self.db.lock().expect("not poisoned"), name)?;
         if let Some(access) = access {
-            match self.send_sealed(chat, account, name, access, message, timestamp).await {
+            match self
+                .send_sealed(chat, account, name, access, message, timestamp, urgent)
+                .await
+            {
                 Ok(()) => return Ok(()),
                 Err(SealedError::Unauthorized) => {}
                 Err(SealedError::Core(e)) => return Err(e),
             }
         }
-        self.send_identified(chat, account, name, message, timestamp, false)
+        self.send_identified(chat, account, name, message, timestamp, false, urgent)
             .await
     }
 
@@ -761,6 +883,7 @@ impl Core {
         Ok(bundles.len())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_identified(
         &self,
         chat: &libsignal_net::chat::ChatConnection,
@@ -769,6 +892,7 @@ impl Core {
         plaintext: &[u8],
         timestamp: u64,
         to_own_devices: bool,
+        urgent: bool,
     ) -> Result<(), CoreError> {
         use libsignal_net_chat::api::messages::{
             AuthenticatedChatApi as _, SingleOutboundMessage, UnsealedSendFailure,
@@ -806,13 +930,13 @@ impl Core {
                 })
                 .collect();
             let mismatch = if to_own_devices {
-                match Auth(chat).send_sync_message(time, &outbound, true).await {
+                match Auth(chat).send_sync_message(time, &outbound, urgent).await {
                     Ok(()) => return Ok(()),
                     Err(RequestError::Other(mismatch)) => mismatch,
                     Err(e) => return Err(CoreError::Network(format!("{:?}", e))),
                 }
             } else {
-                match Auth(chat).send_message(target, time, &outbound, false, true).await {
+                match Auth(chat).send_message(target, time, &outbound, false, urgent).await {
                     Ok(()) => return Ok(()),
                     Err(RequestError::Other(UnsealedSendFailure::MismatchedDevices(mismatch))) => mismatch,
                     Err(RequestError::Other(UnsealedSendFailure::ServiceIdNotFound)) => {
@@ -895,6 +1019,7 @@ impl Core {
         Ok(connection)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_sealed(
         &self,
         chat: &libsignal_net::chat::ChatConnection,
@@ -903,6 +1028,7 @@ impl Core {
         access: [u8; 16],
         plaintext: &[u8],
         timestamp: u64,
+        urgent: bool,
     ) -> Result<(), SealedError> {
         use std::borrow::Cow;
 
@@ -964,7 +1090,7 @@ impl Core {
                 .collect();
             let auth = UserBasedSendAuthorization::User(UserBasedAuthorization::AccessKey(access));
             match Unauth(&*unauth)
-                .send_message(target, time, contents, auth, false, true)
+                .send_message(target, time, contents, auth, false, urgent)
                 .await
             {
                 Ok(()) => return Ok(()),

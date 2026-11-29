@@ -14,9 +14,13 @@ struct ChatView: View {
         VStack(spacing: 0) {
             messages
             Divider()
+            if let reply = model.replyingTo {
+                ReplyBanner(message: reply, contact: contact) { model.replyingTo = nil }
+            }
             Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) })
                 .id(model.selected)
         }
+        .alert(localized("SEND_FAILED_NOTIFICATION_BODY"), isPresented: $model.updateFailed) {}
     }
 
     private var messages: some View {
@@ -48,6 +52,12 @@ struct MessageBubble: View {
     let contact: String
     @ObservedObject var model: AppModel
     let retry: () -> Void
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var confirmingDelete = false
+
+    /// The reactions offered, as in Signal's default set.
+    private static let emoji = ["❤️", "👍", "👎", "😂", "😮", "😢"]
 
     private var text: String {
         if message.deleted {
@@ -75,6 +85,10 @@ struct MessageBubble: View {
         case .sending: localized("MESSAGE_STATUS_SENDING")
         case .failed: localized("MESSAGE_STATUS_FAILED_SHORT")
         }
+    }
+
+    private func quoteAuthor(_ quote: Quote) -> String {
+        quote.fromMe ? localized("YOU") : (quote.author ?? contact)
     }
 
     /// One tick sent, a ring delivered, a filled ring read.
@@ -113,6 +127,61 @@ struct MessageBubble: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
+        .contextMenu { if !message.deleted && message.status == .done { actions } }
+        .confirmationDialog(
+            localized("MESSAGE_ACTION_DELETE_FOR_EVERYONE_CONFIRMATION"), isPresented: $confirmingDelete
+        ) {
+            Button(localized("MESSAGE_ACTION_DELETE_FOR_EVERYONE"), role: .destructive) {
+                model.deleteForEveryone(message.id)
+            }
+        }
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: Design.Space.m) {
+                Text(localized("MESSAGE_ACTION_EDIT_MESSAGE")).font(.headline)
+                TextField("", text: $draft, axis: .vertical)
+                    .lineLimit(1...8)
+                    .accessibilityLabel(localized("MESSAGE_ACTION_EDIT_MESSAGE"))
+                HStack {
+                    Spacer()
+                    Button(localized("TXT_CANCEL_TITLE"), role: .cancel) { editing = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button(localized("ALERT_SAVE")) {
+                        model.edit(message.id, draft)
+                        editing = false
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft == message.body)
+                }
+            }
+            .padding(Design.Space.xl)
+            .frame(width: Design.textColumn)
+        }
+    }
+
+    /// Reactions for any message; edit and delete for everyone for own recent ones.
+    @ViewBuilder private var actions: some View {
+        let mine = message.reactions.first { $0.mine }?.emoji
+        ForEach(Self.emoji, id: \.self) { emoji in
+            // Choosing the reaction already given takes it back.
+            Button(emoji == mine ? "\(emoji) ✓" : emoji) { model.react(message.id, emoji == mine ? nil : emoji) }
+        }
+        Divider()
+        Button(localized("MESSAGE_ACTION_REPLY")) { model.replyingTo = message }
+        if !message.body.isEmpty {
+            Button(localized("MESSAGE_ACTION_COPY_TEXT")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(message.body, forType: .string)
+            }
+        }
+        if message.changeable {
+            if !message.body.isEmpty {
+                Button(localized("MESSAGE_ACTION_EDIT_MESSAGE")) {
+                    draft = message.body
+                    editing = true
+                }
+            }
+            Button(localized("MESSAGE_ACTION_DELETE_FOR_EVERYONE"), role: .destructive) { confirmingDelete = true }
+        }
     }
 
     private var bubble: some View {
@@ -123,6 +192,9 @@ struct MessageBubble: View {
                     Text(author)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
+                }
+                if let quote = message.quote, !message.deleted {
+                    QuoteView(author: quoteAuthor(quote), text: quote.body)
                 }
                 ForEach(message.attachments, id: \.id) { attachment in
                     AttachmentView(attachment: attachment, model: model)
@@ -165,9 +237,53 @@ struct MessageBubble: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message.outgoing ? localized("YOU") : (message.author ?? contact))
         .accessibilityValue(
-            [text, time, message.edited && !message.deleted ? localized("MESSAGE_STATUS_EDITED") : nil, status]
+            [
+                (message.deleted ? nil : message.quote).map {
+                    String(format: localized("QUOTED_REPLY_ACCESSIBILITY_LABEL_FORMAT"), quoteAuthor($0), $0.body)
+                },
+                text, time, message.edited && !message.deleted ? localized("MESSAGE_STATUS_EDITED") : nil, status,
+            ]
                 .compactMap { $0 }.joined(separator: ", ")
         )
+    }
+}
+
+/// The quoted message inside a reply: who wrote it and the start of its text, marked by the accent rule.
+struct QuoteView: View {
+    let author: String
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Design.Space.xs / 2) {
+            Text(author).font(.caption.weight(.semibold))
+            Text(text.isEmpty ? localized("QUOTED_REPLY_TYPE_ATTACHMENT") : text).font(.caption).lineLimit(2)
+        }
+        .padding(.leading, Design.Space.s)
+        .overlay(alignment: .leading) { Rectangle().fill(Design.accent).frame(width: 2) }
+        .opacity(0.85)
+    }
+}
+
+/// Above the composer while replying, with a way out.
+struct ReplyBanner: View {
+    let message: ChatMessage
+    let contact: String
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack {
+            QuoteView(author: message.outgoing ? localized("YOU") : (message.author ?? contact), text: message.body)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(localized("MESSAGE_ACTION_REPLY"))
+            Spacer()
+            Button(action: cancel) { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel(localized("TXT_CANCEL_TITLE"))
+        }
+        .padding(.horizontal, Design.Space.m)
+        .padding(.top, Design.Space.s)
     }
 }
 

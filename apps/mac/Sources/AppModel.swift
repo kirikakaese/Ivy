@@ -186,6 +186,7 @@ final class AppModel: ObservableObject {
     func open(_ conversation: Int64?) {
         selected = conversation
         messages = []
+        replyingTo = nil
         guard let conversation else { return }
         _ = try? core?.markRead(conversation: conversation)
         loadMessages(count: Self.page)
@@ -200,8 +201,14 @@ final class AppModel: ObservableObject {
         hasOlder = older.count == Self.page
     }
 
+    /// The message the composer replies to.
+    @Published var replyingTo: ChatMessage?
+
     func send(_ text: String) {
-        guard let core, let selected, let message = try? core.queueText(conversation: selected, text: text) else { return }
+        guard let core, let selected,
+            let message = try? core.queueText(conversation: selected, text: text, replyTo: replyingTo?.id)
+        else { return }
+        replyingTo = nil
         reloadConversations()
         deliver(message)
     }
@@ -228,6 +235,34 @@ final class AppModel: ObservableObject {
         Task {
             // The message's status records the outcome; the chat shows it.
             try? await core.deliver(message: message)
+            reloadConversations()
+        }
+    }
+
+    /// Set when a reaction, edit or delete didn't go out; the chat shows it.
+    @Published var updateFailed = false
+
+    /// Reacts with `emoji`, or takes this account's reaction back with nil.
+    func react(_ message: Int64, _ emoji: String?) {
+        update { try await $0.react(message: message, emoji: emoji) }
+    }
+
+    func edit(_ message: Int64, _ text: String) {
+        update { try await $0.edit(message: message, text: text) }
+    }
+
+    func deleteForEveryone(_ message: Int64) {
+        update { try await $0.deleteForEveryone(message: message) }
+    }
+
+    private func update(_ send: @escaping (Core) async throws -> Void) {
+        guard let core else { return }
+        Task {
+            do {
+                try await send(core)
+            } catch {
+                updateFailed = true
+            }
             reloadConversations()
         }
     }
