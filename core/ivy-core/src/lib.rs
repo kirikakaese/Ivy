@@ -21,7 +21,7 @@ use account::Account;
 
 pub use attachment::Attachment;
 pub use legacy::LegacySummary;
-pub use receive::{ChatMessage, Conversation, MessageStatus};
+pub use receive::{Arrival, ChatMessage, Conversation, MessageStatus};
 
 #[allow(clippy::all, dead_code)]
 mod proto {
@@ -116,6 +116,8 @@ impl From<&account::Account> for AccountSummary {
 pub trait ConversationsListener: Send + Sync {
     /// Something in the conversation list changed; read it again with `Core::conversations`.
     fn conversations_changed(&self);
+    /// A message from someone else arrived, for a notification.
+    fn message_arrived(&self, arrival: Arrival);
 }
 
 #[derive(uniffi::Object)]
@@ -283,6 +285,11 @@ impl Core {
             .ok_or_else(|| CoreError::Database("attachment file damaged".into()))
     }
 
+    /// Unread messages in all chats.
+    pub fn unread_total(&self) -> Result<u32, CoreError> {
+        Ok(receive::unread_total(&self.db.lock().expect("not poisoned"))?)
+    }
+
     /// The chats, most recent first.
     pub fn conversations(&self) -> Result<Vec<Conversation>, CoreError> {
         Ok(receive::conversations(&self.db.lock().expect("not poisoned"))?)
@@ -299,6 +306,8 @@ impl Core {
         let aci = libsignal_core::Aci::parse_from_service_id_string(&account.aci).ok_or(CoreError::Unlinked)?;
         let device = libsignal_core::DeviceId::try_from(account.device_id).map_err(|_| CoreError::Unlinked)?;
         let roots = receive::trust_roots();
+        // Messages already stored when receiving starts were seen before; only new ones notify.
+        let mut notified = receive::newest_message(&self.db.lock().expect("not poisoned"))?;
         let mut backoff = Duration::from_secs(1);
         loop {
             let headers = AuthenticatedChatHeaders {
@@ -350,6 +359,12 @@ impl Core {
                                     self.fetch_names(&connection, &mut tried).await;
                                     self.refresh_groups(&connection, &mut tried).await;
                                     listener.conversations_changed();
+                                    let arrived = receive::arrivals(&self.db.lock().expect("not poisoned"), notified)
+                                        .unwrap_or_default();
+                                    for arrival in arrived {
+                                        notified = notified.max(arrival.message);
+                                        listener.message_arrived(arrival);
+                                    }
                                 }
                             }
                             ServerEvent::Stopped(_) => break,

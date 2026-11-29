@@ -470,6 +470,53 @@ pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -
         })
 }
 
+/// A message that arrived from someone else, for a notification.
+#[derive(uniffi::Record, Debug, PartialEq)]
+pub struct Arrival {
+    pub message: i64,
+    pub conversation: i64,
+    /// The chat's name, when known.
+    pub conversation_title: Option<String>,
+    /// The sender's name in a group chat.
+    pub sender: Option<String>,
+    pub is_group: bool,
+    /// Empty for a message with only attachments.
+    pub body: String,
+}
+
+/// Messages from others stored after `after` (a message id), oldest first.
+pub fn arrivals(db: &Connection, after: i64) -> rusqlite::Result<Vec<Arrival>> {
+    let mut query = db.prepare(
+        "SELECT m.id, t.id, coalesce(t.title, r.name, r.e164), t.group_id IS NOT NULL,
+                CASE WHEN t.group_id IS NULL THEN NULL ELSE coalesce(a.name, a.e164) END, m.body
+         FROM message m JOIN thread t ON t.id = m.thread
+         LEFT JOIN recipient r ON r.service_id = t.service_id
+         LEFT JOIN recipient a ON a.service_id = m.author
+         WHERE m.id > ?1 AND m.author != '' ORDER BY m.id",
+    )?;
+    query
+        .query_map([after], |r| {
+            Ok(Arrival {
+                message: r.get(0)?,
+                conversation: r.get(1)?,
+                conversation_title: r.get(2)?,
+                is_group: r.get(3)?,
+                sender: r.get(4)?,
+                body: r.get(5)?,
+            })
+        })?
+        .collect()
+}
+
+pub fn newest_message(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("SELECT coalesce(max(id), 0) FROM message", [], |r| r.get(0))
+}
+
+/// Unread messages in all chats, for the Dock badge.
+pub fn unread_total(db: &Connection) -> rusqlite::Result<u32> {
+    db.query_row("SELECT coalesce(sum(unread), 0) FROM thread", [], |r| r.get(0))
+}
+
 /// shortcut: only on this device; read receipts and the sync to other devices come with sending.
 pub fn mark_read(db: &Connection, thread: i64) -> rusqlite::Result<bool> {
     Ok(db.execute("UPDATE thread SET unread = 0 WHERE id = ?1 AND unread > 0", [thread])? == 1)
@@ -799,6 +846,34 @@ pub(crate) mod tests {
             Some(&b"\x89PNG..."[..])
         );
         assert!(messages(&us.db, thread, None, 1).unwrap()[0].attachments[0].downloaded);
+    }
+
+    #[tokio::test]
+    async fn arrivals_are_others_messages_after_a_point() {
+        let us = us();
+        let start = newest_message(&us.db).unwrap();
+        let mut alice = sender(&us, ALICE, IdentityKeyPair::generate(&mut OsRng.unwrap_err())).await;
+        let content = Content {
+            data_message: Some(text("ping", 1_700_000_000_010)),
+            ..Default::default()
+        };
+        process(
+            &us.db,
+            &us.account,
+            &session_envelope(&mut alice, ALICE, &content).await,
+            time(),
+            &trust_roots(),
+        );
+        let arrived = arrivals(&us.db, start).unwrap();
+        assert_eq!(
+            (arrived.len(), arrived[0].body.as_str(), arrived[0].is_group),
+            (1, "ping", false)
+        );
+        assert!(
+            arrivals(&us.db, arrived[0].message).unwrap().is_empty(),
+            "each arrival once"
+        );
+        assert_eq!(unread_total(&us.db).unwrap(), 1);
     }
 
     #[test]

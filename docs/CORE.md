@@ -19,6 +19,7 @@ Rust unless Apple only offers the API to Swift: views, Keychain, app group paths
 
 | File | Why Swift |
 |---|---|
+| `Notifier.swift` | Notifications and the Dock badge are Apple APIs. What a notification says, and which messages notify, comes from the core (`ConversationsListener::message_arrived`, `Core::unread_total`) |
 | `Keychain.swift` | The Keychain is an Apple API. It stores and returns bytes; the key itself is made in Rust (`new_key_spec`) |
 | `AppModel.swift` | Finds the app group folder, checks whether the Swift app's database file exists, hands the core's state to SwiftUI and picks the translated text for each core error |
 | `LinkView.swift`, `ConversationsView.swift`, `ChatView.swift`, `IvyApp.swift`, `Design.swift` | Views and design tokens. The QR code's modules are computed in Rust and only drawn here; the chat list shows what `Core::conversations` returns and picks the translated fallback for a chat without a name |
@@ -83,6 +84,7 @@ A group message records the group's master key and the newest revision it mentio
 | History on linking | Link and sync | Not offered (the QR code announces no capability) |
 | Undecryptable messages | Retry receipt asks the sender to resend | Dropped and logged |
 | Safety number changes | Shown in the chat; verified contacts block sending | The send fails and works again after five seconds; nothing is shown in the chat and verification doesn't exist yet |
+| Notification previews | Name and content, name only, or neither | Always name and content; the choice comes with settings |
 | Reading a chat | Read receipts to the sender, read state synced to other devices | Marked read on this device only; receipts and sync come with sending |
 | What is shown | Every message type | Text and attachment-only messages; reactions, edits, deletes and other updates are not shown yet |
 | Group sending | Sender keys and multi-recipient sealed sender with group send endorsements | One sealed copy per member, using members' profile keys from the group |

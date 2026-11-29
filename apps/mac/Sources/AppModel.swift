@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -29,6 +30,7 @@ final class AppModel: ObservableObject {
     @Published var messages: [ChatMessage] = []
     @Published var hasOlder = false
     private var receiving: Task<Void, Never>?
+    private let notifier = Notifier()
 
     private var core: Core?
     /// The running link attempt; callbacks from any other attempt are ignored.
@@ -130,10 +132,22 @@ final class AppModel: ObservableObject {
     /// Keeps the core connected for as long as the app runs; it returns only when this Mac was unlinked.
     private func startReceiving() {
         guard let core, receiving == nil else { return }
+        notifier.open = { [weak self] in self?.open($0) }
+        notifier.start()
         reloadConversations()
-        let listener = ConversationsListenerImpl { [weak self] in
-            Task { @MainActor in self?.reloadConversations() }
-        }
+        let listener = ConversationsListenerImpl(
+            onChange: { [weak self] in
+                Task { @MainActor in self?.reloadConversations() }
+            },
+            onArrival: { [weak self] arrival in
+                Task { @MainActor in
+                    guard let self else { return }
+                    // Not for the chat being looked at.
+                    if NSApp.isActive && self.selected == arrival.conversation { return }
+                    self.notifier.post(arrival)
+                }
+            }
+        )
         receiving = Task {
             do {
                 try await core.receive(listener: listener)
@@ -149,6 +163,9 @@ final class AppModel: ObservableObject {
             loadMessages(count: max(Self.page, messages.count))
         }
         conversations = (try? core?.conversations()) ?? conversations
+        if let unread = try? core?.unreadTotal() {
+            notifier.setBadge(unread)
+        }
     }
 
     private static let page = 50
@@ -254,8 +271,13 @@ final class AppModel: ObservableObject {
 
     private final class ConversationsListenerImpl: ConversationsListener, @unchecked Sendable {
         let onChange: () -> Void
-        init(_ onChange: @escaping () -> Void) { self.onChange = onChange }
+        let onArrival: (Arrival) -> Void
+        init(onChange: @escaping () -> Void, onArrival: @escaping (Arrival) -> Void) {
+            self.onChange = onChange
+            self.onArrival = onArrival
+        }
         func conversationsChanged() { onChange() }
+        func messageArrived(arrival: Arrival) { onArrival(arrival) }
     }
 
     private final class Listener: LinkListener, @unchecked Sendable {
