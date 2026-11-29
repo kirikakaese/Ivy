@@ -108,6 +108,12 @@ const MIGRATIONS: &[&str] = &[
     -- Updates name their message by author and timestamp.
     CREATE INDEX message_by_author ON message (author, sent_at);
 ",
+    "
+    -- Receipts to send while connected. kind: 1 delivered, 2 read (also synced to other devices).
+    CREATE TABLE receipt_out (
+        author TEXT NOT NULL, sent_at INTEGER NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY (author, sent_at, kind)
+    ) WITHOUT ROWID;
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {

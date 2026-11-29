@@ -132,6 +132,8 @@ pub struct Core {
     chat: Mutex<Option<Arc<libsignal_net::chat::ChatConnection>>>,
     /// An unauthenticated connection for sealed sender, opened on the first sealed send.
     unauth: tokio::sync::Mutex<Option<Arc<libsignal_net::chat::ChatConnection>>>,
+    /// Wakes `receive` to send queued receipts.
+    receipts: tokio::sync::Notify,
 }
 
 /// Why a sealed send didn't go out.
@@ -169,6 +171,7 @@ impl Core {
             net: net::Net::new(&os_version),
             chat: Mutex::new(None),
             unauth: tokio::sync::Mutex::new(None),
+            receipts: tokio::sync::Notify::new(),
         }))
     }
 
@@ -209,10 +212,11 @@ impl Core {
 
     /// Marks a chat read when it is shown. True when its unread count changed.
     pub fn mark_read(&self, conversation: i64) -> Result<bool, CoreError> {
-        Ok(receive::mark_read(
-            &self.db.lock().expect("not poisoned"),
-            conversation,
-        )?)
+        let changed = receive::mark_read(&self.db.lock().expect("not poisoned"), conversation)?;
+        if changed {
+            self.receipts.notify_one();
+        }
+        Ok(changed)
     }
 
     /// Stores a text message in a one-to-one chat as being sent, so it shows at once; `deliver` sends it.
@@ -343,7 +347,16 @@ impl Core {
                     if self.refresh_groups(&connection, &mut tried).await || names {
                         listener.conversations_changed();
                     }
-                    while let Some(event) = inbox.recv().await {
+                    self.send_receipts(&connection, &account).await;
+                    loop {
+                        let event = tokio::select! {
+                            event = inbox.recv() => event,
+                            () = self.receipts.notified() => {
+                                self.send_receipts(&connection, &account).await;
+                                continue;
+                            }
+                        };
+                        let Some(event) = event else { break };
                         match event {
                             ServerEvent::IncomingMessage {
                                 envelope,
@@ -358,6 +371,7 @@ impl Core {
                                 // Only after it is stored, so a crash before this means it is delivered again.
                                 let _ = send_ack(http::StatusCode::OK);
                                 if changed {
+                                    self.send_receipts(&connection, &account).await;
                                     self.fetch_names(&connection, &mut tried).await;
                                     self.refresh_groups(&connection, &mut tried).await;
                                     listener.conversations_changed();
@@ -383,6 +397,31 @@ impl Core {
 }
 
 impl Core {
+    /// Sends queued receipts, each tried once while connected: delivery receipts always, read receipts
+    /// when the account allows them, and the read sync to this account's other devices.
+    async fn send_receipts(&self, chat: &libsignal_net::chat::ChatConnection, account: &Account) {
+        let pending = send::pending_receipts(&self.db.lock().expect("not poisoned")).unwrap_or_default();
+        for (author, kind, times) in pending {
+            let (receipt, sync) = send::receipt_contents(&author, kind, &times);
+            let timestamp = store::now_ms();
+            if (kind == 1 || account.read_receipts)
+                && let Err(e) = self.send_to(chat, account, &author, &receipt, timestamp).await
+            {
+                log::warn!("receipt not sent: {e}");
+            }
+            if let Some(sync) = sync
+                && let Err(e) = self
+                    .send_identified(chat, account, &account.aci, &sync, timestamp, true)
+                    .await
+            {
+                log::warn!("read sync not sent: {e}");
+            }
+            if let Err(e) = send::clear_receipts(&self.db.lock().expect("not poisoned"), &author, kind, &times) {
+                log::warn!("receipts not cleared: {e}");
+            }
+        }
+    }
+
     /// A chat can be sent to: a contact, or a group whose members are known.
     fn check_target(db: &rusqlite::Connection, conversation: i64) -> Result<(), CoreError> {
         let account = account::load(db)?.ok_or(CoreError::Unlinked)?;

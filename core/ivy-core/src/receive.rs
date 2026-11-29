@@ -246,6 +246,12 @@ fn save_message(
     )? == 1;
     if added {
         crate::attachment::save_pointers(db, db.last_insert_rowid(), &message.attachments)?;
+        if !author.is_empty() {
+            db.execute(
+                "INSERT OR IGNORE INTO receipt_out VALUES (?1, ?2, 1)",
+                params![author, sent_at as i64],
+            )?;
+        }
         db.execute(
             "UPDATE thread SET last_at = max(last_at, ?2), unread = unread + ?3 WHERE id = ?1",
             params![thread, sent_at as i64, !author.is_empty()],
@@ -576,8 +582,14 @@ pub fn unread_total(db: &Connection) -> rusqlite::Result<u32> {
     db.query_row("SELECT coalesce(sum(unread), 0) FROM thread", [], |r| r.get(0))
 }
 
-/// shortcut: only on this device; read receipts and the sync to other devices come with sending.
+/// Marks a chat read and queues read receipts for the messages that were unread.
 pub fn mark_read(db: &Connection, thread: i64) -> rusqlite::Result<bool> {
+    db.execute(
+        "INSERT OR IGNORE INTO receipt_out
+         SELECT author, sent_at, 2 FROM message WHERE thread = ?1 AND author != '' AND NOT deleted
+         ORDER BY sent_at DESC LIMIT (SELECT unread FROM thread WHERE id = ?1)",
+        [thread],
+    )?;
     Ok(db.execute("UPDATE thread SET unread = 0 WHERE id = ?1 AND unread > 0", [thread])? == 1)
 }
 
@@ -1005,5 +1017,28 @@ pub(crate) mod tests {
         }
         let shown = messages(&us.db, 1, None, 10).unwrap();
         assert_eq!((shown.len(), shown[0].body.as_str(), shown[0].deleted), (1, "", true));
+    }
+
+    #[tokio::test]
+    async fn arrivals_queue_delivery_receipts_and_reading_queues_read_ones() {
+        let us = us();
+        let mut alice = sender(&us, ALICE, IdentityKeyPair::generate(&mut OsRng.unwrap_err())).await;
+        for sent_at in [1_700_000_000_000, 1_700_000_000_001] {
+            let content = Content {
+                data_message: Some(text("hi", sent_at)),
+                ..Default::default()
+            };
+            let envelope = session_envelope(&mut alice, ALICE, &content).await;
+            assert!(process(&us.db, &us.account, &envelope, time(), &trust_roots()));
+        }
+        let times = vec![1_700_000_000_000, 1_700_000_000_001];
+        let pending = crate::send::pending_receipts(&us.db).unwrap();
+        assert_eq!(pending, vec![(ALICE.to_owned(), 1, times.clone())]);
+        crate::send::clear_receipts(&us.db, ALICE, 1, &times).unwrap();
+
+        assert!(mark_read(&us.db, 1).unwrap());
+        assert!(!mark_read(&us.db, 1).unwrap());
+        let pending = crate::send::pending_receipts(&us.db).unwrap();
+        assert_eq!(pending, vec![(ALICE.to_owned(), 2, times)]);
     }
 }

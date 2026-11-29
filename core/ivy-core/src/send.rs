@@ -101,6 +101,67 @@ pub fn contents(
     )
 }
 
+/// Queued receipts, grouped by author and kind (1 delivered, 2 read).
+pub fn pending_receipts(db: &Connection) -> rusqlite::Result<Vec<(String, u8, Vec<u64>)>> {
+    let mut query = db.prepare("SELECT author, kind, sent_at FROM receipt_out ORDER BY author, kind, sent_at")?;
+    let rows = query.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, u8>(1)?, r.get::<_, i64>(2)? as u64))
+    })?;
+    let mut grouped: Vec<(String, u8, Vec<u64>)> = Vec::new();
+    for row in rows {
+        let (author, kind, sent_at) = row?;
+        match grouped.last_mut() {
+            Some((a, k, times)) if *a == author && *k == kind => times.push(sent_at),
+            _ => grouped.push((author, kind, vec![sent_at])),
+        }
+    }
+    Ok(grouped)
+}
+
+pub fn clear_receipts(db: &Connection, author: &str, kind: u8, times: &[u64]) -> rusqlite::Result<()> {
+    for &time in times {
+        db.execute(
+            "DELETE FROM receipt_out WHERE author = ?1 AND kind = ?2 AND sent_at = ?3",
+            rusqlite::params![author, kind, time as i64],
+        )?;
+    }
+    Ok(())
+}
+
+/// A receipt for `author`'s messages, and for read ones the sync telling this account's other devices.
+pub fn receipt_contents(author: &str, kind: u8, times: &[u64]) -> (Vec<u8>, Option<Vec<u8>>) {
+    use crate::proto::service::{ReceiptMessage, receipt_message};
+    let kind_proto = if kind == 1 {
+        receipt_message::Type::Delivery
+    } else {
+        receipt_message::Type::Read
+    };
+    let receipt = padded(&Content {
+        receipt_message: Some(ReceiptMessage {
+            r#type: Some(kind_proto as i32),
+            timestamp: times.to_vec(),
+        }),
+        ..Default::default()
+    });
+    let sync = (kind == 2).then(|| {
+        padded(&Content {
+            sync_message: Some(SyncMessage {
+                read: times
+                    .iter()
+                    .map(|&t| sync_message::Read {
+                        sender_aci: Some(author.to_owned()),
+                        timestamp: Some(t),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    });
+    (receipt, sync)
+}
+
 /// Who a chat's messages go to.
 #[derive(Debug, PartialEq)]
 pub enum Target {

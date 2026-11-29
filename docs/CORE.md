@@ -87,7 +87,7 @@ A group message records the group's master key and the newest revision it mentio
 | Undecryptable messages | Retry receipt asks the sender to resend | Dropped and logged |
 | Safety number changes | Shown in the chat; verified contacts block sending | The send fails and works again after five seconds; nothing is shown in the chat and verification doesn't exist yet |
 | Notification previews | Name and content, name only, or neither | Always name and content; the choice comes with settings |
-| Reading a chat | Read receipts to the sender, read state synced to other devices | Marked read on this device only; receipts and sync come with sending |
+| Receipts | Delivery and read receipts and the read sync go through durable jobs that retry | Queued in the database and sent while connected, each tried once; one that fails is dropped |
 | What is shown | Every message type | Text and attachments, with delivery and read ticks, reactions, edits and deletes for everyone; quotes, stickers, stories, payments and other types are not shown yet |
 | Group sending | Sender keys and multi-recipient sealed sender with group send endorsements | One sealed copy per member, using members' profile keys from the group |
 | Groups | Every group change applied as it arrives, avatars, descriptions, invites, admins | The current name and members, fetched when a message shows a newer revision; no avatars, changes in the chat, invites or admin actions yet |
