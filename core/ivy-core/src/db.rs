@@ -65,6 +65,55 @@ const MIGRATIONS: &[&str] = &[
     -- A chat's messages are read newest first, a page at a time.
     CREATE INDEX message_by_time ON message (thread, sent_at, id);
 ",
+    "
+    -- When a contact's identity key last changed: sending waits a moment after a change, as in the Swift app.
+    ALTER TABLE identity ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0;
+    -- 0 received or sent, 1 sending, 2 failed to send.
+    ALTER TABLE message ADD COLUMN status INTEGER NOT NULL DEFAULT 0;
+",
+    "
+    -- Pointers to attachments on Signal's CDNs; the file, once downloaded, is kept encrypted.
+    CREATE TABLE attachment (
+        id INTEGER PRIMARY KEY,
+        message INTEGER NOT NULL REFERENCES message (id),
+        cdn INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        key BLOB NOT NULL,
+        digest BLOB NOT NULL,
+        size INTEGER NOT NULL,
+        content_type TEXT NOT NULL,
+        file_name TEXT,
+        width INTEGER NOT NULL DEFAULT 0,
+        height INTEGER NOT NULL DEFAULT 0,
+        downloaded INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX attachment_by_message ON attachment (message);
+",
+    "
+    -- A group's master key and the newest revision a message mentioned; its state is fetched when newer.
+    ALTER TABLE thread ADD COLUMN master_key BLOB;
+    ALTER TABLE thread ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE thread ADD COLUMN fetched_revision INTEGER NOT NULL DEFAULT -1;
+    CREATE TABLE group_member (thread INTEGER NOT NULL, service_id TEXT NOT NULL, PRIMARY KEY (thread, service_id)) WITHOUT ROWID;
+",
+    "
+    -- Own messages: 1 delivered, 2 read. Edited and deleted-for-everyone messages are marked.
+    ALTER TABLE message ADD COLUMN receipt INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE message ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE message ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE reaction (
+        message INTEGER NOT NULL REFERENCES message (id), author TEXT NOT NULL, emoji TEXT NOT NULL,
+        PRIMARY KEY (message, author)
+    ) WITHOUT ROWID;
+    -- Updates name their message by author and timestamp.
+    CREATE INDEX message_by_author ON message (author, sent_at);
+",
+    "
+    -- Receipts to send while connected. kind: 1 delivered, 2 read (also synced to other devices).
+    CREATE TABLE receipt_out (
+        author TEXT NOT NULL, sent_at INTEGER NOT NULL, kind INTEGER NOT NULL, PRIMARY KEY (author, sent_at, kind)
+    ) WITHOUT ROWID;
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {

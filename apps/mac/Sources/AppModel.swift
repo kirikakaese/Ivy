@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Bridges the core to SwiftUI: holds what the core reports, decides nothing.
 @MainActor
@@ -27,7 +29,10 @@ final class AppModel: ObservableObject {
     /// The open chat's messages, newest first.
     @Published var messages: [ChatMessage] = []
     @Published var hasOlder = false
+    /// Nil until linked.
+    @Published var settings: Settings?
     private var receiving: Task<Void, Never>?
+    private let notifier = Notifier()
 
     private var core: Core?
     /// The running link attempt; callbacks from any other attempt are ignored.
@@ -129,16 +134,39 @@ final class AppModel: ObservableObject {
     /// Keeps the core connected for as long as the app runs; it returns only when this Mac was unlinked.
     private func startReceiving() {
         guard let core, receiving == nil else { return }
+        notifier.open = { [weak self] in self?.open($0) }
+        notifier.start()
+        loadSettings()
         reloadConversations()
-        let listener = ConversationsListenerImpl { [weak self] in
-            Task { @MainActor in self?.reloadConversations() }
-        }
+        let listener = ConversationsListenerImpl(
+            onChange: { [weak self] in
+                Task { @MainActor in self?.reloadConversations() }
+            },
+            onArrival: { [weak self] arrival in
+                Task { @MainActor in
+                    guard let self else { return }
+                    // Not for the chat being looked at.
+                    if NSApp.isActive && self.selected == arrival.conversation { return }
+                    self.notifier.post(arrival)
+                }
+            }
+        )
         receiving = Task {
             do {
                 try await core.receive(listener: listener)
             } catch {}
             screen = .failed(localized("UNLINKED_WARNING"))
         }
+    }
+
+    func loadSettings() {
+        settings = try? core?.settings()
+        notifier.preview = settings?.notificationPreview ?? .nameAndMessage
+    }
+
+    func setNotificationPreview(_ preview: NotificationPreview) {
+        try? core?.setNotificationPreview(preview: preview)
+        loadSettings()
     }
 
     private func reloadConversations() {
@@ -148,6 +176,9 @@ final class AppModel: ObservableObject {
             loadMessages(count: max(Self.page, messages.count))
         }
         conversations = (try? core?.conversations()) ?? conversations
+        if let unread = try? core?.unreadTotal() {
+            notifier.setBadge(unread)
+        }
     }
 
     private static let page = 50
@@ -167,6 +198,59 @@ final class AppModel: ObservableObject {
         else { return }
         messages += older
         hasOlder = older.count == Self.page
+    }
+
+    func send(_ text: String) {
+        guard let core, let selected, let message = try? core.queueText(conversation: selected, text: text) else { return }
+        reloadConversations()
+        deliver(message)
+    }
+
+    /// Sends a file the user picked; the composer's text goes with it as its caption.
+    func send(file url: URL, caption: String) {
+        guard let core, let selected, let data = try? Data(contentsOf: url) else { return }
+        let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        guard let message = try? core.queueAttachment(
+            conversation: selected, data: data, contentType: type, fileName: url.lastPathComponent, caption: caption)
+        else { return }
+        reloadConversations()
+        deliver(message)
+    }
+
+    func retry(_ message: Int64) {
+        guard (try? core?.retry(message: message)) == true else { return }
+        reloadConversations()
+        deliver(message)
+    }
+
+    private func deliver(_ message: Int64) {
+        guard let core else { return }
+        Task {
+            // The message's status records the outcome; the chat shows it.
+            try? await core.deliver(message: message)
+            reloadConversations()
+        }
+    }
+
+    @Published var failedDownloads: Set<Int64> = []
+    private var downloading: Set<Int64> = []
+
+    func download(_ attachment: Int64) {
+        guard let core, downloading.insert(attachment).inserted else { return }
+        failedDownloads.remove(attachment)
+        Task {
+            do {
+                try await core.download(attachment: attachment)
+            } catch {
+                failedDownloads.insert(attachment)
+            }
+            downloading.remove(attachment)
+            reloadConversations()
+        }
+    }
+
+    func attachmentData(_ attachment: Int64) -> Data? {
+        try? core?.attachmentData(attachment: attachment)
     }
 
     private func loadMessages(count: Int) {
@@ -200,8 +284,13 @@ final class AppModel: ObservableObject {
 
     private final class ConversationsListenerImpl: ConversationsListener, @unchecked Sendable {
         let onChange: () -> Void
-        init(_ onChange: @escaping () -> Void) { self.onChange = onChange }
+        let onArrival: (Arrival) -> Void
+        init(onChange: @escaping () -> Void, onArrival: @escaping (Arrival) -> Void) {
+            self.onChange = onChange
+            self.onArrival = onArrival
+        }
         func conversationsChanged() { onChange() }
+        func messageArrived(arrival: Arrival) { onArrival(arrival) }
     }
 
     private final class Listener: LinkListener, @unchecked Sendable {

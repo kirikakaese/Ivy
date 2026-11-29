@@ -9,7 +9,17 @@ struct ChatView: View {
         model.conversations.first { $0.id == model.selected }?.title ?? localized("UNKNOWN_USER")
     }
 
+
     var body: some View {
+        VStack(spacing: 0) {
+            messages
+            Divider()
+            Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) })
+                .id(model.selected)
+        }
+    }
+
+    private var messages: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: Design.Space.s) {
@@ -18,7 +28,7 @@ struct ChatView: View {
                             .onAppear { model.loadOlder() }
                     }
                     ForEach(model.messages.reversed(), id: \.id) { message in
-                        MessageBubble(message: message, contact: contact)
+                        MessageBubble(message: message, contact: contact, model: model) { model.retry(message.id) }
                     }
                 }
                 .padding(Design.Space.xl)
@@ -36,9 +46,14 @@ struct ChatView: View {
 struct MessageBubble: View {
     let message: ChatMessage
     let contact: String
+    @ObservedObject var model: AppModel
+    let retry: () -> Void
 
     private var text: String {
-        message.body.isEmpty ? localized("ATTACHMENT_LABEL") : message.body
+        if message.deleted {
+            return localized(message.outgoing ? "YOU_DELETED_THIS_MESSAGE" : "THIS_MESSAGE_WAS_DELETED")
+        }
+        return message.body.isEmpty ? localized("ATTACHMENT_LABEL") : message.body
     }
 
     private var time: String {
@@ -48,7 +63,59 @@ struct MessageBubble: View {
             : date.formatted(date: .abbreviated, time: .shortened)
     }
 
+    private var status: String? {
+        switch message.status {
+        case .done:
+            switch message.receipt {
+            case _ where !message.outgoing: nil
+            case .none: localized("MESSAGE_STATUS_SENT")
+            case .delivered: localized("MESSAGE_STATUS_DELIVERED")
+            case .read: localized("MESSAGE_STATUS_READ")
+            }
+        case .sending: localized("MESSAGE_STATUS_SENDING")
+        case .failed: localized("MESSAGE_STATUS_FAILED_SHORT")
+        }
+    }
+
+    /// One tick sent, a ring delivered, a filled ring read.
+    private var tick: String? {
+        guard message.outgoing, message.status == .done else { return nil }
+        switch message.receipt {
+        case .none: return "checkmark"
+        case .delivered: return "checkmark.circle"
+        case .read: return "checkmark.circle.fill"
+        }
+    }
+
     var body: some View {
+        VStack(alignment: message.outgoing ? .trailing : .leading, spacing: Design.Space.xs) {
+            bubble
+            if !message.reactions.isEmpty {
+                HStack(spacing: Design.Space.xs) {
+                    ForEach(message.reactions, id: \.emoji) { reaction in
+                        Text(reaction.count > 1 ? "\(reaction.emoji) \(reaction.count)" : reaction.emoji)
+                            .font(.caption)
+                            .padding(.horizontal, Design.Space.s)
+                            .padding(.vertical, Design.Space.xs / 2)
+                            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                            .overlay(Capsule().strokeBorder(reaction.mine ? Design.accent : Color(nsColor: .separatorColor)))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if message.status == .failed {
+                HStack(spacing: Design.Space.s) {
+                    Label(localized("MESSAGE_STATUS_FAILED_SHORT"), systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                    Button(localized("SEND_AGAIN_BUTTON"), action: retry)
+                }
+                .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
+    }
+
+    private var bubble: some View {
         HStack {
             if message.outgoing { Spacer(minLength: Design.Space.xxxl) }
             VStack(alignment: .leading, spacing: Design.Space.xs) {
@@ -57,13 +124,28 @@ struct MessageBubble: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                Text(text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(time)
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .opacity(0.7)
+                ForEach(message.attachments, id: \.id) { attachment in
+                    AttachmentView(attachment: attachment, model: model)
+                }
+                if message.deleted {
+                    Text(text).italic().opacity(0.7)
+                } else if !message.body.isEmpty || message.attachments.isEmpty {
+                    Text(text)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: Design.Space.xs) {
+                    Text(message.status == .sending ? localized("MESSAGE_STATUS_SENDING") : time)
+                        .monospacedDigit()
+                    if message.edited && !message.deleted {
+                        Text(localized("MESSAGE_STATUS_EDITED"))
+                    }
+                    if let tick {
+                        Image(systemName: tick)
+                    }
+                }
+                .font(.caption2)
+                .opacity(0.7)
             }
             .foregroundStyle(message.outgoing ? Color.white : Color.primary)
             .padding(.horizontal, Design.Space.m)
@@ -82,6 +164,128 @@ struct MessageBubble: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message.outgoing ? localized("YOU") : (message.author ?? contact))
-        .accessibilityValue("\(text), \(time)")
+        .accessibilityValue(
+            [text, time, message.edited && !message.deleted ? localized("MESSAGE_STATUS_EDITED") : nil, status]
+                .compactMap { $0 }.joined(separator: ", ")
+        )
+    }
+}
+
+/// Where a message is written; Return sends it.
+struct Composer: View {
+    let send: (String) -> Void
+    /// A picked file and the text to go with it.
+    let attach: (URL, String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: Design.Space.s) {
+            Button(action: pickFile) {
+                Image(systemName: "paperclip")
+                    .font(.title3)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(localized("ATTACHMENT_LABEL"))
+            TextField(localized("INPUT_TOOLBAR_MESSAGE_PLACEHOLDER"), text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...6)
+                .focused($focused)
+                .onSubmit(submit)
+            Button(action: submit) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(isEmpty ? Color.secondary : Design.accent)
+            .disabled(isEmpty)
+            .accessibilityLabel(localized("SEND_BUTTON_TITLE"))
+        }
+        .padding(Design.Space.m)
+        .onAppear { focused = true }
+    }
+
+    // The open panel is the system's; the file is read and encrypted by the core.
+    private func pickFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        attach(url, text)
+        text = ""
+    }
+
+    private func submit() {
+        guard !isEmpty else { return }
+        send(text)
+        text = ""
+    }
+}
+
+/// An image shows inline once downloaded (images download as they come into view); other files get a
+/// row with their name and size.
+struct AttachmentView: View {
+    let attachment: Attachment
+    @ObservedObject var model: AppModel
+    @State private var image: NSImage?
+
+    private var isImage: Bool { attachment.contentType.hasPrefix("image/") }
+    private var failed: Bool { model.failedDownloads.contains(attachment.id) }
+    private var name: String { attachment.fileName ?? localized("ATTACHMENT_LABEL") }
+    private var size: String { ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) }
+
+    var body: some View {
+        if isImage && !failed {
+            Group {
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 320, maxHeight: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: Design.Radius.card - Design.Space.xs))
+                        .accessibilityLabel(name)
+                } else {
+                    ProgressView()
+                        .frame(width: 160, height: 120)
+                }
+            }
+            .task(id: attachment.downloaded) {
+                if attachment.downloaded {
+                    image = model.attachmentData(attachment.id).flatMap(NSImage.init(data:))
+                } else {
+                    model.download(attachment.id)
+                }
+            }
+        } else {
+            HStack(spacing: Design.Space.s) {
+                Image(systemName: "doc")
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading) {
+                    Text(name).lineLimit(1)
+                    Text(failed ? IvyLocalizedString("CORE_DOWNLOAD_FAILED") : size)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .opacity(0.7)
+                }
+                Spacer(minLength: Design.Space.s)
+                if attachment.downloaded {
+                    Button(localized("MESSAGE_ACTION_SAVE_MEDIA"), action: save)
+                } else {
+                    Button(IvyLocalizedString("CORE_DOWNLOAD")) { model.download(attachment.id) }
+                }
+            }
+            .frame(minWidth: 220)
+        }
+    }
+
+    // The save panel is the system's; the core supplies the decrypted bytes.
+    private func save() {
+        guard let data = model.attachmentData(attachment.id) else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = attachment.fileName ?? "Attachment"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? data.write(to: url)
     }
 }

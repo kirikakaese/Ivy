@@ -18,6 +18,16 @@ const ONE_TIME: u8 = 2;
 const KYBER_ONE_TIME: u8 = 3;
 
 pub const ACI: u8 = 0;
+
+/// How long sending waits after a contact's identity key changed.
+pub const IDENTITY_SETTLE_MS: u64 = 5_000;
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 pub const PNI: u8 = 1;
 
 /// Cheap to clone: libsignal wants each store as a separate `&mut`, so callers pass clones.
@@ -79,8 +89,13 @@ impl IdentityKeyStore for Store<'_> {
             return Ok(IdentityChange::NewOrUnchanged);
         }
         self.run(
-            "INSERT OR REPLACE INTO identity VALUES (?1, ?2)",
-            params![address.name(), identity.serialize().as_ref()],
+            "INSERT OR REPLACE INTO identity (address, key, changed_at) VALUES (?1, ?2, ?3)",
+            // A first key is not a change; only replacing one starts the moment sending waits.
+            params![
+                address.name(),
+                identity.serialize().as_ref(),
+                if existing.is_some() { now_ms() as i64 } else { 0 }
+            ],
         )?;
         Ok(IdentityChange::from_changed(existing.is_some()))
     }
@@ -94,8 +109,22 @@ impl IdentityKeyStore for Store<'_> {
         Ok(match direction {
             // Incoming messages are always accepted; a changed key shows up as a safety number change.
             Direction::Receiving => true,
-            // shortcut: refuses to send after any key change; the send slice adds Signal's acknowledge-and-send rule.
-            Direction::Sending => self.get_identity(address).await?.is_none_or(|known| known == *identity),
+            // As the Swift app: only to the key on record, and not in the first seconds after it changed,
+            // so a key that changes while a message is being sent is noticed. Verification comes with settings.
+            Direction::Sending => match self.get_identity(address).await? {
+                None => true,
+                Some(known) => {
+                    let changed_at: i64 = self
+                        .db
+                        .query_row(
+                            "SELECT changed_at FROM identity WHERE address = ?1",
+                            [address.name()],
+                            |r| r.get(0),
+                        )
+                        .map_err(db_error)?;
+                    known == *identity && now_ms().saturating_sub(changed_at as u64) >= IDENTITY_SETTLE_MS
+                }
+            },
         })
     }
 

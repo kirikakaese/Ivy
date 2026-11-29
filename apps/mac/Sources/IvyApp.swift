@@ -11,6 +11,10 @@ struct IvyApp: App {
                 .tint(Design.accent)
                 .task { model.start() }
         }
+        // Qualified: the core also has a `Settings` record.
+        SwiftUI.Settings {
+            SettingsView(model: model)
+        }
     }
 }
 

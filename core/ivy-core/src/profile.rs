@@ -14,7 +14,11 @@ pub fn path(aci: &str, key: &[u8; 32]) -> Option<String> {
 
 /// Names come from other people: control and direction-override characters could disguise them.
 fn clean(part: &[u8]) -> Option<String> {
-    let text = std::str::from_utf8(part).ok()?;
+    clean_text(std::str::from_utf8(part).ok()?)
+}
+
+/// A name or title from someone else, without control and direction-override characters; None when empty.
+pub fn clean_text(text: &str) -> Option<String> {
     let clean: String = text
         .chars()
         .filter(|c| !c.is_control() && !('\u{202A}'..='\u{202E}').contains(c) && !('\u{2066}'..='\u{2069}').contains(c))

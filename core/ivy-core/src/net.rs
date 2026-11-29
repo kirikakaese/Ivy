@@ -19,6 +19,15 @@ use libsignal_net_infra::utils::no_network_change_events;
 
 use crate::CoreError;
 
+#[derive(Clone, Copy)]
+pub enum Host {
+    Cdn0,
+    Cdn2,
+    Cdn3,
+    /// Groups (and later the storage service).
+    Storage,
+}
+
 pub struct Net {
     env: Env<'static>,
     connect_state: Mutex<ConnectState<PreconnectingFactory>>,
@@ -53,6 +62,88 @@ impl Net {
             ),
             user_agent: UserAgent::with_libsignal_version(&user_agent),
         }
+    }
+
+    /// Downloads `path` from one of Signal's CDNs.
+    pub async fn cdn_get(&self, cdn: u32, path: &str, max_size: usize) -> Result<Vec<u8>, CoreError> {
+        let host = match cdn {
+            0 => Host::Cdn0,
+            2 => Host::Cdn2,
+            3 => Host::Cdn3,
+            _ => return Err(CoreError::Network(format!("unknown CDN {cdn}"))),
+        };
+        self.https(
+            host,
+            http::Method::GET,
+            path,
+            http::HeaderMap::new(),
+            Vec::new(),
+            max_size,
+        )
+        .await
+    }
+
+    /// A request to one of Signal's servers besides chat over HTTP/2, pinned to Signal's root
+    /// certificate like the chat connection (the Swift app pins them the same way). The body of a 2xx answer.
+    pub async fn https(
+        &self,
+        host: Host,
+        method: http::Method,
+        path: &str,
+        headers: http::HeaderMap,
+        body: Vec<u8>,
+        max_size: usize,
+    ) -> Result<Vec<u8>, CoreError> {
+        use libsignal_net::certs::SIGNAL_ROOT_CERTIFICATES;
+        use libsignal_net::connect_state::ServiceName;
+        use libsignal_net::env::ConnectionConfig;
+        use libsignal_net_infra::http_client::{AggregatingHttp2Client, Http2Connector};
+        use libsignal_net_infra::route::HttpVersion;
+
+        let (hostname, service) = match host {
+            Host::Cdn0 => ("cdn.signal.org", "cdn0"),
+            Host::Cdn2 => ("cdn2.signal.org", "cdn2"),
+            Host::Cdn3 => ("cdn3.signal.org", "cdn3"),
+            Host::Storage => ("storage.signal.org", "storage"),
+        };
+        let config = ConnectionConfig {
+            service: ServiceName(service),
+            hostname,
+            port: std::num::NonZeroU16::new(443).expect("not zero"),
+            cert: SIGNAL_ROOT_CERTIFICATES,
+            min_tls_version: None,
+            http_version: Some(HttpVersion::Http2),
+            confirmation_header_name: None,
+            proxy: None,
+        };
+        let routes = DirectOrProxyProvider {
+            inner: config.route_provider(EnableDomainFronting::No, OverrideNagleAlgorithm::UseSystemDefault),
+            mode: DirectOrProxyMode::DirectOnly,
+        };
+        let network_change_event = no_network_change_events();
+        let resources = ConnectionResources {
+            connect_state: &self.connect_state,
+            dns_resolver: &self.dns,
+            network_change_event: &network_change_event,
+            confirmation_header_name: None,
+        };
+        let (client, _) = resources
+            .connect_h2(ServiceName(service), routes, Http2Connector::new(), "cdn")
+            .await
+            .map_err(|e| CoreError::Network(format!("cdn: {e:?}")))?;
+        let (parts, body) = AggregatingHttp2Client::new(client, max_size)
+            .send_request_aggregate_response(
+                path.parse().map_err(|_| CoreError::Network("bad CDN path".into()))?,
+                method,
+                headers,
+                body.into(),
+            )
+            .await
+            .map_err(|e| CoreError::Network(format!("cdn: {e}")))?;
+        if !parts.status.is_success() {
+            return Err(CoreError::Network(format!("cdn: {}", parts.status)));
+        }
+        Ok(body.to_vec())
     }
 
     /// Opens a chat websocket on `path`; `listener` gets what the server sends.
