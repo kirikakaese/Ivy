@@ -254,7 +254,12 @@ fn save_message(
     Ok(added)
 }
 
-fn remember(db: &Connection, sender: &str, e164: Option<&str>, profile_key: Option<&[u8]>) -> rusqlite::Result<()> {
+pub(crate) fn remember(
+    db: &Connection,
+    sender: &str,
+    e164: Option<&str>,
+    profile_key: Option<&[u8]>,
+) -> rusqlite::Result<()> {
     db.execute("INSERT OR IGNORE INTO recipient (service_id) VALUES (?1)", [sender])?;
     if let Some(e164) = e164 {
         db.execute(
@@ -692,6 +697,7 @@ pub(crate) mod tests {
         let state = crate::groups::GroupState {
             title: Some("Climbing".into()),
             members: vec![ALICE.into(), OURS.into()],
+            profile_keys: vec![(ALICE.into(), [5; 32])],
             revision: 1,
         };
         crate::groups::save_state(&us.db, thread, &state).unwrap();

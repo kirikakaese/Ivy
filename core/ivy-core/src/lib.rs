@@ -219,8 +219,7 @@ impl Core {
             return Ok(None);
         }
         let db = self.db.lock().expect("not poisoned");
-        // shortcut: groups can't be sent to yet; the groups slice adds sender keys.
-        send::contact_of(&db, conversation)?.ok_or(CoreError::Unsupported)?;
+        Self::check_target(&db, conversation)?;
         Ok(Some(send::save_outgoing(&db, conversation, text, store::now_ms())?))
     }
 
@@ -239,7 +238,7 @@ impl Core {
             return Err(CoreError::Unsupported);
         }
         let db = self.db.lock().expect("not poisoned");
-        send::contact_of(&db, conversation)?.ok_or(CoreError::Unsupported)?;
+        Self::check_target(&db, conversation)?;
         let message = send::save_outgoing(&db, conversation, caption.trim(), store::now_ms())?;
         attachment::save_outgoing(&db, &self.files, message, &data, &content_type, file_name.as_deref())?;
         Ok(message)
@@ -252,12 +251,7 @@ impl Core {
 
     /// Sends a queued message; afterwards it is sent or failed.
     pub async fn deliver(&self, message: i64) -> Result<(), CoreError> {
-        let queued = send::queued_message(&self.db.lock().expect("not poisoned"), message)?;
-        let (name, body, timestamp) = queued.ok_or(CoreError::Unsupported)?;
-        let result = match self.upload_attachments(message).await {
-            Ok(attachments) => self.deliver_text(&name, &body, attachments, timestamp).await,
-            Err(e) => Err(e),
-        };
+        let result = self.deliver_queued(message).await;
         send::set_status(
             &self.db.lock().expect("not poisoned"),
             message,
@@ -368,6 +362,31 @@ impl Core {
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(Duration::from_secs(60));
         }
+    }
+}
+
+impl Core {
+    /// A chat can be sent to: a contact, or a group whose members are known.
+    fn check_target(db: &rusqlite::Connection, conversation: i64) -> Result<(), CoreError> {
+        let account = account::load(db)?.ok_or(CoreError::Unlinked)?;
+        send::target(db, conversation, &account.aci)?
+            .map(drop)
+            .ok_or(CoreError::Unsupported)
+    }
+
+    async fn deliver_queued(&self, message: i64) -> Result<(), CoreError> {
+        let (target, body, timestamp) = {
+            let db = self.db.lock().expect("not poisoned");
+            let (thread, body, timestamp) = send::queued_message(&db, message)?.ok_or(CoreError::Unsupported)?;
+            let account = account::load(&db)?.ok_or(CoreError::Unlinked)?;
+            (
+                send::target(&db, thread, &account.aci)?.ok_or(CoreError::Unsupported)?,
+                body,
+                timestamp,
+            )
+        };
+        let attachments = self.upload_attachments(message).await?;
+        self.deliver_text(&target, &body, attachments, timestamp).await
     }
 }
 
@@ -554,9 +573,12 @@ impl Core {
         Ok(pointers)
     }
 
+    /// Sends to every recipient (each copy sealed when their profile key is known), then the transcript
+    /// to this account's other devices. Fails if any recipient failed; a retry keeps the timestamp,
+    /// so those who already have it see it once.
     async fn deliver_text(
         &self,
-        name: &str,
+        target: &send::Target,
         body: &str,
         attachments: Vec<proto::service::AttachmentPointer>,
         timestamp: u64,
@@ -568,24 +590,40 @@ impl Core {
             .expect("not poisoned")
             .clone()
             .ok_or_else(|| CoreError::Network("not connected".into()))?;
-        let (message, transcript) = send::contents(&account, name, body, attachments, timestamp);
-        let access = send::access_key(&self.db.lock().expect("not poisoned"), name)?;
-        let sealed = match access {
-            Some(access) => match self
-                .send_sealed(&chat, &account, name, access, &message, timestamp)
-                .await
-            {
-                Ok(()) => true,
-                Err(SealedError::Unauthorized) => false,
-                Err(SealedError::Core(e)) => return Err(e),
-            },
-            None => false,
+        let (message, transcript) = send::contents(&account, target, body, attachments, timestamp);
+        let recipients = match target {
+            send::Target::Contact(name) => std::slice::from_ref(name),
+            send::Target::Group { members, .. } => members.as_slice(),
         };
-        if !sealed {
-            self.send_identified(&chat, &account, name, &message, timestamp, false)
-                .await?;
+        let mut failure = None;
+        for name in recipients {
+            if let Err(e) = self.send_to(&chat, &account, name, &message, timestamp).await {
+                log::warn!("not delivered to a recipient: {e}");
+                failure.get_or_insert(e);
+            }
         }
         self.send_identified(&chat, &account, &account.aci, &transcript, timestamp, true)
+            .await?;
+        failure.map_or(Ok(()), Err)
+    }
+
+    async fn send_to(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        account: &Account,
+        name: &str,
+        message: &[u8],
+        timestamp: u64,
+    ) -> Result<(), CoreError> {
+        let access = send::access_key(&self.db.lock().expect("not poisoned"), name)?;
+        if let Some(access) = access {
+            match self.send_sealed(chat, account, name, access, message, timestamp).await {
+                Ok(()) => return Ok(()),
+                Err(SealedError::Unauthorized) => {}
+                Err(SealedError::Core(e)) => return Err(e),
+            }
+        }
+        self.send_identified(chat, account, name, message, timestamp, false)
             .await
     }
 

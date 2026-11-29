@@ -9,19 +9,13 @@ struct ChatView: View {
         model.conversations.first { $0.id == model.selected }?.title ?? localized("UNKNOWN_USER")
     }
 
-    private var isGroup: Bool {
-        model.conversations.first { $0.id == model.selected }?.isGroup ?? false
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             messages
-            // shortcut: no composer in groups until the groups slice can send to them.
-            if !isGroup {
-                Divider()
-                Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) })
-                    .id(model.selected)
-            }
+            Divider()
+            Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) })
+                .id(model.selected)
         }
     }
 

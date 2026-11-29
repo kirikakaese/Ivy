@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use serde::Deserialize;
 use zkgroup::ServerPublicParams;
 use zkgroup::auth::{AuthCredentialWithPni, AuthCredentialWithPniResponse};
-use zkgroup::groups::{GroupMasterKey, GroupSecretParams, UuidCiphertext};
+use zkgroup::groups::{GroupMasterKey, GroupSecretParams, ProfileKeyCiphertext, UuidCiphertext};
 
 use crate::account::Account;
 use crate::proto::groups::{Group, GroupAttributeBlob, group_attribute_blob};
@@ -91,10 +91,12 @@ pub fn authorization(
 pub struct GroupState {
     pub title: Option<String>,
     pub members: Vec<String>,
+    /// Members' profile keys from the group: they make sealed sender possible for every member.
+    pub profile_keys: Vec<(String, [u8; 32])>,
     pub revision: u32,
 }
 
-/// Decrypts a group's title and members; members whose id doesn't decrypt are left out.
+/// Decrypts a group's title, members and their profile keys; members whose id doesn't decrypt are left out.
 pub fn decrypt(secret: &GroupSecretParams, group: &Group) -> GroupState {
     let title = secret
         .decrypt_blob_with_padding(&group.title)
@@ -104,16 +106,30 @@ pub fn decrypt(secret: &GroupSecretParams, group: &Group) -> GroupState {
             Some(group_attribute_blob::Content::Title(title)) => crate::profile::clean_text(&title),
             _ => None,
         });
-    let members = group
-        .members
-        .iter()
-        .filter_map(|m| zkgroup::deserialize::<UuidCiphertext>(&m.user_id).ok())
-        .filter_map(|ciphertext| secret.decrypt_service_id(ciphertext).ok())
-        .map(|id| id.service_id_string())
-        .collect();
+    let mut members = Vec::new();
+    let mut profile_keys = Vec::new();
+    for member in &group.members {
+        let Some(id) = zkgroup::deserialize::<UuidCiphertext>(&member.user_id)
+            .ok()
+            .and_then(|ciphertext| secret.decrypt_service_id(ciphertext).ok())
+        else {
+            continue;
+        };
+        let profile_key = match id {
+            libsignal_core::ServiceId::Aci(aci) => zkgroup::deserialize::<ProfileKeyCiphertext>(&member.profile_key)
+                .ok()
+                .and_then(|ciphertext| secret.decrypt_profile_key(ciphertext, aci).ok()),
+            _ => None,
+        };
+        if let Some(key) = profile_key {
+            profile_keys.push((id.service_id_string(), key.get_bytes()));
+        }
+        members.push(id.service_id_string());
+    }
     GroupState {
         title,
         members,
+        profile_keys,
         revision: group.revision,
     }
 }
@@ -129,6 +145,9 @@ pub fn save_state(db: &Connection, thread: i64, state: &GroupState) -> rusqlite:
             "INSERT OR IGNORE INTO group_member VALUES (?1, ?2)",
             params![thread, member],
         )?;
+    }
+    for (member, key) in &state.profile_keys {
+        crate::receive::remember(db, member, None, Some(key))?;
     }
     Ok(())
 }
@@ -226,6 +245,9 @@ mod tests {
         padded_title = secret.encrypt_blob_with_padding([4; 32], &padded_title, 0);
         let member = |id: Aci| Member {
             user_id: zkgroup::serialize(&secret.encrypt_service_id(id.into())),
+            profile_key: zkgroup::serialize(
+                &secret.encrypt_profile_key(zkgroup::profiles::ProfileKey::create([6; 32]), id),
+            ),
             ..Default::default()
         };
         let group = Group {
@@ -241,13 +263,12 @@ mod tests {
             ..Default::default()
         };
         let state = decrypt(&secret, &group);
-        assert_eq!(
-            state,
-            GroupState {
-                title: Some("Climbing crew".into()),
-                members: vec![account.aci.clone()],
-                revision: 5
-            }
-        );
+        let expected = GroupState {
+            title: Some("Climbing crew".into()),
+            members: vec![account.aci.clone()],
+            profile_keys: vec![(account.aci.clone(), [6; 32])],
+            revision: 5,
+        };
+        assert_eq!(state, expected);
     }
 }

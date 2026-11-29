@@ -54,21 +54,35 @@ pub fn padded(content: &Content) -> Vec<u8> {
 /// The message and the transcript for this account's other devices.
 pub fn contents(
     account: &Account,
-    destination: &str,
+    target: &Target,
     body: &str,
     attachments: Vec<crate::proto::service::AttachmentPointer>,
     timestamp: u64,
 ) -> (Vec<u8>, Vec<u8>) {
+    let (destination, group) = match target {
+        Target::Contact(name) => (Some(name.clone()), None),
+        Target::Group {
+            master_key, revision, ..
+        } => (
+            None,
+            Some(crate::proto::service::GroupContextV2 {
+                master_key: Some(master_key.clone()),
+                revision: Some(*revision),
+                group_change: None,
+            }),
+        ),
+    };
     let message = DataMessage {
         body: Some(body.to_owned()).filter(|b| !b.is_empty()),
         attachments,
+        group_v2: group,
         timestamp: Some(timestamp),
         profile_key: Some(account.profile_key.clone()),
         ..Default::default()
     };
     let transcript = SyncMessage {
         sent: Some(sync_message::Sent {
-            destination_service_id: Some(destination.to_owned()),
+            destination_service_id: destination,
             timestamp: Some(timestamp),
             message: Some(message.clone()),
             ..Default::default()
@@ -85,6 +99,43 @@ pub fn contents(
             ..Default::default()
         }),
     )
+}
+
+/// Who a chat's messages go to.
+#[derive(Debug, PartialEq)]
+pub enum Target {
+    Contact(String),
+    /// A group, with its members other than this account.
+    Group {
+        master_key: Vec<u8>,
+        revision: u32,
+        members: Vec<String>,
+    },
+}
+
+/// A chat's recipients; None for a group whose members aren't known yet.
+pub fn target(db: &Connection, thread: i64, own: &str) -> rusqlite::Result<Option<Target>> {
+    let (contact, master_key, revision): (Option<String>, Option<Vec<u8>>, u32) = db.query_row(
+        "SELECT service_id, master_key, fetched_revision FROM thread WHERE id = ?1",
+        [thread],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)?.max(0) as u32)),
+    )?;
+    if let Some(contact) = contact {
+        return Ok(Some(Target::Contact(contact)));
+    }
+    let Some(master_key) = master_key else { return Ok(None) };
+    let mut query = db.prepare("SELECT service_id FROM group_member WHERE thread = ?1 AND service_id != ?2")?;
+    let members = query
+        .query_map(params![thread, own], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    let known = db.query_row("SELECT count(*) FROM group_member WHERE thread = ?1", [thread], |r| {
+        r.get::<_, i64>(0)
+    })?;
+    Ok((known > 0).then_some(Target::Group {
+        master_key,
+        revision,
+        members,
+    }))
 }
 
 /// Devices of `name` with a session, and their registration ids.
@@ -283,12 +334,11 @@ pub fn set_status(db: &Connection, message: i64, status: u8) -> rusqlite::Result
         .map(drop)
 }
 
-/// A message waiting to be sent: its chat's contact, its text and its timestamp. A resend keeps the
-/// original timestamp, so the recipient sees one message even if an earlier attempt arrived.
-pub fn queued_message(db: &Connection, message: i64) -> rusqlite::Result<Option<(String, String, u64)>> {
+/// A message waiting to be sent: its chat, its text and its timestamp. A resend keeps the original
+/// timestamp, so recipients see one message even if an earlier attempt arrived.
+pub fn queued_message(db: &Connection, message: i64) -> rusqlite::Result<Option<(i64, String, u64)>> {
     db.query_row(
-        "SELECT t.service_id, m.body, m.sent_at FROM message m JOIN thread t ON t.id = m.thread
-         WHERE m.id = ?1 AND m.status = 1 AND t.service_id IS NOT NULL",
+        "SELECT thread, body, sent_at FROM message WHERE id = ?1 AND status = 1",
         [message],
         |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64)),
     )
@@ -298,13 +348,6 @@ pub fn queued_message(db: &Connection, message: i64) -> rusqlite::Result<Option<
 /// Puts a failed message back in the queue; true when it was failed.
 pub fn requeue(db: &Connection, message: i64) -> rusqlite::Result<bool> {
     Ok(db.execute("UPDATE message SET status = 1 WHERE id = ?1 AND status = 2", [message])? == 1)
-}
-
-/// The contact of a one-to-one chat; group chats can't be sent to yet.
-pub fn contact_of(db: &Connection, thread: i64) -> rusqlite::Result<Option<String>> {
-    db.query_row("SELECT service_id FROM thread WHERE id = ?1", [thread], |r| r.get(0))
-        .optional()
-        .map(Option::flatten)
 }
 
 /// The access key for sealed sender, from the recipient's profile key.
@@ -425,7 +468,13 @@ mod tests {
         let store = local_store(&db, &account).unwrap();
         start_sessions(&store, &local(), ALICE, &identity, &fetched).unwrap();
 
-        let (message, _) = contents(&account, ALICE, "hello", Vec::new(), 1_700_000_000_000);
+        let (message, _) = contents(
+            &account,
+            &Target::Contact(ALICE.into()),
+            "hello",
+            Vec::new(),
+            1_700_000_000_000,
+        );
         let targets = devices(&db, ALICE, None).unwrap();
         assert_eq!(targets, vec![(DeviceId::new(1).unwrap(), alice.keys.registration_id)]);
         let Encrypted::Plain(sent) = encrypt(&store, &local(), ALICE, &targets, &message, None).unwrap() else {
@@ -540,7 +589,7 @@ mod tests {
         let id = save_outgoing(&db, 1, "hi", 1_700_000_000_000).unwrap();
         assert_eq!(
             queued_message(&db, id).unwrap(),
-            Some((ALICE.into(), "hi".into(), 1_700_000_000_000))
+            Some((1, "hi".into(), 1_700_000_000_000))
         );
         drop(db);
         // Opening the core again marks the interrupted send failed, and a retry queues it again.
@@ -574,7 +623,13 @@ mod tests {
             .into_iter()
             .map(|(_, p)| p)
             .collect();
-        let (bytes, _) = contents(&account, ALICE, "look", pointers, 1_700_000_000_000);
+        let (bytes, _) = contents(
+            &account,
+            &Target::Contact(ALICE.into()),
+            "look",
+            pointers,
+            1_700_000_000_000,
+        );
         let received = Content::decode(crate::receive::tests::unpad(bytes).as_slice())
             .unwrap()
             .data_message
@@ -585,5 +640,53 @@ mod tests {
         let file = attachment::read_file(dir.path(), id).unwrap();
         let opened = attachment::decrypt(pointer.key(), Some(pointer.digest()), &file, u64::from(pointer.size()));
         assert_eq!(opened.as_deref(), Some(&b"jpeg bytes"[..]));
+    }
+
+    #[test]
+    fn group_messages_go_to_the_other_members_and_name_the_group() {
+        let (_dir, db, account) = us();
+        db.execute(
+            "INSERT INTO thread (group_id, master_key) VALUES (x'01', ?1)",
+            [vec![7u8; 32]],
+        )
+        .unwrap();
+        assert_eq!(target(&db, 1, OURS).unwrap(), None, "members not known yet");
+        let state = crate::groups::GroupState {
+            title: Some("Crew".into()),
+            members: vec![OURS.into(), ALICE.into()],
+            profile_keys: vec![],
+            revision: 3,
+        };
+        crate::groups::save_state(&db, 1, &state).unwrap();
+        let group = target(&db, 1, OURS).unwrap().unwrap();
+        assert_eq!(
+            group,
+            Target::Group {
+                master_key: vec![7; 32],
+                revision: 3,
+                members: vec![ALICE.into()]
+            }
+        );
+
+        let (message, transcript) = contents(&account, &group, "hi all", Vec::new(), 1_700_000_000_000);
+        let message = Content::decode(crate::receive::tests::unpad(message).as_slice())
+            .unwrap()
+            .data_message
+            .unwrap();
+        assert_eq!(
+            message.group_v2.as_ref().unwrap().master_key.as_deref(),
+            Some(&[7u8; 32][..])
+        );
+        let sent = Content::decode(crate::receive::tests::unpad(transcript).as_slice())
+            .unwrap()
+            .sync_message
+            .unwrap()
+            .sent
+            .unwrap();
+        assert_eq!(
+            sent.destination_service_id, None,
+            "a group transcript names the group, not a person"
+        );
+        assert_eq!(sent.message.unwrap().group_v2.unwrap().revision, Some(3));
     }
 }

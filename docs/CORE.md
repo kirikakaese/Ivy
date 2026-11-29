@@ -72,7 +72,7 @@ A message's attachment pointers are stored with it. `Core::download` fetches the
 
 ## Groups
 
-A group message records the group's master key and the newest revision it mentions. When that is newer than the state on record, the core fetches the group from `storage.signal.org` over the pinned HTTP/2 connection, authorized with a fresh zero-knowledge presentation of the day's auth credential (fetched for a week at a time and checked against Signal's server parameters, the same ones as the Swift app's), and decrypts the title and member list with the group's secret params. Titles are cleaned like profile names. A group the server won't show (this account left) is left alone until a newer revision arrives.
+A group message records the group's master key and the newest revision it mentions. When that is newer than the state on record, the core fetches the group from `storage.signal.org` over the pinned HTTP/2 connection, authorized with a fresh zero-knowledge presentation of the day's auth credential (fetched for a week at a time and checked against Signal's server parameters, the same ones as the Swift app's), and decrypts the title and member list with the group's secret params. Titles are cleaned like profile names. A group the server won't show (this account left) is left alone until a newer revision arrives. The group state also carries each member's profile key, encrypted; the core decrypts them, so a group message goes to every member by sealed sender, one copy each (with the group's master key and revision), and the transcript to this account's other devices names the group. The Swift app uses sender keys and group send endorsements instead, which costs the server less; to members the result is the same, and no member is sent to identified unless their profile key is missing.
 
 ## Not as strong as the Swift app yet
 
@@ -85,6 +85,7 @@ A group message records the group's master key and the newest revision it mentio
 | Safety number changes | Shown in the chat; verified contacts block sending | The send fails and works again after five seconds; nothing is shown in the chat and verification doesn't exist yet |
 | Reading a chat | Read receipts to the sender, read state synced to other devices | Marked read on this device only; receipts and sync come with sending |
 | What is shown | Every message type | Text and attachment-only messages; reactions, edits, deletes and other updates are not shown yet |
+| Group sending | Sender keys and multi-recipient sealed sender with group send endorsements | One sealed copy per member, using members' profile keys from the group |
 | Groups | Every group change applied as it arrives, avatars, descriptions, invites, admins | The current name and members, fetched when a message shows a newer revision; no avatars, changes in the chat, invites or admin actions yet |
 | Names | Profiles, system contacts, nicknames, storage service | Profile names of people who wrote, fetched with the profile key their messages carry; otherwise the number from a sealed sender certificate. System contacts, nicknames and people who haven't written come with the storage service |
 
@@ -95,7 +96,7 @@ A group message records the group's master key and the newest revision it mentio
 3. Open a chat and read — pages of messages newest first, sender names in groups, marked read when opened; tested in the core, the Mac chat builds in CI. Not yet run against a real account
 4. Send text — one-to-one chats: sealed sender when possible, identified otherwise, transcript to the other devices, retry with the original timestamp; tested in the core (the recipient decrypts both kinds), the Mac composer builds in CI. Not yet run against a real account. Groups come with groups
 5. Attachments — receiving (pinned download, MAC and digest checked, kept encrypted; images inline, files saved through the save panel) and sending (padded like the Swift app, uploaded to CDN3, sent as a pointer) in one-to-one chats. Tested in the core; the Mac views build in CI. Not yet run against a real account
-6. Groups — names and members fetched and decrypted; tested in the core with credentials issued by a test server. Sending to groups is next
+6. Groups — names, members and their profile keys fetched and decrypted; sending to groups one sealed copy per member. Tested in the core with credentials issued by a test server. Not yet run against a real account
 7. Calls
 8. Settings
 9. Backups
