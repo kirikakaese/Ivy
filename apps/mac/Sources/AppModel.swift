@@ -137,6 +137,7 @@ final class AppModel: ObservableObject {
         notifier.open = { [weak self] in self?.open($0) }
         notifier.start()
         loadSettings()
+        syncHistory()
         reloadConversations()
         let listener = ConversationsListenerImpl(
             onChange: { [weak self] in
@@ -222,6 +223,30 @@ final class AppModel: ObservableObject {
     func composing(_ typing: Bool) {
         guard let core, let selected else { return }
         Task { try? await core.composing(conversation: selected, typing: typing) }
+    }
+
+    enum History {
+        case none
+        case syncing
+        /// It may still work at the next launch.
+        case failed
+    }
+
+    @Published var history: History = .none
+
+    /// Imports the phone's message history after linking, while messages keep arriving.
+    private func syncHistory() {
+        guard let core, (try? core.historyPending()) == true else { return }
+        history = .syncing
+        Task {
+            do {
+                _ = try await core.syncHistory()
+                history = .none
+            } catch {
+                history = .failed
+            }
+            reloadConversations()
+        }
     }
 
     /// The message the composer replies to.

@@ -13,6 +13,12 @@ fn main() {
         &[protos],
     )
     .expect("protoc");
+    // The message history format, shared with the Swift app's backups.
+    prost_build::compile_protos(
+        &["../../SignalServiceKit/Protos/Backups/Backup.proto"],
+        &["../../SignalServiceKit/Protos/Backups"],
+    )
+    .expect("protoc");
 
     let config = "../../Config/Ivy.xcconfig";
     println!("cargo:rerun-if-changed={config}");

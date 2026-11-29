@@ -29,8 +29,8 @@ pub fn link_url(address: &str, our_public: &PublicKey) -> String {
         .replace('+', "%2B")
         .replace('/', "%2F")
         .replace('=', "%3D");
-    // shortcut: no capabilities, so the primary offers no message history transfer; add "backup5" with the backups slice.
-    format!("sgnl://linkdevice?uuid={address}&pub_key={key}&capabilities=")
+    // "backup5": the phone may transfer its message history ("link and sync").
+    format!("sgnl://linkdevice?uuid={address}&pub_key={key}&capabilities=backup5")
 }
 
 fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
@@ -59,6 +59,8 @@ pub struct Provisioned {
     pub profile_key: [u8; 32],
     pub account_entropy_pool: String,
     pub media_root_backup_key: [u8; 32],
+    /// Present when the phone will upload its message history for this device.
+    pub ephemeral_backup_key: Option<[u8; 32]>,
     pub read_receipts: bool,
     pub code: String,
 }
@@ -131,6 +133,7 @@ pub fn decrypt_envelope(ours: &PrivateKey, envelope: &[u8]) -> Result<Provisione
         profile_key: exact(m.profile_key.as_deref())?,
         account_entropy_pool,
         media_root_backup_key: exact(m.media_root_backup_key.as_deref())?,
+        ephemeral_backup_key: m.ephemeral_backup_key.as_deref().map(|k| exact(Some(k))).transpose()?,
         read_receipts: m.read_receipts.unwrap_or(false),
         code: m.provisioning_code.filter(|c| !c.is_empty()).ok_or(INVALID)?,
     })

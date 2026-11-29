@@ -105,6 +105,6 @@ A group message records the group's master key and the newest revision it mentio
 6. Groups — names, members and their profile keys fetched and decrypted; sending to groups one sealed copy per member. Tested in the core with credentials issued by a test server. Not yet run against a real account
 7. Calls
 8. Settings
-9. Backups
+9. Backups — on a linked Mac this is the phone's message history at linking (`history.rs`): text messages, quotes, reactions, contacts and groups import; tested in the core with an archive built like the phone's. Not yet run with a phone. Attachments and other item types are not imported yet
 10. The rest of `docs/PARITY.md`
 11. iOS: iPhone, iPad, notification extension, share extension, widgets

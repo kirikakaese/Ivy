@@ -11,7 +11,9 @@ futures-util = "0.3.34"
 hex = "0.4.3"
 hkdf = "0.13.0"
 http = "1.5.0"
+libsignal-account-keys = { git = "https://github.com/signalapp/libsignal", tag = "v0.105.0", version = "0.1.0" }
 libsignal-core = { git = "https://github.com/signalapp/libsignal", tag = "v0.105.0", version = "0.1.0" }
+libsignal-message-backup = { git = "https://github.com/signalapp/libsignal", tag = "v0.105.0", version = "0.1.0" }
 libsignal-net = { git = "https://github.com/signalapp/libsignal", tag = "v0.105.0", version = "0.1.0" }
 libsignal-net-chat = { git = "https://github.com/signalapp/libsignal", tag = "v0.105.0", version = "0.1.0" }
 libsignal-net-infra = { git = "https://github.com/signalapp/libsignal", tag = "v0.105.0", version = "0.1.0" }
@@ -44,6 +46,7 @@ rusqlite = { version = "0.43.0", features = ["sqlcipher"] }
 prost-build = "0.14"
 
 [dev-dependencies]
+flate2 = "1"
 tempfile = "3.27.0"
 
 [lib]

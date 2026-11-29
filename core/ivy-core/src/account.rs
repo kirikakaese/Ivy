@@ -24,6 +24,9 @@ pub struct Account {
     pub account_entropy_pool: String,
     pub media_root_backup_key: Vec<u8>,
     pub read_receipts: bool,
+    /// The key for the phone's message history, until it has been imported or declined.
+    #[serde(default)]
+    pub ephemeral_backup_key: Option<Vec<u8>>,
 }
 
 pub fn load(db: &Connection) -> Result<Option<Account>, CoreError> {
@@ -73,11 +76,17 @@ pub fn set_read_receipts(db: &Connection, on: bool) -> Result<bool, CoreError> {
         return Ok(false);
     }
     account.read_receipts = on;
+    update(db, &account)?;
+    Ok(true)
+}
+
+/// Rewrites the stored account (not its prekeys).
+pub fn update(db: &Connection, account: &Account) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE kv SET value = ?1 WHERE key = 'account'",
-        [serde_json::to_vec(&account).expect("plain data")],
-    )?;
-    Ok(true)
+        [serde_json::to_vec(account).expect("plain data")],
+    )
+    .map(drop)
 }
 
 /// What a notification shows; this device's choice, as in the Swift app.
@@ -145,6 +154,7 @@ pub(crate) mod tests {
             account_entropy_pool: String::new(),
             media_root_backup_key: vec![0; 32],
             read_receipts: false,
+            ephemeral_backup_key: None,
         }
     }
 

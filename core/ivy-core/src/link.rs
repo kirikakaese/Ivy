@@ -102,6 +102,7 @@ fn linked(
             profile_key: p.profile_key.to_vec(),
             account_entropy_pool: p.account_entropy_pool,
             media_root_backup_key: p.media_root_backup_key.to_vec(),
+            ephemeral_backup_key: p.ephemeral_backup_key.map(|k| k.to_vec()),
             read_receipts: p.read_receipts,
         },
         aci_keys,

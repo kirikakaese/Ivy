@@ -4,6 +4,7 @@ mod account;
 mod attachment;
 mod db;
 mod groups;
+mod history;
 mod legacy;
 mod link;
 mod net;
@@ -35,6 +36,9 @@ mod proto {
     }
     pub mod groups {
         include!(concat!(env!("OUT_DIR"), "/groups_protos.rs"));
+    }
+    pub mod backup {
+        include!(concat!(env!("OUT_DIR"), "/signal.backup.rs"));
     }
 }
 
@@ -382,6 +386,42 @@ impl Core {
         Ok(())
     }
 
+    /// Whether the phone's message history is still to be imported.
+    pub fn history_pending(&self) -> Result<bool, CoreError> {
+        Ok(account::load(&self.db.lock().expect("not poisoned"))?.is_some_and(|a| a.ephemeral_backup_key.is_some()))
+    }
+
+    /// Imports the phone's message history once after linking, when the phone offered it: waits on the
+    /// open connection until the phone has uploaded it (this can take minutes), downloads it and stores
+    /// its chats. True when history was imported; false when there was none to import.
+    pub async fn sync_history(&self) -> Result<bool, CoreError> {
+        let account = account::load(&self.db.lock().expect("not poisoned"))?.ok_or(CoreError::Unlinked)?;
+        let Some(ephemeral) = account.ephemeral_backup_key.clone() else {
+            return Ok(false);
+        };
+        let key = history::key(&ephemeral, &account.aci).ok_or(CoreError::InvalidProvisioning)?;
+        let upload = self.wait_for_history().await?;
+        let imported = match upload {
+            Some((cdn, cdn_key)) => {
+                let archive = self
+                    .net
+                    .cdn_get(cdn, &format!("/attachments/{cdn_key}"), history::MAX_ARCHIVE)
+                    .await?;
+                let frames = history::frames(&key, &archive)?;
+                history::import(&self.db.lock().expect("not poisoned"), &frames)?;
+                true
+            }
+            None => false,
+        };
+        // Done either way: the phone uploads once, and a declined transfer isn't offered again.
+        let db = self.db.lock().expect("not poisoned");
+        if let Some(mut account) = account::load(&db)? {
+            account.ephemeral_backup_key = None;
+            account::update(&db, &account)?;
+        }
+        Ok(imported)
+    }
+
     /// This device's settings. Read receipts follow the phone, which owns that setting.
     pub fn settings(&self) -> Result<Settings, CoreError> {
         let db = self.db.lock().expect("not poisoned");
@@ -582,6 +622,50 @@ impl Core {
 }
 
 impl Core {
+    /// Long-polls until the phone has uploaded its history: the archive's CDN and key, or None when the
+    /// phone gave up or the user declined.
+    async fn wait_for_history(&self) -> Result<Option<(u32, String)>, CoreError> {
+        const POLL_SECONDS: u64 = 300;
+        let mut waited = 0;
+        loop {
+            let chat = self.chat.lock().expect("not poisoned").clone();
+            let Some(chat) = chat else {
+                // `receive` opens the connection; give it a while.
+                if waited > 120 {
+                    return Err(CoreError::Network("not connected".into()));
+                }
+                waited += 1;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            };
+            let request = libsignal_net::chat::Request {
+                method: http::Method::GET,
+                path: format!("/v1/devices/transfer_archive?timeout={POLL_SECONDS}")
+                    .parse()
+                    .map_err(|_| CoreError::Network("bad path".into()))?,
+                headers: http::HeaderMap::new(),
+                body: None,
+            };
+            let response = chat
+                .send(request, Duration::from_secs(POLL_SECONDS + 10))
+                .await
+                .map_err(|e| CoreError::Network(e.to_string()))?;
+            match response.status.as_u16() {
+                200 => {
+                    let body: serde_json::Value =
+                        serde_json::from_slice(response.body.as_deref().unwrap_or_default()).unwrap_or_default();
+                    return Ok(match (body["cdn"].as_u64(), body["key"].as_str()) {
+                        (Some(cdn), Some(key)) => Some((cdn as u32, key.to_owned())),
+                        _ => None,
+                    });
+                }
+                // Nothing yet; ask again.
+                204 => continue,
+                status => return Err(CoreError::Network(format!("transfer archive: {status}"))),
+            }
+        }
+    }
+
     /// Sends queued receipts, each tried once while connected: delivery receipts always, read receipts
     /// when the account allows them, and the read sync to this account's other devices.
     async fn send_receipts(&self, chat: &libsignal_net::chat::ChatConnection, account: &Account) {

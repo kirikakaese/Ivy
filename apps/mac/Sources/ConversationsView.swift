@@ -10,6 +10,7 @@ struct ConversationsView: View {
                 ConversationRow(conversation: conversation, isSelected: model.selected == conversation.id)
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 320)
+            .safeAreaInset(edge: .top) { HistoryBanner(state: model.history) }
             .overlay {
                 if model.conversations.isEmpty {
                     Text(IvyLocalizedString("CORE_NO_CHATS"))
@@ -25,6 +26,38 @@ struct ConversationsView: View {
                 Text(IvyLocalizedString("CORE_SELECT_CHAT"))
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+/// While the phone's message history is coming in, or when it couldn't be.
+struct HistoryBanner: View {
+    let state: AppModel.History
+
+    var body: some View {
+        switch state {
+        case .none:
+            EmptyView()
+        case .syncing:
+            HStack(alignment: .top, spacing: Design.Space.s) {
+                ProgressView().controlSize(.small)
+                VStack(alignment: .leading, spacing: Design.Space.xs / 2) {
+                    Text(localized("LINKING_SYNCING_MESSAGES_TITLE")).font(.callout.weight(.medium))
+                    Text(localized("LINKING_SYNCING_TIMING_INFO")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Design.Space.m)
+        case .failed:
+            VStack(alignment: .leading, spacing: Design.Space.xs / 2) {
+                Label(localized("SECONDARY_LINKING_SYNCING_ERROR_TITLE"), systemImage: "exclamationmark.triangle")
+                    .font(.callout.weight(.medium))
+                Text(localized("SECONDARY_LINKING_SYNCING_NETWORK_ERROR_MESSAGE")).font(.caption).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Design.Space.m)
         }
     }
 }
