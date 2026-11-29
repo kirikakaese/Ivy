@@ -3,6 +3,7 @@
 mod account;
 mod attachment;
 mod db;
+mod groups;
 mod legacy;
 mod link;
 mod net;
@@ -28,6 +29,9 @@ mod proto {
     include!(concat!(env!("OUT_DIR"), "/ios_protos.rs"));
     pub mod service {
         include!(concat!(env!("OUT_DIR"), "/signal_service_protos.rs"));
+    }
+    pub mod groups {
+        include!(concat!(env!("OUT_DIR"), "/groups_protos.rs"));
     }
 }
 
@@ -330,7 +334,8 @@ impl Core {
                     *self.chat.lock().expect("not poisoned") = Some(connection.clone());
                     backoff = Duration::from_secs(1);
                     let mut tried = std::collections::HashSet::new();
-                    if self.fetch_names(&connection, &mut tried).await {
+                    let names = self.fetch_names(&connection, &mut tried).await;
+                    if self.refresh_groups(&connection, &mut tried).await || names {
                         listener.conversations_changed();
                     }
                     while let Some(event) = inbox.recv().await {
@@ -349,6 +354,7 @@ impl Core {
                                 let _ = send_ack(http::StatusCode::OK);
                                 if changed {
                                     self.fetch_names(&connection, &mut tried).await;
+                                    self.refresh_groups(&connection, &mut tried).await;
                                     listener.conversations_changed();
                                 }
                             }
@@ -366,6 +372,90 @@ impl Core {
 }
 
 impl Core {
+    /// Fetches the state of groups a message showed to be newer than known: name and members.
+    /// Each group at most once per connection; true when one changed.
+    async fn refresh_groups(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        tried: &mut std::collections::HashSet<String>,
+    ) -> bool {
+        let stale = groups::stale(&self.db.lock().expect("not poisoned")).unwrap_or_default();
+        let mut changed = false;
+        for (thread, master_key) in stale {
+            if !tried.insert(format!("group:{thread}")) {
+                continue;
+            }
+            match self.fetch_group(chat, &master_key).await {
+                Ok(Some(state)) => {
+                    changed |= groups::save_state(&self.db.lock().expect("not poisoned"), thread, &state).is_ok();
+                }
+                // Not a member (anymore): nothing to show until a newer revision arrives.
+                Ok(None) => drop(groups::mark_fetched(&self.db.lock().expect("not poisoned"), thread)),
+                Err(e) => log::warn!("group state: {e}"),
+            }
+        }
+        changed
+    }
+
+    /// The group's current state, or None when the server won't show it to this account.
+    async fn fetch_group(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        master_key: &[u8],
+    ) -> Result<Option<groups::GroupState>, CoreError> {
+        use prost::Message as _;
+        let secret = groups::secret_params(master_key).ok_or(CoreError::Unsupported)?;
+        let params = groups::server_params();
+        let credential = self.group_credential(chat, &params).await?;
+        let mut headers = http::HeaderMap::new();
+        let authorization = groups::authorization(&params, &secret, &credential);
+        headers.insert(
+            http::header::AUTHORIZATION,
+            authorization.parse().map_err(|_| CoreError::Unsupported)?,
+        );
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("application/x-protobuf"),
+        );
+        let answer = self
+            .net
+            .https(
+                net::Host::Storage,
+                http::Method::GET,
+                "/v2/groups",
+                headers,
+                Vec::new(),
+                4 << 20,
+            )
+            .await;
+        let body = match answer {
+            Ok(body) => body,
+            Err(CoreError::Network(e)) if e.contains("403") || e.contains("404") => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let response = proto::groups::GroupResponse::decode(body.as_slice())
+            .map_err(|e| CoreError::Network(format!("group: {e}")))?;
+        Ok(response.group.map(|group| groups::decrypt(&secret, &group)))
+    }
+
+    async fn group_credential(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        params: &zkgroup::ServerPublicParams,
+    ) -> Result<zkgroup::auth::AuthCredentialWithPni, CoreError> {
+        let (today, end) = groups::credential_range(store::now_ms() / 1000);
+        if let Some(credential) = groups::cached_credential(&self.db.lock().expect("not poisoned"), today) {
+            return Ok(credential);
+        }
+        let account = account::load(&self.db.lock().expect("not poisoned"))?.ok_or(CoreError::Unlinked)?;
+        let path = format!("/v1/certificate/auth/group?redemptionStartSeconds={today}&redemptionEndSeconds={end}");
+        let body = Self::get(chat, &path).await?;
+        let credential = groups::credential(&body, &account, today, params)
+            .ok_or_else(|| CoreError::Network("unreadable group credential".into()))?;
+        groups::cache_credential(&self.db.lock().expect("not poisoned"), today, &credential)?;
+        Ok(credential)
+    }
+
     /// Fetches and decrypts the profile names of contacts whose profile key arrived but whose name
     /// isn't known, each at most once per connection. True when a name was added.
     async fn fetch_names(
@@ -453,7 +543,7 @@ impl Core {
                     headers.insert(name, value.parse().map_err(|_| CoreError::Network("header".into()))?);
                 }
                 self.net
-                    .cdn_request(3, http::Method::POST, path, headers, file, 64 * 1024)
+                    .https(net::Host::Cdn3, http::Method::POST, path, headers, file, 64 * 1024)
                     .await?;
                 attachment::mark_uploaded(&self.db.lock().expect("not poisoned"), id, 3, &form.key)?;
                 pointer.cdn_number = Some(3);

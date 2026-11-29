@@ -70,6 +70,10 @@ A text message is stored as being sent (`Core::queue_text`) so it shows at once,
 
 A message's attachment pointers are stored with it. `Core::download` fetches the file from Signal's CDN over HTTP/2 through libsignal-net, pinned to Signal's root certificate as the Swift app pins the CDNs, up to the Swift app's default receive limit (125 MiB). The file is kept only after its HMAC and the sender's SHA-256 digest check out, and it is kept encrypted, as the Swift app keeps attachments; `Core::attachment_data` decrypts it (checking the HMAC again) when it is shown or saved. CDN keys from other people are used only when they are URL-safe. A file to send is encrypted at once with a new key, padded to the Swift app's size buckets (5% steps from 541 bytes), kept encrypted like a downloaded one, uploaded to CDN3 with tus over the same pinned connection (the CDN checks the upload against its SHA-256 digest), and sent as a pointer.
 
+## Groups
+
+A group message records the group's master key and the newest revision it mentions. When that is newer than the state on record, the core fetches the group from `storage.signal.org` over the pinned HTTP/2 connection, authorized with a fresh zero-knowledge presentation of the day's auth credential (fetched for a week at a time and checked against Signal's server parameters, the same ones as the Swift app's), and decrypts the title and member list with the group's secret params. Titles are cleaned like profile names. A group the server won't show (this account left) is left alone until a newer revision arrives.
+
 ## Not as strong as the Swift app yet
 
 | Area | Swift app | Core today |
@@ -81,6 +85,7 @@ A message's attachment pointers are stored with it. `Core::download` fetches the
 | Safety number changes | Shown in the chat; verified contacts block sending | The send fails and works again after five seconds; nothing is shown in the chat and verification doesn't exist yet |
 | Reading a chat | Read receipts to the sender, read state synced to other devices | Marked read on this device only; receipts and sync come with sending |
 | What is shown | Every message type | Text and attachment-only messages; reactions, edits, deletes and other updates are not shown yet |
+| Groups | Every group change applied as it arrives, avatars, descriptions, invites, admins | The current name and members, fetched when a message shows a newer revision; no avatars, changes in the chat, invites or admin actions yet |
 | Names | Profiles, system contacts, nicknames, storage service | Profile names of people who wrote, fetched with the profile key their messages carry; otherwise the number from a sealed sender certificate. System contacts, nicknames and people who haven't written come with the storage service |
 
 ## Slices
@@ -90,7 +95,7 @@ A message's attachment pointers are stored with it. `Core::download` fetches the
 3. Open a chat and read — pages of messages newest first, sender names in groups, marked read when opened; tested in the core, the Mac chat builds in CI. Not yet run against a real account
 4. Send text — one-to-one chats: sealed sender when possible, identified otherwise, transcript to the other devices, retry with the original timestamp; tested in the core (the recipient decrypts both kinds), the Mac composer builds in CI. Not yet run against a real account. Groups come with groups
 5. Attachments — receiving (pinned download, MAC and digest checked, kept encrypted; images inline, files saved through the save panel) and sending (padded like the Swift app, uploaded to CDN3, sent as a pointer) in one-to-one chats. Tested in the core; the Mac views build in CI. Not yet run against a real account
-6. Groups
+6. Groups — names and members fetched and decrypted; tested in the core with credentials issued by a test server. Sending to groups is next
 7. Calls
 8. Settings
 9. Backups

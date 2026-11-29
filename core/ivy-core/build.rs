@@ -8,6 +8,7 @@ fn main() {
             format!("{protos}/Provisioning.proto"),
             format!("{protos}/SignalIOS.proto"),
             format!("{protos}/SignalService.proto"),
+            format!("{protos}/Groups.proto"),
         ],
         &[protos],
     )

@@ -89,6 +89,13 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX attachment_by_message ON attachment (message);
 ",
+    "
+    -- A group's master key and the newest revision a message mentioned; its state is fetched when newer.
+    ALTER TABLE thread ADD COLUMN master_key BLOB;
+    ALTER TABLE thread ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE thread ADD COLUMN fetched_revision INTEGER NOT NULL DEFAULT -1;
+    CREATE TABLE group_member (thread INTEGER NOT NULL, service_id TEXT NOT NULL, PRIMARY KEY (thread, service_id)) WITHOUT ROWID;
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {

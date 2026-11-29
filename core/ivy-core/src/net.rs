@@ -19,6 +19,15 @@ use libsignal_net_infra::utils::no_network_change_events;
 
 use crate::CoreError;
 
+#[derive(Clone, Copy)]
+pub enum Host {
+    Cdn0,
+    Cdn2,
+    Cdn3,
+    /// Groups (and later the storage service).
+    Storage,
+}
+
 pub struct Net {
     env: Env<'static>,
     connect_state: Mutex<ConnectState<PreconnectingFactory>>,
@@ -57,8 +66,14 @@ impl Net {
 
     /// Downloads `path` from one of Signal's CDNs.
     pub async fn cdn_get(&self, cdn: u32, path: &str, max_size: usize) -> Result<Vec<u8>, CoreError> {
-        self.cdn_request(
-            cdn,
+        let host = match cdn {
+            0 => Host::Cdn0,
+            2 => Host::Cdn2,
+            3 => Host::Cdn3,
+            _ => return Err(CoreError::Network(format!("unknown CDN {cdn}"))),
+        };
+        self.https(
+            host,
             http::Method::GET,
             path,
             http::HeaderMap::new(),
@@ -68,11 +83,11 @@ impl Net {
         .await
     }
 
-    /// A request to one of Signal's CDNs over HTTP/2, pinned to Signal's root certificate like the
-    /// chat connection (the Swift app pins the CDNs the same way). The body of a 2xx answer.
-    pub async fn cdn_request(
+    /// A request to one of Signal's servers besides chat over HTTP/2, pinned to Signal's root
+    /// certificate like the chat connection (the Swift app pins them the same way). The body of a 2xx answer.
+    pub async fn https(
         &self,
-        cdn: u32,
+        host: Host,
         method: http::Method,
         path: &str,
         headers: http::HeaderMap,
@@ -85,11 +100,11 @@ impl Net {
         use libsignal_net_infra::http_client::{AggregatingHttp2Client, Http2Connector};
         use libsignal_net_infra::route::HttpVersion;
 
-        let (hostname, service) = match cdn {
-            0 => ("cdn.signal.org", "cdn0"),
-            2 => ("cdn2.signal.org", "cdn2"),
-            3 => ("cdn3.signal.org", "cdn3"),
-            _ => return Err(CoreError::Network(format!("unknown CDN {cdn}"))),
+        let (hostname, service) = match host {
+            Host::Cdn0 => ("cdn.signal.org", "cdn0"),
+            Host::Cdn2 => ("cdn2.signal.org", "cdn2"),
+            Host::Cdn3 => ("cdn3.signal.org", "cdn3"),
+            Host::Storage => ("storage.signal.org", "storage"),
         };
         let config = ConnectionConfig {
             service: ServiceName(service),

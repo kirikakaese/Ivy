@@ -179,27 +179,47 @@ pub(crate) fn unpad(mut bytes: Vec<u8>) -> Vec<u8> {
 
 enum Chat {
     Contact(String),
-    Group([u8; 32]),
+    Group {
+        id: [u8; 32],
+        master_key: [u8; 32],
+        revision: u32,
+    },
 }
 
 fn group_of(message: &DataMessage) -> Option<Chat> {
-    let key: [u8; 32] = message.group_v2.as_ref()?.master_key.as_deref()?.try_into().ok()?;
-    let id = GroupSecretParams::derive_from_master_key(GroupMasterKey::new(key)).get_group_identifier();
-    Some(Chat::Group(id))
+    let context = message.group_v2.as_ref()?;
+    let master_key: [u8; 32] = context.master_key.as_deref()?.try_into().ok()?;
+    let id = GroupSecretParams::derive_from_master_key(GroupMasterKey::new(master_key)).get_group_identifier();
+    Some(Chat::Group {
+        id,
+        master_key,
+        revision: context.revision(),
+    })
 }
 
 fn thread_id(db: &Connection, chat: &Chat) -> rusqlite::Result<i64> {
     let (column, value): (&str, rusqlite::types::Value) = match chat {
         Chat::Contact(id) => ("service_id", id.clone().into()),
-        Chat::Group(id) => ("group_id", id.to_vec().into()),
+        Chat::Group { id, .. } => ("group_id", id.to_vec().into()),
     };
     db.execute(
         &format!("INSERT OR IGNORE INTO thread ({column}) VALUES (?1)"),
         [&value],
     )?;
-    db.query_row(&format!("SELECT id FROM thread WHERE {column} = ?1"), [&value], |r| {
+    let thread = db.query_row(&format!("SELECT id FROM thread WHERE {column} = ?1"), [&value], |r| {
         r.get(0)
-    })
+    })?;
+    // The group's state is fetched when a message mentions a newer revision than the one known.
+    if let Chat::Group {
+        master_key, revision, ..
+    } = chat
+    {
+        db.execute(
+            "UPDATE thread SET master_key = ?2, revision = max(revision, ?3) WHERE id = ?1",
+            params![thread, master_key.as_slice(), revision],
+        )?;
+    }
+    Ok(thread)
 }
 
 /// Stores a message once; true when it is new.
@@ -665,6 +685,18 @@ pub(crate) mod tests {
             Some("+4915112345678"),
             "group messages name their sender"
         );
+
+        // The group's state is now known to be missing; once fetched, the chat has its name.
+        let thread = list[0].id;
+        assert_eq!(crate::groups::stale(&us.db).unwrap(), vec![(thread, vec![7; 32])]);
+        let state = crate::groups::GroupState {
+            title: Some("Climbing".into()),
+            members: vec![ALICE.into(), OURS.into()],
+            revision: 1,
+        };
+        crate::groups::save_state(&us.db, thread, &state).unwrap();
+        assert!(crate::groups::stale(&us.db).unwrap().is_empty());
+        assert_eq!(conversations(&us.db).unwrap()[0].title.as_deref(), Some("Climbing"));
     }
 
     #[tokio::test]
