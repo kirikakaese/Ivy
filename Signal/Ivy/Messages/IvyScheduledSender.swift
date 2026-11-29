@@ -177,10 +177,11 @@ final class IvyScheduledSender {
     /// One notification per message this device sends, a minute after its time, so a message waiting for a
     /// suspended app isn't silently late.
     private func updateReminders(_ messages: [IvyScheduledMessage]) {
-        let wanted = Dictionary(messages.map { (Self.reminderPrefix + $0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let prefix = Self.reminderPrefix
+        let wanted = Dictionary(messages.map { (prefix + $0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { requests in
-            let stale = requests.map(\.identifier).filter { $0.hasPrefix(Self.reminderPrefix) && wanted[$0] == nil }
+            let stale = requests.map(\.identifier).filter { $0.hasPrefix(prefix) && wanted[$0] == nil }
             center.removePendingNotificationRequests(withIdentifiers: stale)
         }
         for (identifier, message) in wanted {
