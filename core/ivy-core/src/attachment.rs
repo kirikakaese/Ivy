@@ -154,6 +154,100 @@ pub fn read_file(dir: &Path, id: i64) -> Result<Vec<u8>, CoreError> {
     std::fs::read(dir.join(id.to_string())).map_err(|e| CoreError::Database(format!("attachment file: {e}")))
 }
 
+/// The padded plaintext size of a file, as the Swift app pads (PaddingBucket): sizes grow by 5%
+/// steps from 541 bytes, so the server sees only the bucket, not the exact size.
+pub fn padded_size(size: u64) -> u64 {
+    let bucket = if size == 0 {
+        0.0
+    } else {
+        ((size as f64).ln() / 1.05f64.ln()).ceil()
+    };
+    1.05f64.powf(bucket.max(129.0)).floor() as u64
+}
+
+/// A new attachment, encrypted for upload: key, IV, AES-256-CBC of the padded file, HMAC-SHA256; and the
+/// digest of the whole, which goes into the pointer.
+pub fn encrypt(plaintext: &[u8]) -> ([u8; 64], Vec<u8>, Vec<u8>) {
+    use rand::{RngCore as _, TryRngCore as _, rngs::OsRng};
+    let mut rng = OsRng.unwrap_err();
+    let mut key = [0u8; 64];
+    rng.fill_bytes(&mut key);
+    let mut iv = [0u8; 16];
+    rng.fill_bytes(&mut iv);
+    let mut padded = plaintext.to_vec();
+    padded.resize(padded_size(plaintext.len() as u64) as usize, 0);
+    let mut file = iv.to_vec();
+    file.extend(signal_crypto::aes_256_cbc_encrypt(&padded, &key[..32], &iv).expect("valid key and IV"));
+    let mac = CryptographicMac::new("HmacSha256", &key[32..])
+        .expect("valid")
+        .update_and_get(&file)
+        .finalize();
+    file.extend(mac);
+    let digest = Sha256::digest(&file).to_vec();
+    (key, file, digest)
+}
+
+/// Stores a file to send as an attachment of `message`, already encrypted and kept like a downloaded one.
+/// Its CDN location is set once uploaded.
+pub fn save_outgoing(
+    db: &Connection,
+    dir: &Path,
+    message: i64,
+    plaintext: &[u8],
+    content_type: &str,
+    file_name: Option<&str>,
+) -> Result<i64, CoreError> {
+    let (key, file, digest) = encrypt(plaintext);
+    db.execute(
+        "INSERT INTO attachment (message, cdn, path, key, digest, size, content_type, file_name, downloaded)
+         VALUES (?1, 3, '', ?2, ?3, ?4, ?5, ?6, 1)",
+        params![
+            message,
+            key.as_slice(),
+            digest,
+            plaintext.len() as i64,
+            content_type,
+            file_name
+        ],
+    )?;
+    let id = db.last_insert_rowid();
+    store_file(dir, id, &file)?;
+    Ok(id)
+}
+
+/// The attachments of a message to send, as pointers; those not uploaded yet have no CDN key.
+pub fn outgoing(db: &Connection, message: i64) -> rusqlite::Result<Vec<(i64, AttachmentPointer)>> {
+    let mut query = db.prepare(
+        "SELECT id, cdn, path, key, digest, size, content_type, file_name FROM attachment WHERE message = ?1 ORDER BY id",
+    )?;
+    query
+        .query_map([message], |r| {
+            let path: String = r.get(2)?;
+            Ok((
+                r.get(0)?,
+                AttachmentPointer {
+                    cdn_number: Some(r.get(1)?),
+                    cdn_key: path.strip_prefix("/attachments/").map(str::to_owned),
+                    key: Some(r.get(3)?),
+                    digest: Some(r.get(4)?),
+                    size: Some(r.get::<_, i64>(5)? as u32),
+                    content_type: Some(r.get(6)?),
+                    file_name: r.get(7)?,
+                    ..Default::default()
+                },
+            ))
+        })?
+        .collect()
+}
+
+pub fn mark_uploaded(db: &Connection, id: i64, cdn: u32, key: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE attachment SET cdn = ?2, path = ?3 WHERE id = ?1",
+        params![id, cdn, format!("/attachments/{key}")],
+    )
+    .map(drop)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use signal_crypto::aes_256_cbc_encrypt;
@@ -195,6 +289,31 @@ pub(crate) mod tests {
             "claims more than the file holds"
         );
         assert!(decrypt(&[4u8; 64], None, &file, 7).is_none(), "wrong key");
+    }
+
+    #[test]
+    fn pads_like_the_swift_app() {
+        // From the Swift app's PaddingBucketTest.
+        for (size, padded) in [
+            (0, 541),
+            (541, 541),
+            (542, 568),
+            (3_400, 3_456),
+            (1_000_000, 1_041_743),
+            (100_000_000, 102_224_512),
+        ] {
+            assert_eq!(padded_size(size), padded, "{size}");
+        }
+    }
+
+    #[test]
+    fn our_attachments_decrypt_like_received_ones() {
+        let (key, file, digest) = super::encrypt(b"photo bytes");
+        assert_eq!(file.len() as u64, 16 + (padded_size(11) / 16 + 1) * 16 + 32);
+        assert_eq!(
+            decrypt(&key, Some(&digest), &file, 11).as_deref(),
+            Some(&b"photo bytes"[..])
+        );
     }
 
     #[test]

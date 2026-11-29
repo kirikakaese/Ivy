@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Bridges the core to SwiftUI: holds what the core reports, decides nothing.
 @MainActor
@@ -171,6 +172,17 @@ final class AppModel: ObservableObject {
 
     func send(_ text: String) {
         guard let core, let selected, let message = try? core.queueText(conversation: selected, text: text) else { return }
+        reloadConversations()
+        deliver(message)
+    }
+
+    /// Sends a file the user picked; the composer's text goes with it as its caption.
+    func send(file url: URL, caption: String) {
+        guard let core, let selected, let data = try? Data(contentsOf: url) else { return }
+        let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        guard let message = try? core.queueAttachment(
+            conversation: selected, data: data, contentType: type, fileName: url.lastPathComponent, caption: caption)
+        else { return }
         reloadConversations()
         deliver(message)
     }

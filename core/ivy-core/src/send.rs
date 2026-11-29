@@ -52,9 +52,16 @@ pub fn padded(content: &Content) -> Vec<u8> {
 }
 
 /// The message and the transcript for this account's other devices.
-pub fn contents(account: &Account, destination: &str, body: &str, timestamp: u64) -> (Vec<u8>, Vec<u8>) {
+pub fn contents(
+    account: &Account,
+    destination: &str,
+    body: &str,
+    attachments: Vec<crate::proto::service::AttachmentPointer>,
+    timestamp: u64,
+) -> (Vec<u8>, Vec<u8>) {
     let message = DataMessage {
-        body: Some(body.to_owned()),
+        body: Some(body.to_owned()).filter(|b| !b.is_empty()),
+        attachments,
         timestamp: Some(timestamp),
         profile_key: Some(account.profile_key.clone()),
         ..Default::default()
@@ -418,7 +425,7 @@ mod tests {
         let store = local_store(&db, &account).unwrap();
         start_sessions(&store, &local(), ALICE, &identity, &fetched).unwrap();
 
-        let (message, _) = contents(&account, ALICE, "hello", 1_700_000_000_000);
+        let (message, _) = contents(&account, ALICE, "hello", Vec::new(), 1_700_000_000_000);
         let targets = devices(&db, ALICE, None).unwrap();
         assert_eq!(targets, vec![(DeviceId::new(1).unwrap(), alice.keys.registration_id)]);
         let Encrypted::Plain(sent) = encrypt(&store, &local(), ALICE, &targets, &message, None).unwrap() else {
@@ -544,5 +551,39 @@ mod tests {
         assert!(requeue(&db, id).unwrap());
         assert!(!requeue(&db, id).unwrap(), "already queued");
         assert!(queued_message(&db, id).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_uploaded_attachment_travels_as_a_pointer_the_recipient_can_open() {
+        use crate::attachment;
+        let (dir, db, account) = us();
+        db.execute("INSERT INTO thread (service_id) VALUES (?1)", [ALICE])
+            .unwrap();
+        let message = save_outgoing(&db, 1, "look", 1_700_000_000_000).unwrap();
+        let id =
+            attachment::save_outgoing(&db, dir.path(), message, b"jpeg bytes", "image/jpeg", Some("a.jpg")).unwrap();
+        assert_eq!(
+            attachment::outgoing(&db, message).unwrap()[0].1.cdn_key,
+            None,
+            "not uploaded yet"
+        );
+
+        attachment::mark_uploaded(&db, id, 3, "server-key").unwrap();
+        let pointers: Vec<_> = attachment::outgoing(&db, message)
+            .unwrap()
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
+        let (bytes, _) = contents(&account, ALICE, "look", pointers, 1_700_000_000_000);
+        let received = Content::decode(crate::receive::tests::unpad(bytes).as_slice())
+            .unwrap()
+            .data_message
+            .unwrap();
+        let pointer = &received.attachments[0];
+        assert_eq!((pointer.cdn_number(), pointer.cdn_key()), (3, "server-key"));
+        // What the recipient downloads is the stored file; it checks out against the pointer.
+        let file = attachment::read_file(dir.path(), id).unwrap();
+        let opened = attachment::decrypt(pointer.key(), Some(pointer.digest()), &file, u64::from(pointer.size()));
+        assert_eq!(opened.as_deref(), Some(&b"jpeg bytes"[..]));
     }
 }

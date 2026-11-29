@@ -68,7 +68,7 @@ A text message is stored as being sent (`Core::queue_text`) so it shows at once,
 
 ## Attachments
 
-A message's attachment pointers are stored with it. `Core::download` fetches the file from Signal's CDN over HTTP/2 through libsignal-net, pinned to Signal's root certificate as the Swift app pins the CDNs, up to the Swift app's default receive limit (125 MiB). The file is kept only after its HMAC and the sender's SHA-256 digest check out, and it is kept encrypted, as the Swift app keeps attachments; `Core::attachment_data` decrypts it (checking the HMAC again) when it is shown or saved. CDN keys from other people are used only when they are URL-safe.
+A message's attachment pointers are stored with it. `Core::download` fetches the file from Signal's CDN over HTTP/2 through libsignal-net, pinned to Signal's root certificate as the Swift app pins the CDNs, up to the Swift app's default receive limit (125 MiB). The file is kept only after its HMAC and the sender's SHA-256 digest check out, and it is kept encrypted, as the Swift app keeps attachments; `Core::attachment_data` decrypts it (checking the HMAC again) when it is shown or saved. CDN keys from other people are used only when they are URL-safe. A file to send is encrypted at once with a new key, padded to the Swift app's size buckets (5% steps from 541 bytes), kept encrypted like a downloaded one, uploaded to CDN3 with tus over the same pinned connection (the CDN checks the upload against its SHA-256 digest), and sent as a pointer.
 
 ## Not as strong as the Swift app yet
 
@@ -89,7 +89,7 @@ A message's attachment pointers are stored with it. `Core::download` fetches the
 2. Conversation list — receiving, storing, profile names and the list are done and tested in the core; the Mac list builds in CI. Not yet run against a real account. Group names come with groups
 3. Open a chat and read — pages of messages newest first, sender names in groups, marked read when opened; tested in the core, the Mac chat builds in CI. Not yet run against a real account
 4. Send text — one-to-one chats: sealed sender when possible, identified otherwise, transcript to the other devices, retry with the original timestamp; tested in the core (the recipient decrypts both kinds), the Mac composer builds in CI. Not yet run against a real account. Groups come with groups
-5. Attachments — receiving: stored with the message, downloaded pinned to Signal's root, verified and kept encrypted; images inline, other files saved through the save panel. Tested in the core; the Mac view builds in CI. Sending attachments is next
+5. Attachments — receiving (pinned download, MAC and digest checked, kept encrypted; images inline, files saved through the save panel) and sending (padded like the Swift app, uploaded to CDN3, sent as a pointer) in one-to-one chats. Tested in the core; the Mac views build in CI. Not yet run against a real account
 6. Groups
 7. Calls
 8. Settings

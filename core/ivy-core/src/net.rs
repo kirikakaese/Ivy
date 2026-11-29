@@ -55,9 +55,30 @@ impl Net {
         }
     }
 
-    /// Downloads `path` from one of Signal's CDNs over HTTP/2, pinned to Signal's root certificate
-    /// like the chat connection (the Swift app pins the CDNs the same way).
+    /// Downloads `path` from one of Signal's CDNs.
     pub async fn cdn_get(&self, cdn: u32, path: &str, max_size: usize) -> Result<Vec<u8>, CoreError> {
+        self.cdn_request(
+            cdn,
+            http::Method::GET,
+            path,
+            http::HeaderMap::new(),
+            Vec::new(),
+            max_size,
+        )
+        .await
+    }
+
+    /// A request to one of Signal's CDNs over HTTP/2, pinned to Signal's root certificate like the
+    /// chat connection (the Swift app pins the CDNs the same way). The body of a 2xx answer.
+    pub async fn cdn_request(
+        &self,
+        cdn: u32,
+        method: http::Method,
+        path: &str,
+        headers: http::HeaderMap,
+        body: Vec<u8>,
+        max_size: usize,
+    ) -> Result<Vec<u8>, CoreError> {
         use libsignal_net::certs::SIGNAL_ROOT_CERTIFICATES;
         use libsignal_net::connect_state::ServiceName;
         use libsignal_net::env::ConnectionConfig;
@@ -98,13 +119,13 @@ impl Net {
         let (parts, body) = AggregatingHttp2Client::new(client, max_size)
             .send_request_aggregate_response(
                 path.parse().map_err(|_| CoreError::Network("bad CDN path".into()))?,
-                http::Method::GET,
-                http::HeaderMap::new(),
-                bytes::Bytes::new(),
+                method,
+                headers,
+                body.into(),
             )
             .await
             .map_err(|e| CoreError::Network(format!("cdn: {e}")))?;
-        if parts.status != http::StatusCode::OK {
+        if !parts.status.is_success() {
             return Err(CoreError::Network(format!("cdn: {}", parts.status)));
         }
         Ok(body.to_vec())

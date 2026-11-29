@@ -220,6 +220,27 @@ impl Core {
         Ok(Some(send::save_outgoing(&db, conversation, text, store::now_ms())?))
     }
 
+    /// Stores a file to send in a one-to-one chat, encrypted at once, with an optional caption; `deliver`
+    /// uploads and sends it.
+    pub fn queue_attachment(
+        &self,
+        conversation: i64,
+        data: Vec<u8>,
+        content_type: String,
+        file_name: Option<String>,
+        caption: String,
+    ) -> Result<i64, CoreError> {
+        // The Swift app's default limit for files it sends.
+        if data.len() > 100 * 1024 * 1024 {
+            return Err(CoreError::Unsupported);
+        }
+        let db = self.db.lock().expect("not poisoned");
+        send::contact_of(&db, conversation)?.ok_or(CoreError::Unsupported)?;
+        let message = send::save_outgoing(&db, conversation, caption.trim(), store::now_ms())?;
+        attachment::save_outgoing(&db, &self.files, message, &data, &content_type, file_name.as_deref())?;
+        Ok(message)
+    }
+
     /// Queues a failed message again; `deliver` then sends it. False when it wasn't failed.
     pub fn retry(&self, message: i64) -> Result<bool, CoreError> {
         Ok(send::requeue(&self.db.lock().expect("not poisoned"), message)?)
@@ -229,7 +250,10 @@ impl Core {
     pub async fn deliver(&self, message: i64) -> Result<(), CoreError> {
         let queued = send::queued_message(&self.db.lock().expect("not poisoned"), message)?;
         let (name, body, timestamp) = queued.ok_or(CoreError::Unsupported)?;
-        let result = self.deliver_text(&name, &body, timestamp).await;
+        let result = match self.upload_attachments(message).await {
+            Ok(attachments) => self.deliver_text(&name, &body, attachments, timestamp).await,
+            Err(e) => Err(e),
+        };
         send::set_status(
             &self.db.lock().expect("not poisoned"),
             message,
@@ -384,7 +408,69 @@ impl Core {
 }
 
 impl Core {
-    async fn deliver_text(&self, name: &str, body: &str, timestamp: u64) -> Result<(), CoreError> {
+    /// Uploads a message's attachments that aren't on the CDN yet; returns all its pointers.
+    async fn upload_attachments(&self, message: i64) -> Result<Vec<proto::service::AttachmentPointer>, CoreError> {
+        use base64::Engine as _;
+        use libsignal_net_chat::api::Auth;
+        use libsignal_net_chat::api::messages::AuthenticatedChatApi as _;
+
+        let attachments = attachment::outgoing(&self.db.lock().expect("not poisoned"), message)?;
+        let mut pointers = Vec::new();
+        for (id, mut pointer) in attachments {
+            if pointer.cdn_key.is_none() {
+                let chat = self
+                    .chat
+                    .lock()
+                    .expect("not poisoned")
+                    .clone()
+                    .ok_or_else(|| CoreError::Network("not connected".into()))?;
+                let file = attachment::read_file(&self.files, id)?;
+                let form = Auth(&*chat)
+                    .get_upload_form(file.len() as u64)
+                    .await
+                    .map_err(|e| CoreError::Network(format!("{e:?}")))?;
+                // shortcut: CDN3 (tus) only, which the server hands out today; add CDN2 if it ever answers with it.
+                let path = form
+                    .signed_upload_url
+                    .strip_prefix("https://cdn3.signal.org")
+                    .filter(|_| form.cdn == 3)
+                    .ok_or(CoreError::Unsupported)?;
+                let mut headers = http::HeaderMap::new();
+                for (name, value) in &form.headers {
+                    if let (Ok(name), Ok(value)) = (name.parse::<http::HeaderName>(), value.parse()) {
+                        headers.insert(name, value);
+                    }
+                }
+                let digest = base64::engine::general_purpose::STANDARD.encode(pointer.digest());
+                for (name, value) in [
+                    ("tus-resumable", "1.0.0".to_owned()),
+                    ("upload-offset", "0".to_owned()),
+                    ("upload-length", file.len().to_string()),
+                    ("content-type", "application/offset+octet-stream".to_owned()),
+                    // The CDN checks the upload against the digest the recipient will check.
+                    ("x-signal-checksum-sha256", digest),
+                ] {
+                    headers.insert(name, value.parse().map_err(|_| CoreError::Network("header".into()))?);
+                }
+                self.net
+                    .cdn_request(3, http::Method::POST, path, headers, file, 64 * 1024)
+                    .await?;
+                attachment::mark_uploaded(&self.db.lock().expect("not poisoned"), id, 3, &form.key)?;
+                pointer.cdn_number = Some(3);
+                pointer.cdn_key = Some(form.key);
+            }
+            pointers.push(pointer);
+        }
+        Ok(pointers)
+    }
+
+    async fn deliver_text(
+        &self,
+        name: &str,
+        body: &str,
+        attachments: Vec<proto::service::AttachmentPointer>,
+        timestamp: u64,
+    ) -> Result<(), CoreError> {
         let account = account::load(&self.db.lock().expect("not poisoned"))?.ok_or(CoreError::Unlinked)?;
         let chat = self
             .chat
@@ -392,7 +478,7 @@ impl Core {
             .expect("not poisoned")
             .clone()
             .ok_or_else(|| CoreError::Network("not connected".into()))?;
-        let (message, transcript) = send::contents(&account, name, body, timestamp);
+        let (message, transcript) = send::contents(&account, name, body, attachments, timestamp);
         let access = send::access_key(&self.db.lock().expect("not poisoned"), name)?;
         let sealed = match access {
             Some(access) => match self

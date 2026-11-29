@@ -19,7 +19,7 @@ struct ChatView: View {
             // shortcut: no composer in groups until the groups slice can send to them.
             if !isGroup {
                 Divider()
-                Composer { model.send($0) }
+                Composer(send: { model.send($0) }, attach: { model.send(file: $0, caption: $1) })
                     .id(model.selected)
             }
         }
@@ -135,6 +135,8 @@ struct MessageBubble: View {
 /// Where a message is written; Return sends it.
 struct Composer: View {
     let send: (String) -> Void
+    /// A picked file and the text to go with it.
+    let attach: (URL, String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -142,6 +144,13 @@ struct Composer: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: Design.Space.s) {
+            Button(action: pickFile) {
+                Image(systemName: "paperclip")
+                    .font(.title3)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(localized("ATTACHMENT_LABEL"))
             TextField(localized("INPUT_TOOLBAR_MESSAGE_PLACEHOLDER"), text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...6)
@@ -158,6 +167,15 @@ struct Composer: View {
         }
         .padding(Design.Space.m)
         .onAppear { focused = true }
+    }
+
+    // The open panel is the system's; the file is read and encrypted by the core.
+    private func pickFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        attach(url, text)
+        text = ""
     }
 
     private func submit() {
