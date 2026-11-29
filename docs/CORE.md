@@ -21,7 +21,7 @@ Rust unless Apple only offers the API to Swift: views, Keychain, app group paths
 |---|---|
 | `Keychain.swift` | The Keychain is an Apple API. It stores and returns bytes; the key itself is made in Rust (`new_key_spec`) |
 | `AppModel.swift` | Finds the app group folder, checks whether the Swift app's database file exists, hands the core's state to SwiftUI and picks the translated text for each core error |
-| `LinkView.swift`, `ConversationsView.swift`, `IvyApp.swift`, `Design.swift` | Views and design tokens. The QR code's modules are computed in Rust and only drawn here; the chat list shows what `Core::conversations` returns and picks the translated fallback for a chat without a name |
+| `LinkView.swift`, `ConversationsView.swift`, `ChatView.swift`, `IvyApp.swift`, `Design.swift` | Views and design tokens. The QR code's modules are computed in Rust and only drawn here; the chat list shows what `Core::conversations` returns and picks the translated fallback for a chat without a name |
 
 ## Data
 
@@ -70,6 +70,7 @@ cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodepr
 | Routes | Direct, censorship circumvention, user proxy | Direct only |
 | History on linking | Link and sync | Not offered (the QR code announces no capability) |
 | Undecryptable messages | Retry receipt asks the sender to resend | Dropped and logged |
+| Reading a chat | Read receipts to the sender, read state synced to other devices | Marked read on this device only; receipts and sync come with sending |
 | What is shown | Every message type | Text and attachment-only messages; reactions, edits, deletes and other updates are not shown yet |
 | Names | Profiles, system contacts, nicknames, storage service | Profile names of people who wrote, fetched with the profile key their messages carry; otherwise the number from a sealed sender certificate. System contacts, nicknames and people who haven't written come with the storage service |
 
@@ -77,7 +78,7 @@ cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodepr
 
 1. Link as a secondary device — core done and its socket checked against Signal in CI; Mac app builds in CI but has not been run with a phone scanning the code
 2. Conversation list — receiving, storing, profile names and the list are done and tested in the core; the Mac list builds in CI. Not yet run against a real account. Group names come with groups
-3. Open a chat and read
+3. Open a chat and read — pages of messages newest first, sender names in groups, marked read when opened; tested in the core, the Mac chat builds in CI. Not yet run against a real account
 4. Send text
 5. Attachments
 6. Groups

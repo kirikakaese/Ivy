@@ -18,6 +18,8 @@ enum Design {
 
     static let textColumn: CGFloat = 420
     static let accent = Color("Accent")
+    /// Own messages: darker than the accent in dark mode, so white text stays above 4.5:1.
+    static let ownBubble = Color("OwnBubble")
 }
 
 /// A string from Signal's translation table, shared with the Swift app.

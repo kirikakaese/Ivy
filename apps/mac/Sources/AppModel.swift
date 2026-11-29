@@ -24,6 +24,9 @@ final class AppModel: ObservableObject {
     @Published var link: Link = .connecting
     @Published var conversations: [Conversation] = []
     @Published var selected: Int64?
+    /// The open chat's messages, newest first.
+    @Published var messages: [ChatMessage] = []
+    @Published var hasOlder = false
     private var receiving: Task<Void, Never>?
 
     private var core: Core?
@@ -139,7 +142,37 @@ final class AppModel: ObservableObject {
     }
 
     private func reloadConversations() {
+        if let selected {
+            // New messages in the open chat are seen as they arrive.
+            _ = try? core?.markRead(conversation: selected)
+            loadMessages(count: max(Self.page, messages.count))
+        }
         conversations = (try? core?.conversations()) ?? conversations
+    }
+
+    private static let page = 50
+
+    func open(_ conversation: Int64?) {
+        selected = conversation
+        messages = []
+        guard let conversation else { return }
+        _ = try? core?.markRead(conversation: conversation)
+        loadMessages(count: Self.page)
+        conversations = (try? core?.conversations()) ?? conversations
+    }
+
+    func loadOlder() {
+        guard let selected, let oldest = messages.last?.id,
+            let older = try? core?.messages(conversation: selected, before: oldest, limit: UInt32(Self.page))
+        else { return }
+        messages += older
+        hasOlder = older.count == Self.page
+    }
+
+    private func loadMessages(count: Int) {
+        guard let selected, let page = try? core?.messages(conversation: selected, before: nil, limit: UInt32(count)) else { return }
+        messages = page
+        hasOlder = page.count == count
     }
 
     /// Picks the translated text for a core error.

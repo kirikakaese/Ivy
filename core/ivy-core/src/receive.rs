@@ -387,6 +387,45 @@ pub fn conversations(db: &Connection) -> rusqlite::Result<Vec<Conversation>> {
         .collect()
 }
 
+/// One message in a chat, as the chat shows it.
+#[derive(uniffi::Record, Debug, PartialEq)]
+pub struct ChatMessage {
+    pub id: i64,
+    pub outgoing: bool,
+    /// The author's name or number in a group chat; absent for this account and in one-to-one chats.
+    pub author: Option<String>,
+    /// Empty for a message with only attachments.
+    pub body: String,
+    pub sent_at_ms: u64,
+}
+
+/// A page of a chat's messages, newest first: the newest `limit`, or those just older than `before`.
+pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -> rusqlite::Result<Vec<ChatMessage>> {
+    let mut query = db.prepare(
+        "SELECT m.id, m.author = '', CASE WHEN t.group_id IS NULL OR m.author = '' THEN NULL
+                ELSE coalesce(r.name, r.e164, '') END, m.body, m.sent_at
+         FROM message m JOIN thread t ON t.id = m.thread LEFT JOIN recipient r ON r.service_id = m.author
+         WHERE m.thread = ?1 AND (?2 IS NULL OR (m.sent_at, m.id) < (SELECT sent_at, id FROM message WHERE id = ?2))
+         ORDER BY m.sent_at DESC, m.id DESC LIMIT ?3",
+    )?;
+    query
+        .query_map(params![thread, before, limit], |r| {
+            Ok(ChatMessage {
+                id: r.get(0)?,
+                outgoing: r.get(1)?,
+                author: r.get::<_, Option<String>>(2)?.filter(|a| !a.is_empty()),
+                body: r.get(3)?,
+                sent_at_ms: r.get::<_, i64>(4)? as u64,
+            })
+        })?
+        .collect()
+}
+
+/// shortcut: only on this device; read receipts and the sync to other devices come with sending.
+pub fn mark_read(db: &Connection, thread: i64) -> rusqlite::Result<bool> {
+    Ok(db.execute("UPDATE thread SET unread = 0 WHERE id = ?1 AND unread > 0", [thread])? == 1)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::SystemTime;
@@ -595,6 +634,48 @@ mod tests {
         // The certificate's number names the sender for later.
         let e164: String = us.db.query_row("SELECT e164 FROM recipient", [], |r| r.get(0)).unwrap();
         assert_eq!(e164, "+4915112345678");
+        let shown = messages(&us.db, list[0].id, None, 10).unwrap();
+        assert_eq!(
+            shown[0].author.as_deref(),
+            Some("+4915112345678"),
+            "group messages name their sender"
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_pages_and_reading() {
+        let us = us();
+        let mut alice = sender(&us, ALICE, IdentityKeyPair::generate(&mut OsRng.unwrap_err())).await;
+        for (i, body) in ["one", "two", "three"].into_iter().enumerate() {
+            let content = Content {
+                data_message: Some(text(body, 1_700_000_000_000 + i as u64)),
+                ..Default::default()
+            };
+            assert!(process(
+                &us.db,
+                &us.account,
+                &session_envelope(&mut alice, ALICE, &content).await,
+                time(),
+                &trust_roots()
+            ));
+        }
+        let thread = conversations(&us.db).unwrap()[0].id;
+        let first = messages(&us.db, thread, None, 2).unwrap();
+        assert_eq!(
+            first.iter().map(|m| m.body.as_str()).collect::<Vec<_>>(),
+            ["three", "two"]
+        );
+        assert!(
+            first.iter().all(|m| !m.outgoing && m.author.is_none()),
+            "no author line in a one-to-one chat"
+        );
+        let older = messages(&us.db, thread, Some(first[1].id), 2).unwrap();
+        assert_eq!(older.iter().map(|m| m.body.as_str()).collect::<Vec<_>>(), ["one"]);
+
+        assert_eq!(conversations(&us.db).unwrap()[0].unread, 3);
+        assert!(mark_read(&us.db, thread).unwrap());
+        assert_eq!(conversations(&us.db).unwrap()[0].unread, 0);
+        assert!(!mark_read(&us.db, thread).unwrap(), "nothing changed the second time");
     }
 
     #[test]

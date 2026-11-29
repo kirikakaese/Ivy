@@ -32,3 +32,4 @@ The tokens live in `apps/mac/Sources/Design.swift` and are shared with the iOS a
 |---|---|---|
 | Link this Mac | The QR code on a white paper card | Steps on the leading side, code on the trailing side. The card stays white in dark mode so phones can scan it |
 | Chat list | None: the list stays quiet, content comes with the chat | Sidebar 260–320. Two lines per chat: name and time, last message and unread count in ivy green as a plain number. The tendril marks the selected chat |
+| Chat | Your own messages in ivy green | Newest at the bottom, older ones load while scrolling up. Own bubbles on the trailing side in `OwnBubble` (the accent, darker in dark mode so white text stays at least 5:1); others in the control background with a hairline. Group messages name their sender above the text. Text is selectable |

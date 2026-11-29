@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub use legacy::LegacySummary;
-pub use receive::Conversation;
+pub use receive::{ChatMessage, Conversation};
 
 #[allow(clippy::all, dead_code)]
 mod proto {
@@ -146,6 +146,24 @@ impl Core {
         let mut db = self.db.lock().expect("not poisoned");
         account::save(&mut db, &linked.account, &linked.aci_keys, linked.pni_keys.as_ref())?;
         Ok((&linked.account).into())
+    }
+
+    /// A page of a chat's messages, newest first; pass the oldest shown message's id for the page before it.
+    pub fn messages(&self, conversation: i64, before: Option<i64>, limit: u32) -> Result<Vec<ChatMessage>, CoreError> {
+        Ok(receive::messages(
+            &self.db.lock().expect("not poisoned"),
+            conversation,
+            before,
+            limit,
+        )?)
+    }
+
+    /// Marks a chat read when it is shown. True when its unread count changed.
+    pub fn mark_read(&self, conversation: i64) -> Result<bool, CoreError> {
+        Ok(receive::mark_read(
+            &self.db.lock().expect("not poisoned"),
+            conversation,
+        )?)
     }
 
     /// The chats, most recent first.

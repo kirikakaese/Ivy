@@ -6,7 +6,7 @@ struct ConversationsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(model.conversations, id: \.id, selection: $model.selected) { conversation in
+            List(model.conversations, id: \.id, selection: Binding(get: { model.selected }, set: { model.open($0) })) { conversation in
                 ConversationRow(conversation: conversation, isSelected: model.selected == conversation.id)
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 320)
@@ -19,8 +19,12 @@ struct ConversationsView: View {
                 }
             }
         } detail: {
-            Text(IvyLocalizedString("CORE_SELECT_CHAT"))
-                .foregroundStyle(.secondary)
+            if model.selected != nil {
+                ChatView(model: model)
+            } else {
+                Text(IvyLocalizedString("CORE_SELECT_CHAT"))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

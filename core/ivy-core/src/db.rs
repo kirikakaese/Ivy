@@ -61,6 +61,10 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (thread, author, sent_at)
     );
 ",
+    "
+    -- A chat's messages are read newest first, a page at a time.
+    CREATE INDEX message_by_time ON message (thread, sent_at, id);
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {
