@@ -21,8 +21,10 @@ on:
       - Scripts/ivy/catalyst_dependencies.py
       - .github/workflows/catalyst-dependencies.yml
 
+# Build jobs run hours of third-party build scripts, so they only read. Each library is published by a
+# small job of its own that gets write access and runs nothing but `gh release create`.
 permissions:
-  contents: write
+  contents: read
 
 # Builds take hours and are skipped once published, so runs queue instead of
 # cancelling each other.
@@ -32,7 +34,6 @@ concurrency:
 
 env:
   XCODE_APP: /Applications/Xcode_26.6.app
-  # No workflow-wide GH_TOKEN: hours of third-party build scripts run here; only the release steps get it.
 
 jobs:
   versions:
@@ -55,6 +56,8 @@ jobs:
     name: libsignal for Mac Catalyst
     needs: versions
     runs-on: macos-26
+    outputs:
+      built: ${{ steps.existing.outputs.exists != 'true' }}
     timeout-minutes: 120
     env:
       VERSION: ${{ needs.versions.outputs.libsignal }}
@@ -202,20 +205,23 @@ jobs:
           ls target 2>/dev/null || true
           tar -t -f "${NAME}"
 
-      - name: Publish
+      - name: Keep the build for publishing
         if: steps.existing.outputs.exists != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          NAME="libsignal-client-ios-build-v${VERSION}.tar.gz"
-          gh release create "$TAG" "$NAME" "$NAME.sha256" --repo "$GITHUB_REPOSITORY" \
-            --title "libsignal ${VERSION} with Mac Catalyst" --prerelease \
-            --notes "Upstream libsignal ${VERSION} iOS archive with an added aarch64-apple-ios-macabi build from tag v${VERSION}."
+        uses: actions/upload-artifact@v6
+        with:
+          name: libsignal
+          path: |
+            libsignal-client-ios-build-v${{ env.VERSION }}.tar.gz
+            libsignal-client-ios-build-v${{ env.VERSION }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 3
 
   ringrtc:
     name: RingRTC and WebRTC for Mac Catalyst
     needs: versions
     runs-on: macos-26
+    outputs:
+      built: ${{ steps.existing.outputs.exists != 'true' }}
     timeout-minutes: 360
     env:
       VERSION: ${{ needs.versions.outputs.ringrtc }}
@@ -320,20 +326,23 @@ jobs:
           tar -c --auto-compress --no-mac-metadata -f "../${NAME}" libringrtc WebRTC.framework
           cd .. && shasum -a 256 "${NAME}" | tee "${NAME}.sha256" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish
+      - name: Keep the build for publishing
         if: steps.existing.outputs.exists != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          NAME="ringrtc-catalyst-v${VERSION}.tar.gz"
-          gh release create "$TAG" "$NAME" "$NAME.sha256" --repo "$GITHUB_REPOSITORY" \
-            --title "RingRTC ${VERSION} for Mac Catalyst" --prerelease \
-            --notes "libringrtc and WebRTC.framework for aarch64 Mac Catalyst, built from RingRTC v${VERSION} and its pinned WebRTC version."
+        uses: actions/upload-artifact@v6
+        with:
+          name: ringrtc
+          path: |
+            ringrtc-catalyst-v${{ env.VERSION }}.tar.gz
+            ringrtc-catalyst-v${{ env.VERSION }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 3
 
   mobilecoin:
     name: MobileCoin for Mac Catalyst
     needs: versions
     runs-on: macos-26
+    outputs:
+      built: ${{ steps.existing.outputs.exists != 'true' }}
     timeout-minutes: 240
     env:
       VERSION: ${{ needs.versions.outputs.mobilecoin }}
@@ -360,14 +369,6 @@ jobs:
           ref: signal/${{ env.VERSION }}
           submodules: recursive
           path: lmc
-
-      - name: Inspect build setup
-        if: steps.existing.outputs.exists != 'true'
-        working-directory: lmc/libmobilecoin
-        run: |
-          ls -la
-          cat Makefile
-          cat ../Vendor/mobilecoin/rust-toolchain* 2>/dev/null || true
 
       - name: Configure CMake for Catalyst
         if: steps.existing.outputs.exists != 'true'
@@ -412,8 +413,78 @@ jobs:
           tar -c --auto-compress --no-mac-metadata -f "${NAME}" -C pkg target
           shasum -a 256 "${NAME}" | tee "${NAME}.sha256" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish
+      - name: Keep the build for publishing
         if: steps.existing.outputs.exists != 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: mobilecoin
+          path: |
+            libmobilecoin-catalyst-${{ env.VERSION }}.tar.gz
+            libmobilecoin-catalyst-${{ env.VERSION }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  publish-libsignal:
+    name: Publish libsignal
+    needs: [versions, libsignal]
+    if: needs.libsignal.outputs.built == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.versions.outputs.libsignal }}
+      TAG: catalyst-libsignal-v${{ needs.versions.outputs.libsignal }}-2
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: libsignal
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NAME="libsignal-client-ios-build-v${VERSION}.tar.gz"
+          gh release create "$TAG" "$NAME" "$NAME.sha256" --repo "$GITHUB_REPOSITORY" \
+            --title "libsignal ${VERSION} with Mac Catalyst" --prerelease \
+            --notes "Upstream libsignal ${VERSION} iOS archive with an added aarch64-apple-ios-macabi build from tag v${VERSION}."
+
+  publish-ringrtc:
+    name: Publish ringrtc
+    needs: [versions, ringrtc]
+    if: needs.ringrtc.outputs.built == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.versions.outputs.ringrtc }}
+      TAG: catalyst-ringrtc-v${{ needs.versions.outputs.ringrtc }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: ringrtc
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NAME="ringrtc-catalyst-v${VERSION}.tar.gz"
+          gh release create "$TAG" "$NAME" "$NAME.sha256" --repo "$GITHUB_REPOSITORY" \
+            --title "RingRTC ${VERSION} for Mac Catalyst" --prerelease \
+            --notes "libringrtc and WebRTC.framework for aarch64 Mac Catalyst, built from RingRTC v${VERSION} and its pinned WebRTC version."
+
+  publish-mobilecoin:
+    name: Publish mobilecoin
+    needs: [versions, mobilecoin]
+    if: needs.mobilecoin.outputs.built == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.versions.outputs.mobilecoin }}
+      TAG: catalyst-mobilecoin-${{ needs.versions.outputs.mobilecoin }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: mobilecoin
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

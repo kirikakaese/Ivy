@@ -34,7 +34,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-ruby "$SCRIPTS/asc-check.rb"
+# The API key and app record were checked by the action's step before this.
 ruby "$SCRIPTS/asc-signing.rb" prepare "$SIGNING"
 
 # A keychain only for this run, with the run's certificate.

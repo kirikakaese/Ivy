@@ -8,6 +8,10 @@ on:
     paths: ['core/**', 'apps/**', '.github/workflows/core.yml']
   workflow_dispatch:
 
+# Builds run third-party dependency scripts; they only need to read.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
