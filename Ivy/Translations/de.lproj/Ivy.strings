@@ -2597,3 +2597,43 @@
 
 /* Menu command that sets the app's text back to its normal size. */
 "ZOOM_RESET" = "Originalgröße";
+
+
+/* Title when the new Mac app finds data of the current app. */
+"CORE_EXISTING_DATA_TITLE" = "Deine Ivy-Daten sind auf diesem Mac";
+
+/* Explains that the new Mac app leaves existing data alone. Embeds {{ number of chats }} and {{ number of messages }}. */
+"CORE_EXISTING_DATA_MESSAGE_FORMAT" = "%1$llu Chats und %2$llu Nachrichten wurden gefunden und nicht verändert. Diese Vorschau kann sie noch nicht öffnen; nutze weiter die bisherige Ivy-App.";
+
+/* Shown while the new device registers with Signal after the code was scanned. */
+"CORE_LINK_REGISTERING" = "Dieser Mac wird gekoppelt …";
+
+/* Message when linking fails because Signal cannot be reached. */
+"CORE_LINK_NETWORK_MESSAGE" = "Ivy konnte Signal nicht erreichen. Prüfe deine Verbindung und versuche es erneut.";
+
+/* Message when linking fails for a reason the user cannot fix. */
+"CORE_LINK_FAILED_MESSAGE" = "Signal hat die Kopplung nicht angenommen. Versuche es mit einem neuen Code erneut.";
+
+/* Title when the new Mac app cannot open its database or the Keychain. */
+"CORE_START_FAILED_TITLE" = "Ivy konnte nicht starten";
+
+/* Shown when the new Mac app cannot find its shared app group folder. */
+"CORE_NO_APP_GROUP_MESSAGE" = "Dieser Kopie von Ivy fehlt ihr Datenordner. Installiere sie erneut aus dem offiziellen Build.";
+
+/* Shown when the new Mac app finds the current app's database but cannot read it. */
+"CORE_EXISTING_DATA_UNREADABLE_MESSAGE" = "Die Daten der bisherigen Ivy-App sind auf diesem Mac, aber diese Vorschau konnte sie nicht lesen. Nichts wurde verändert; nutze weiter die bisherige Ivy-App.";
+
+/* Shown when Signal accepted the link but the Mac could not save it. */
+"CORE_LINK_SAVE_FAILED_MESSAGE" = "Ivy konnte die Kopplung nicht speichern. Entferne diesen Mac unter „Gekoppelte Geräte“ auf deinem Telefon und versuche es dann erneut.";
+
+/* Shown in the new Mac app's chat list before any message arrived. */
+"CORE_NO_CHATS" = "Chats erscheinen hier, sobald Nachrichten ankommen.";
+
+/* Shown in the new Mac app where a chat opens, before one is selected. */
+"CORE_SELECT_CHAT" = "Wähle einen Chat";
+
+/* Name of a group chat whose name isn't known yet. */
+"CORE_GROUP_UNNAMED" = "Gruppe";
+
+/* Read by VoiceOver for a chat with unread messages. Embeds {{ number of unread messages }}. */
+"CORE_UNREAD_FORMAT" = "%d ungelesen";

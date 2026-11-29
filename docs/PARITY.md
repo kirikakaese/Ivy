@@ -135,3 +135,15 @@ Upstream features that exist on the Mac in a reduced form, because the underlyin
 | TestFlight builds | 7 | done | done | – | Actions > TestFlight; setup in `docs/TESTFLIGHT.md` |
 | Signed and notarized builds | 7 | planned | planned | planned | |
 | Sparkle updates | 7 | – | – | planned | Platform-only distribution mechanism |
+
+## Rust core and native apps
+
+The rewrite described in [CORE.md](CORE.md). A row is `done` only when it was exercised in the running app; until then the Swift app above is what ships. Status here is for the new apps only.
+
+| Feature | Core (Rust) | macOS (native) | iPhone | iPad | Notes |
+|---|---|---|---|---|---|
+| Reads the Swift app's database | in progress | in progress | planned | planned | Read-only: account, identity key, chat and message counts. Tested with hand-built data, not yet with a real database |
+| Linking (secondary) | in progress | in progress | – | planned | Core: QR link, provisioning message, link request, account and prekeys stored; unit-tested, and CI gets a link address from Signal's provisioning socket. Mac app builds in CI. Not yet run with a phone scanning the code |
+| Receive messages | in progress | in progress | – | planned | Core: authenticated connection, decryption (including sealed sender and group sender keys), stored once and then acknowledged; tested with messages encrypted by libsignal. Not yet run against a real account |
+| Conversation list | in progress | in progress | – | planned | Chats ordered by the newest message with its text and unread count. Mac list builds in CI. Contact names come from profiles of people who wrote; system contacts, nicknames and group names are not shown yet |
+| Open a chat and read | in progress | in progress | – | planned | Newest at the bottom, older pages while scrolling up, sender names in groups, marked read when opened (this device only). Mac chat builds in CI. No read receipts, reactions, edits, deletes or quotes yet |

@@ -1,0 +1,89 @@
+# Ivy Core
+
+`core/` is a Rust workspace that will own everything that is not screen or OS glue. The apps in `apps/` are UI shells over it through UniFFI bindings. The Swift code in `Signal/`, `SignalServiceKit/` and `SignalUI/` stays the reference and the shipping app until the new apps replace it.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `core/ivy-core` | The core. Uses the `libsignal-protocol` and `libsignal-net` crates directly, at the tag the Podfile pins |
+| `core/uniffi-bindgen` | Generates the Swift bindings |
+| `apps/mac` | Native Mac app (SwiftUI). `project.yml` is an XcodeGen project; `Scripts/build-core.sh` builds the core and the bindings |
+| `docs/DESIGN.md` | The design direction every screen follows |
+
+The protos (`SignalServiceKit/Protos/Specifications`) and the reported client version (`Config/Ivy.xcconfig`) are read by `core/ivy-core/build.rs`, so they have one source.
+
+## Rust or Swift
+
+Rust unless Apple only offers the API to Swift: views, Keychain, app group paths, and later CallKit, notifications, extension entry points, menus. Swift holds no business logic, persistence or networking. What is Swift today:
+
+| File | Why Swift |
+|---|---|
+| `Keychain.swift` | The Keychain is an Apple API. It stores and returns bytes; the key itself is made in Rust (`new_key_spec`) |
+| `AppModel.swift` | Finds the app group folder, checks whether the Swift app's database file exists, hands the core's state to SwiftUI and picks the translated text for each core error |
+| `LinkView.swift`, `ConversationsView.swift`, `ChatView.swift`, `IvyApp.swift`, `Design.swift` | Views and design tokens. The QR code's modules are computed in Rust and only drawn here; the chat list shows what `Core::conversations` returns and picks the translated fallback for a chat without a name |
+
+## Data
+
+- The core has its own SQLCipher database, `ivy-core/core.sqlite` in the app group folder, with the same parameters as the Swift app's (48-byte raw key spec from the Keychain, 32-byte plaintext header, WAL). Its key is the Keychain item `IvyCoreKeyChainService` / `IvyCoreCipherKeySpec`.
+- The Swift app's database (`grdb/signal.sqlite`) is only ever opened read-only (`db::open_legacy`). Existing data will be copied into the core database once, slice by slice; the old file is never changed, so nothing can be lost and the current app keeps working.
+- Until that copy exists, the new Mac app does not link when it finds the Swift app's database at all: it shows what it found, or that it could not read it, and stops. So it cannot end up as a second device beside the data it should take over.
+- A read-only connection to a database in WAL mode may create the `-shm` file next to it. It never changes the database or its `-wal` file.
+
+### Checking a real database
+
+Reading the Swift app's key-value store means decoding `NSKeyedArchiver` data. The tests use archives built by hand, so the reader must be confirmed against a real database before any migration relies on it:
+
+```bash
+cargo run -p ivy-core --example legacy_check -- /path/to/copy/of/signal.sqlite <key spec as 96 hex digits>
+```
+
+It prints whether an account with a valid identity key was found, the device id, and the number of chats and messages. It prints no keys. The new Mac app runs the same check on start.
+
+## Building and testing
+
+```bash
+cd core && cargo test
+```
+
+Needs `protoc`, `cmake` and a C compiler. On Linux it also needs `libsqlcipher-dev`: Apple builds bundle SQLCipher on CommonCrypto, but elsewhere a bundled SQLCipher would need OpenSSL, whose symbols clash with libsignal's BoringSSL in one binary. Linux is for development and CI only.
+
+`cargo test -- --ignored live` opens a provisioning socket on Signal's production server and expects a link address. It needs a network path that does not intercept TLS, because libsignal pins Signal's certificates.
+
+Mac app, on a Mac with Xcode, XcodeGen and the Rust target `aarch64-apple-darwin`:
+
+```bash
+cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodeproj
+```
+
+`build-core.sh` writes the Swift bindings into `apps/mac/Generated`, which the project lists; Xcode runs it again on every build.
+
+## Receiving
+
+`Core::receive` keeps an authenticated connection to Signal through libsignal-net and reconnects with backoff (1 s, doubling to 60 s). Each envelope is decrypted with the protocol stores in the core database (`store.rs`): normal and first-contact messages, sealed sender checked against Signal's trust roots (the same two as the Swift app), and sender-key group messages. A message is stored once per chat, author and timestamp, then acknowledged, so a crash before the acknowledgement means it is delivered again, never lost. Messages sent from this account's other devices arrive as sync messages and are stored as its own. When a message brings a contact's profile key, the core fetches their versioned profile and decrypts the name locally (`profile.rs`); control and direction-override characters are removed so a name can't disguise itself. A new profile key means the name is fetched again.
+
+## Not as strong as the Swift app yet
+
+| Area | Swift app | Core today |
+|---|---|---|
+| fsync | `F_BARRIERFSYNC` through Signal's SQLCipher fork | `fullfsync` and `checkpoint_fullfsync` on stock SQLCipher |
+| Routes | Direct, censorship circumvention, user proxy | Direct only |
+| History on linking | Link and sync | Not offered (the QR code announces no capability) |
+| Undecryptable messages | Retry receipt asks the sender to resend | Dropped and logged |
+| Reading a chat | Read receipts to the sender, read state synced to other devices | Marked read on this device only; receipts and sync come with sending |
+| What is shown | Every message type | Text and attachment-only messages; reactions, edits, deletes and other updates are not shown yet |
+| Names | Profiles, system contacts, nicknames, storage service | Profile names of people who wrote, fetched with the profile key their messages carry; otherwise the number from a sealed sender certificate. System contacts, nicknames and people who haven't written come with the storage service |
+
+## Slices
+
+1. Link as a secondary device — core done and its socket checked against Signal in CI; Mac app builds in CI but has not been run with a phone scanning the code
+2. Conversation list — receiving, storing, profile names and the list are done and tested in the core; the Mac list builds in CI. Not yet run against a real account. Group names come with groups
+3. Open a chat and read — pages of messages newest first, sender names in groups, marked read when opened; tested in the core, the Mac chat builds in CI. Not yet run against a real account
+4. Send text
+5. Attachments
+6. Groups
+7. Calls
+8. Settings
+9. Backups
+10. The rest of `docs/PARITY.md`
+11. iOS: iPhone, iPad, notification extension, share extension, widgets
