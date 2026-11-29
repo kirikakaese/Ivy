@@ -9,7 +9,23 @@ struct ChatView: View {
         model.conversations.first { $0.id == model.selected }?.title ?? localized("UNKNOWN_USER")
     }
 
+    private var isGroup: Bool {
+        model.conversations.first { $0.id == model.selected }?.isGroup ?? false
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            messages
+            // shortcut: no composer in groups until the groups slice can send to them.
+            if !isGroup {
+                Divider()
+                Composer { model.send($0) }
+                    .id(model.selected)
+            }
+        }
+    }
+
+    private var messages: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: Design.Space.s) {
@@ -18,7 +34,7 @@ struct ChatView: View {
                             .onAppear { model.loadOlder() }
                     }
                     ForEach(model.messages.reversed(), id: \.id) { message in
-                        MessageBubble(message: message, contact: contact)
+                        MessageBubble(message: message, contact: contact) { model.retry(message.id) }
                     }
                 }
                 .padding(Design.Space.xl)
@@ -36,6 +52,7 @@ struct ChatView: View {
 struct MessageBubble: View {
     let message: ChatMessage
     let contact: String
+    let retry: () -> Void
 
     private var text: String {
         message.body.isEmpty ? localized("ATTACHMENT_LABEL") : message.body
@@ -48,7 +65,30 @@ struct MessageBubble: View {
             : date.formatted(date: .abbreviated, time: .shortened)
     }
 
+    private var status: String? {
+        switch message.status {
+        case .done: nil
+        case .sending: localized("MESSAGE_STATUS_SENDING")
+        case .failed: localized("MESSAGE_STATUS_FAILED_SHORT")
+        }
+    }
+
     var body: some View {
+        VStack(alignment: message.outgoing ? .trailing : .leading, spacing: Design.Space.xs) {
+            bubble
+            if message.status == .failed {
+                HStack(spacing: Design.Space.s) {
+                    Label(localized("MESSAGE_STATUS_FAILED_SHORT"), systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                    Button(localized("SEND_AGAIN_BUTTON"), action: retry)
+                }
+                .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
+    }
+
+    private var bubble: some View {
         HStack {
             if message.outgoing { Spacer(minLength: Design.Space.xxxl) }
             VStack(alignment: .leading, spacing: Design.Space.xs) {
@@ -60,7 +100,7 @@ struct MessageBubble: View {
                 Text(text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(time)
+                Text(message.status == .sending ? localized("MESSAGE_STATUS_SENDING") : time)
                     .font(.caption2)
                     .monospacedDigit()
                     .opacity(0.7)
@@ -82,6 +122,41 @@ struct MessageBubble: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message.outgoing ? localized("YOU") : (message.author ?? contact))
-        .accessibilityValue("\(text), \(time)")
+        .accessibilityValue([text, time, status].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// Where a message is written; Return sends it.
+struct Composer: View {
+    let send: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: Design.Space.s) {
+            TextField(localized("INPUT_TOOLBAR_MESSAGE_PLACEHOLDER"), text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...6)
+                .focused($focused)
+                .onSubmit(submit)
+            Button(action: submit) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(isEmpty ? Color.secondary : Design.accent)
+            .disabled(isEmpty)
+            .accessibilityLabel(localized("SEND_BUTTON_TITLE"))
+        }
+        .padding(Design.Space.m)
+        .onAppear { focused = true }
+    }
+
+    private func submit() {
+        guard !isEmpty else { return }
+        send(text)
+        text = ""
     }
 }

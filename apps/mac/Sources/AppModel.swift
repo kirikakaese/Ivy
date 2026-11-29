@@ -169,6 +169,27 @@ final class AppModel: ObservableObject {
         hasOlder = older.count == Self.page
     }
 
+    func send(_ text: String) {
+        guard let core, let selected, let message = try? core.queueText(conversation: selected, text: text) else { return }
+        reloadConversations()
+        deliver(message)
+    }
+
+    func retry(_ message: Int64) {
+        guard (try? core?.retry(message: message)) == true else { return }
+        reloadConversations()
+        deliver(message)
+    }
+
+    private func deliver(_ message: Int64) {
+        guard let core else { return }
+        Task {
+            // The message's status records the outcome; the chat shows it.
+            try? await core.deliver(message: message)
+            reloadConversations()
+        }
+    }
+
     private func loadMessages(count: Int) {
         guard let selected, let page = try? core?.messages(conversation: selected, before: nil, limit: UInt32(count)) else { return }
         messages = page

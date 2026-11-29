@@ -1,0 +1,548 @@
+//! Sending: encrypting a message for every device of the recipient, and a transcript for this
+//! account's other devices. Sealed sender whenever the recipient's profile key is known, as in the
+//! Swift app; identified otherwise.
+
+use std::time::SystemTime;
+
+use base64::Engine as _;
+use base64::alphabet;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+use libsignal_core::{DeviceId, ServiceId};
+use libsignal_protocol::{
+    CiphertextMessage, IdentityKey, IdentityKeyStore as _, PreKeyBundle, ProtocolAddress, PublicKey, SenderCertificate,
+    SessionRecord, SignalProtocolError, kem, message_encrypt, process_prekey_bundle, sealed_sender_encrypt,
+};
+use prost::Message as _;
+use rand::{TryRngCore as _, rngs::OsRng};
+use rusqlite::{Connection, OptionalExtension as _, params};
+use serde::Deserialize;
+
+use crate::CoreError;
+use crate::account::Account;
+use crate::proto::service::{Content, DataMessage, SyncMessage, sync_message};
+use crate::store::{self, Store, now_ms};
+
+/// Servers send base64 with or without padding.
+const BASE64: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
+
+pub fn local_store<'a>(db: &'a Connection, account: &Account) -> Result<Store<'a>, CoreError> {
+    let keys = libsignal_protocol::IdentityKeyPair::try_from(account.aci_identity.as_slice())
+        .map_err(|_| CoreError::Database("account keys".into()))?;
+    Ok(Store {
+        db,
+        identity: store::ACI,
+        keys,
+        registration_id: account.aci_registration_id,
+    })
+}
+
+fn now<T>(future: impl Future<Output = T>) -> T {
+    futures_util::FutureExt::now_or_never(future).expect("the stores never wait")
+}
+
+/// Content padded the way Signal pads it, to a multiple of 160 bytes.
+pub fn padded(content: &Content) -> Vec<u8> {
+    let mut bytes = content.encode_to_vec();
+    bytes.push(0x80);
+    bytes.resize(bytes.len().div_ceil(160) * 160, 0);
+    bytes
+}
+
+/// The message and the transcript for this account's other devices.
+pub fn contents(account: &Account, destination: &str, body: &str, timestamp: u64) -> (Vec<u8>, Vec<u8>) {
+    let message = DataMessage {
+        body: Some(body.to_owned()),
+        timestamp: Some(timestamp),
+        profile_key: Some(account.profile_key.clone()),
+        ..Default::default()
+    };
+    let transcript = SyncMessage {
+        sent: Some(sync_message::Sent {
+            destination_service_id: Some(destination.to_owned()),
+            timestamp: Some(timestamp),
+            message: Some(message.clone()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    (
+        padded(&Content {
+            data_message: Some(message),
+            ..Default::default()
+        }),
+        padded(&Content {
+            sync_message: Some(transcript),
+            ..Default::default()
+        }),
+    )
+}
+
+/// Devices of `name` with a session, and their registration ids.
+pub fn devices(db: &Connection, name: &str, skip: Option<DeviceId>) -> rusqlite::Result<Vec<(DeviceId, u32)>> {
+    let mut query = db.prepare("SELECT device, record FROM session WHERE identity = ?1 AND address = ?2")?;
+    let rows = query.query_map(params![store::ACI, name], |r| {
+        Ok((r.get::<_, u32>(0)?, r.get::<_, Vec<u8>>(1)?))
+    })?;
+    Ok(rows
+        .filter_map(Result::ok)
+        .filter_map(|(device, record)| {
+            let device = DeviceId::try_from(device).ok().filter(|d| Some(*d) != skip)?;
+            let registration = SessionRecord::deserialize(&record)
+                .ok()?
+                .remote_registration_id()
+                .ok()?;
+            Some((device, registration))
+        })
+        .collect())
+}
+
+pub fn forget_devices(db: &Connection, name: &str, devices: &[DeviceId]) -> rusqlite::Result<()> {
+    for device in devices {
+        db.execute(
+            "DELETE FROM session WHERE identity = ?1 AND address = ?2 AND device = ?3",
+            params![store::ACI, name, u32::from(*device)],
+        )?;
+    }
+    Ok(())
+}
+
+/// One encrypted copy per device: sealed with `certificate`, or plain for an identified send.
+pub enum Encrypted {
+    Sealed(Vec<(DeviceId, u32, Vec<u8>)>),
+    Plain(Vec<(DeviceId, u32, CiphertextMessage)>),
+}
+
+pub fn encrypt(
+    store: &Store,
+    local: &ProtocolAddress,
+    name: &str,
+    devices: &[(DeviceId, u32)],
+    plaintext: &[u8],
+    certificate: Option<&SenderCertificate>,
+) -> Result<Encrypted, SignalProtocolError> {
+    let mut rng = OsRng.unwrap_err();
+    let (mut sessions, mut identities) = (store.clone(), store.clone());
+    let mut sealed = Vec::new();
+    let mut plain = Vec::new();
+    for &(device, registration) in devices {
+        let to = ProtocolAddress::new(name.to_owned(), device);
+        match certificate {
+            Some(certificate) => {
+                let bytes = now(sealed_sender_encrypt(
+                    &to,
+                    certificate,
+                    plaintext,
+                    &mut sessions,
+                    &mut identities,
+                    SystemTime::now(),
+                    &mut rng,
+                ))?;
+                sealed.push((device, registration, bytes));
+            }
+            None => {
+                let message = now(message_encrypt(
+                    plaintext,
+                    &to,
+                    local,
+                    &mut sessions,
+                    &mut identities,
+                    SystemTime::now(),
+                    &mut rng,
+                ))?;
+                plain.push((device, registration, message));
+            }
+        }
+    }
+    Ok(if certificate.is_some() {
+        Encrypted::Sealed(sealed)
+    } else {
+        Encrypted::Plain(plain)
+    })
+}
+
+/// Starts sessions from fetched prekey bundles. A changed identity key is recorded and reported, so the
+/// message fails now and can be sent again once the change has settled (as in the Swift app).
+pub fn start_sessions(
+    store: &Store,
+    local: &ProtocolAddress,
+    name: &str,
+    identity: &IdentityKey,
+    bundles: &[(DeviceId, PreKeyBundle)],
+) -> Result<(), CoreError> {
+    let mut rng = OsRng.unwrap_err();
+    let (mut sessions, mut identities) = (store.clone(), store.clone());
+    for (device, bundle) in bundles {
+        let to = ProtocolAddress::new(name.to_owned(), *device);
+        match now(process_prekey_bundle(
+            &to,
+            local,
+            &mut sessions,
+            &mut identities,
+            bundle,
+            SystemTime::now(),
+            &mut rng,
+        )) {
+            Ok(()) => {}
+            Err(SignalProtocolError::UntrustedIdentity(_)) => {
+                now(identities.save_identity(&to, identity)).map_err(|e| CoreError::Database(e.to_string()))?;
+                return Err(CoreError::IdentityChanged);
+            }
+            Err(e) => return Err(CoreError::Network(format!("prekey bundle: {e}"))),
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreKeyResponse {
+    identity_key: String,
+    devices: Vec<DeviceEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceEntry {
+    device_id: u32,
+    registration_id: u32,
+    signed_pre_key: Key,
+    #[serde(default)]
+    pre_key: Option<Key>,
+    pq_pre_key: Key,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Key {
+    key_id: u32,
+    public_key: String,
+    #[serde(default)]
+    signature: Option<String>,
+}
+
+/// The identity key and per-device bundles of a `GET /v2/keys` answer; `skip` leaves out this device.
+pub fn bundles(body: &[u8], skip: Option<DeviceId>) -> Option<(IdentityKey, Vec<(DeviceId, PreKeyBundle)>)> {
+    let response: PreKeyResponse = serde_json::from_slice(body).ok()?;
+    let identity = IdentityKey::decode(&BASE64.decode(response.identity_key).ok()?).ok()?;
+    let mut result = Vec::new();
+    for entry in response.devices {
+        let device = DeviceId::try_from(entry.device_id).ok()?;
+        if Some(device) == skip {
+            continue;
+        }
+        let ec = |key: &Key| PublicKey::deserialize(&BASE64.decode(&key.public_key).ok()?).ok();
+        let signature = |key: &Key| BASE64.decode(key.signature.as_ref()?).ok();
+        let one_time = match &entry.pre_key {
+            Some(key) => Some((key.key_id.into(), ec(key)?)),
+            None => None,
+        };
+        let bundle = PreKeyBundle::new(
+            entry.registration_id,
+            device,
+            one_time,
+            entry.signed_pre_key.key_id.into(),
+            ec(&entry.signed_pre_key)?,
+            signature(&entry.signed_pre_key)?,
+            entry.pq_pre_key.key_id.into(),
+            kem::PublicKey::deserialize(&BASE64.decode(&entry.pq_pre_key.public_key).ok()?).ok()?,
+            signature(&entry.pq_pre_key)?,
+            identity,
+        )
+        .ok()?;
+        result.push((device, bundle));
+    }
+    Some((identity, result))
+}
+
+/// Stores an outgoing message as being sent; returns its id and thread.
+pub fn save_outgoing(db: &Connection, thread: i64, body: &str, timestamp: u64) -> rusqlite::Result<i64> {
+    db.execute(
+        "INSERT INTO message (thread, author, sent_at, received_at, body, status) VALUES (?1, '', ?2, ?2, ?3, 1)",
+        params![thread, timestamp as i64, body],
+    )?;
+    let id = db.last_insert_rowid();
+    db.execute(
+        "UPDATE thread SET last_at = max(last_at, ?2) WHERE id = ?1",
+        params![thread, timestamp as i64],
+    )?;
+    Ok(id)
+}
+
+pub fn set_status(db: &Connection, message: i64, status: u8) -> rusqlite::Result<()> {
+    db.execute("UPDATE message SET status = ?2 WHERE id = ?1", params![message, status])
+        .map(drop)
+}
+
+/// A message waiting to be sent: its chat's contact, its text and its timestamp. A resend keeps the
+/// original timestamp, so the recipient sees one message even if an earlier attempt arrived.
+pub fn queued_message(db: &Connection, message: i64) -> rusqlite::Result<Option<(String, String, u64)>> {
+    db.query_row(
+        "SELECT t.service_id, m.body, m.sent_at FROM message m JOIN thread t ON t.id = m.thread
+         WHERE m.id = ?1 AND m.status = 1 AND t.service_id IS NOT NULL",
+        [message],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64)),
+    )
+    .optional()
+}
+
+/// Puts a failed message back in the queue; true when it was failed.
+pub fn requeue(db: &Connection, message: i64) -> rusqlite::Result<bool> {
+    Ok(db.execute("UPDATE message SET status = 1 WHERE id = ?1 AND status = 2", [message])? == 1)
+}
+
+/// The contact of a one-to-one chat; group chats can't be sent to yet.
+pub fn contact_of(db: &Connection, thread: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT service_id FROM thread WHERE id = ?1", [thread], |r| r.get(0))
+        .optional()
+        .map(Option::flatten)
+}
+
+/// The access key for sealed sender, from the recipient's profile key.
+pub fn access_key(db: &Connection, name: &str) -> rusqlite::Result<Option<[u8; 16]>> {
+    let key: Option<Vec<u8>> = db
+        .query_row("SELECT profile_key FROM recipient WHERE service_id = ?1", [name], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    Ok(key
+        .and_then(|k| <[u8; 32]>::try_from(k).ok())
+        .map(|k| zkgroup::profiles::ProfileKey::create(k).derive_access_key()))
+}
+
+/// A cached sender certificate that is good for at least another day.
+pub fn cached_certificate(db: &Connection) -> Option<SenderCertificate> {
+    let bytes: Vec<u8> = db
+        .query_row("SELECT value FROM kv WHERE key = 'sender_certificate'", [], |r| {
+            r.get(0)
+        })
+        .ok()?;
+    let certificate = SenderCertificate::deserialize(&bytes).ok()?;
+    let expires = certificate.expiration().ok()?.epoch_millis();
+    (expires > now_ms() + 24 * 60 * 60 * 1000).then_some(certificate)
+}
+
+pub fn cache_certificate(db: &Connection, bytes: &[u8]) -> rusqlite::Result<()> {
+    db.execute("INSERT OR REPLACE INTO kv VALUES ('sender_certificate', ?1)", [bytes])
+        .map(drop)
+}
+
+pub fn service_id(name: &str) -> Result<ServiceId, CoreError> {
+    ServiceId::parse_from_service_id_string(name).ok_or_else(|| CoreError::Database("bad service id".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::engine::general_purpose::STANDARD_NO_PAD;
+    use libsignal_protocol::{
+        GenericSignedPreKey as _, IdentityKeyPair, InMemSignalProtocolStore, KeyPair, KyberPreKeyStore as _,
+        PreKeySignalMessage, ServerCertificate, SignedPreKeyStore as _, Timestamp, message_decrypt_prekey,
+        sealed_sender_decrypt,
+    };
+
+    use super::*;
+    use crate::provisioning::LinkKeys;
+    use crate::{account, db};
+
+    const OURS: &str = "00000000-0000-4000-8000-0000000000aa";
+    const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
+
+    struct Alice {
+        identity: IdentityKeyPair,
+        keys: LinkKeys,
+        store: InMemSignalProtocolStore,
+    }
+
+    async fn alice() -> Alice {
+        let identity = IdentityKeyPair::generate(&mut OsRng.unwrap_err());
+        let keys = LinkKeys::generate(&identity);
+        let mut store = InMemSignalProtocolStore::new(identity, keys.registration_id).unwrap();
+        store
+            .save_signed_pre_key(keys.signed.id().unwrap(), &keys.signed)
+            .await
+            .unwrap();
+        store
+            .save_kyber_pre_key(keys.last_resort.id().unwrap(), &keys.last_resort)
+            .await
+            .unwrap();
+        Alice { identity, keys, store }
+    }
+
+    /// What `GET /v2/keys/<alice>/*` answers, without base64 padding as some servers send it.
+    fn answer(alice: &Alice) -> Vec<u8> {
+        let b64 = |b: &[u8]| STANDARD_NO_PAD.encode(b);
+        serde_json::to_vec(&serde_json::json!({
+            "identityKey": b64(&alice.identity.identity_key().serialize()),
+            "devices": [{
+                "deviceId": 1,
+                "registrationId": alice.keys.registration_id,
+                "signedPreKey": {
+                    "keyId": u32::from(alice.keys.signed.id().unwrap()),
+                    "publicKey": b64(&alice.keys.signed.public_key().unwrap().serialize()),
+                    "signature": b64(&alice.keys.signed.signature().unwrap()),
+                },
+                "pqPreKey": {
+                    "keyId": u32::from(alice.keys.last_resort.id().unwrap()),
+                    "publicKey": b64(&alice.keys.last_resort.public_key().unwrap().serialize()),
+                    "signature": b64(&alice.keys.last_resort.signature().unwrap()),
+                },
+            }],
+        }))
+        .unwrap()
+    }
+
+    fn us() -> (tempfile::TempDir, Connection, Account) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = db::open_core(&dir.path().join("core.sqlite"), &[6; db::KEY_SPEC_LEN]).unwrap();
+        let identity = IdentityKeyPair::generate(&mut OsRng.unwrap_err());
+        let keys = LinkKeys::generate(&identity);
+        let mut account = account::tests::account(keys.registration_id);
+        account.aci = OURS.into();
+        account.aci_identity = identity.serialize().into_vec();
+        account::save(&mut db, &account, &keys, None).unwrap();
+        (dir, db, account)
+    }
+
+    fn local() -> ProtocolAddress {
+        ProtocolAddress::new(OURS.into(), DeviceId::new(2).unwrap())
+    }
+
+    #[tokio::test]
+    async fn first_message_from_fetched_keys_reaches_the_recipient() {
+        let (_dir, db, account) = us();
+        let mut alice = alice().await;
+        let (identity, fetched) = bundles(&answer(&alice), None).unwrap();
+        let store = local_store(&db, &account).unwrap();
+        start_sessions(&store, &local(), ALICE, &identity, &fetched).unwrap();
+
+        let (message, _) = contents(&account, ALICE, "hello", 1_700_000_000_000);
+        let targets = devices(&db, ALICE, None).unwrap();
+        assert_eq!(targets, vec![(DeviceId::new(1).unwrap(), alice.keys.registration_id)]);
+        let Encrypted::Plain(sent) = encrypt(&store, &local(), ALICE, &targets, &message, None).unwrap() else {
+            panic!("identified")
+        };
+        let prekey_message = PreKeySignalMessage::try_from(sent[0].2.serialize()).unwrap();
+        let plaintext = message_decrypt_prekey(
+            &prekey_message,
+            &local(),
+            &ProtocolAddress::new(ALICE.into(), DeviceId::new(1).unwrap()),
+            &mut alice.store.session_store,
+            &mut alice.store.identity_store,
+            &mut alice.store.pre_key_store,
+            &alice.store.signed_pre_key_store,
+            &mut alice.store.kyber_pre_key_store,
+            &mut OsRng.unwrap_err(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(plaintext, message);
+        let content = Content::decode(crate::receive::tests::unpad(plaintext).as_slice()).unwrap();
+        assert_eq!(content.data_message.unwrap().body.as_deref(), Some("hello"));
+    }
+
+    #[tokio::test]
+    async fn sealed_message_reaches_the_recipient() {
+        let (_dir, db, account) = us();
+        let mut alice = alice().await;
+        let (identity, fetched) = bundles(&answer(&alice), None).unwrap();
+        let store = local_store(&db, &account).unwrap();
+        start_sessions(&store, &local(), ALICE, &identity, &fetched).unwrap();
+
+        let mut rng = OsRng.unwrap_err();
+        let (root, server) = (KeyPair::generate(&mut rng), KeyPair::generate(&mut rng));
+        let server_cert = ServerCertificate::new(1, server.public_key, &root.private_key, &mut rng).unwrap();
+        let certificate = SenderCertificate::new(
+            OURS.into(),
+            None,
+            *store.keys.public_key(),
+            DeviceId::new(2).unwrap(),
+            Timestamp::from_epoch_millis(u64::MAX / 2),
+            server_cert,
+            &server.private_key,
+            &mut rng,
+        )
+        .unwrap();
+        let targets = devices(&db, ALICE, None).unwrap();
+        let Encrypted::Sealed(sent) =
+            encrypt(&store, &local(), ALICE, &targets, b"sealed", Some(&certificate)).unwrap()
+        else {
+            panic!("sealed")
+        };
+        let opened = sealed_sender_decrypt(
+            &sent[0].2,
+            &root.public_key,
+            Timestamp::from_epoch_millis(1_800_000_000_000),
+            None,
+            ALICE.into(),
+            DeviceId::new(1).unwrap(),
+            &mut alice.store.identity_store,
+            &mut alice.store.session_store,
+            &mut alice.store.pre_key_store,
+            &alice.store.signed_pre_key_store,
+            &mut alice.store.kyber_pre_key_store,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (opened.sender_uuid.as_str(), opened.message.as_slice()),
+            (OURS, &b"sealed"[..])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_changed_safety_number_holds_sending_for_a_moment() {
+        let (_dir, db, account) = us();
+        let first = alice().await;
+        let store = local_store(&db, &account).unwrap();
+        let (identity, fetched) = bundles(&answer(&first), None).unwrap();
+        start_sessions(&store, &local(), ALICE, &identity, &fetched).unwrap();
+
+        // Alice reinstalled: new identity key.
+        let second = alice().await;
+        let (identity, fetched) = bundles(&answer(&second), None).unwrap();
+        assert!(matches!(
+            start_sessions(&store, &local(), ALICE, &identity, &fetched),
+            Err(CoreError::IdentityChanged)
+        ));
+        assert!(
+            matches!(
+                start_sessions(&store, &local(), ALICE, &identity, &fetched),
+                Err(CoreError::IdentityChanged)
+            ),
+            "still within the moment after the change"
+        );
+        db.execute("UPDATE identity SET changed_at = changed_at - 6000", [])
+            .unwrap();
+        start_sessions(&store, &local(), ALICE, &identity, &fetched).unwrap();
+    }
+
+    #[test]
+    fn rejects_bad_prekey_answers() {
+        assert!(bundles(b"{}", None).is_none());
+        assert!(bundles(br#"{"identityKey":"AAAA","devices":[]}"#, None).is_none());
+    }
+
+    #[test]
+    fn interrupted_sends_can_be_retried() {
+        let (dir, db, _account) = us();
+        db.execute("INSERT INTO thread (service_id) VALUES (?1)", [ALICE])
+            .unwrap();
+        let id = save_outgoing(&db, 1, "hi", 1_700_000_000_000).unwrap();
+        assert_eq!(
+            queued_message(&db, id).unwrap(),
+            Some((ALICE.into(), "hi".into(), 1_700_000_000_000))
+        );
+        drop(db);
+        // Opening the core again marks the interrupted send failed, and a retry queues it again.
+        let path = dir.path().join("core.sqlite").to_str().unwrap().to_owned();
+        let core = crate::Core::new(path, vec![6; db::KEY_SPEC_LEN], "macOS/15".into()).unwrap();
+        let db = core.db.lock().unwrap();
+        assert!(queued_message(&db, id).unwrap().is_none(), "failed, not queued");
+        assert!(requeue(&db, id).unwrap());
+        assert!(!requeue(&db, id).unwrap(), "already queued");
+        assert!(queued_message(&db, id).unwrap().is_some());
+    }
+}

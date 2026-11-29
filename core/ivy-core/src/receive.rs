@@ -168,7 +168,7 @@ fn decrypt(
 }
 
 /// Signal pads content with 0x80 and zeros.
-fn unpad(mut bytes: Vec<u8>) -> Vec<u8> {
+pub(crate) fn unpad(mut bytes: Vec<u8>) -> Vec<u8> {
     if let Some(end) = bytes.iter().rposition(|&b| b != 0)
         && bytes[end] == 0x80
     {
@@ -387,6 +387,15 @@ pub fn conversations(db: &Connection) -> rusqlite::Result<Vec<Conversation>> {
         .collect()
 }
 
+#[derive(uniffi::Enum, Debug, PartialEq, Clone, Copy)]
+pub enum MessageStatus {
+    /// Received, or sent to the server.
+    Done,
+    Sending,
+    /// Not sent; `Core::retry` sends it again.
+    Failed,
+}
+
 /// One message in a chat, as the chat shows it.
 #[derive(uniffi::Record, Debug, PartialEq)]
 pub struct ChatMessage {
@@ -397,13 +406,14 @@ pub struct ChatMessage {
     /// Empty for a message with only attachments.
     pub body: String,
     pub sent_at_ms: u64,
+    pub status: MessageStatus,
 }
 
 /// A page of a chat's messages, newest first: the newest `limit`, or those just older than `before`.
 pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -> rusqlite::Result<Vec<ChatMessage>> {
     let mut query = db.prepare(
         "SELECT m.id, m.author = '', CASE WHEN t.group_id IS NULL OR m.author = '' THEN NULL
-                ELSE coalesce(r.name, r.e164, '') END, m.body, m.sent_at
+                ELSE coalesce(r.name, r.e164, '') END, m.body, m.sent_at, m.status
          FROM message m JOIN thread t ON t.id = m.thread LEFT JOIN recipient r ON r.service_id = m.author
          WHERE m.thread = ?1 AND (?2 IS NULL OR (m.sent_at, m.id) < (SELECT sent_at, id FROM message WHERE id = ?2))
          ORDER BY m.sent_at DESC, m.id DESC LIMIT ?3",
@@ -416,6 +426,11 @@ pub fn messages(db: &Connection, thread: i64, before: Option<i64>, limit: u32) -
                 author: r.get::<_, Option<String>>(2)?.filter(|a| !a.is_empty()),
                 body: r.get(3)?,
                 sent_at_ms: r.get::<_, i64>(4)? as u64,
+                status: match r.get::<_, u8>(5)? {
+                    1 => MessageStatus::Sending,
+                    2 => MessageStatus::Failed,
+                    _ => MessageStatus::Done,
+                },
             })
         })?
         .collect()
@@ -427,7 +442,8 @@ pub fn mark_read(db: &Connection, thread: i64) -> rusqlite::Result<bool> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    pub(crate) use super::unpad;
     use std::time::SystemTime;
 
     use libsignal_protocol::{

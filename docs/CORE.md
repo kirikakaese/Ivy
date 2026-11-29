@@ -62,6 +62,10 @@ cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodepr
 
 `Core::receive` keeps an authenticated connection to Signal through libsignal-net and reconnects with backoff (1 s, doubling to 60 s). Each envelope is decrypted with the protocol stores in the core database (`store.rs`): normal and first-contact messages, sealed sender checked against Signal's trust roots (the same two as the Swift app), and sender-key group messages. A message is stored once per chat, author and timestamp, then acknowledged, so a crash before the acknowledgement means it is delivered again, never lost. Messages sent from this account's other devices arrive as sync messages and are stored as its own. When a message brings a contact's profile key, the core fetches their versioned profile and decrypts the name locally (`profile.rs`); control and direction-override characters are removed so a name can't disguise itself. A new profile key means the name is fetched again.
 
+## Sending
+
+A text message is stored as being sent (`Core::queue_text`) so it shows at once, then sent (`Core::deliver`); a failed one is queued again by `Core::retry` and keeps its timestamp, so the recipient sees it once. When the recipient's profile key is known the message goes by sealed sender over an unauthenticated connection, with keys fetched by access key, so the server doesn't learn who wrote; otherwise it is sent identified, as in the Swift app. A transcript then goes to this account's other devices. When the server reports missing, extra or stale devices, sessions are corrected and the message is encrypted again (up to three times). A contact's changed identity key is recorded and the send fails; sending works again five seconds later, the same rule as the Swift app's.
+
 ## Not as strong as the Swift app yet
 
 | Area | Swift app | Core today |
@@ -70,6 +74,7 @@ cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodepr
 | Routes | Direct, censorship circumvention, user proxy | Direct only |
 | History on linking | Link and sync | Not offered (the QR code announces no capability) |
 | Undecryptable messages | Retry receipt asks the sender to resend | Dropped and logged |
+| Safety number changes | Shown in the chat; verified contacts block sending | The send fails and works again after five seconds; nothing is shown in the chat and verification doesn't exist yet |
 | Reading a chat | Read receipts to the sender, read state synced to other devices | Marked read on this device only; receipts and sync come with sending |
 | What is shown | Every message type | Text and attachment-only messages; reactions, edits, deletes and other updates are not shown yet |
 | Names | Profiles, system contacts, nicknames, storage service | Profile names of people who wrote, fetched with the profile key their messages carry; otherwise the number from a sealed sender certificate. System contacts, nicknames and people who haven't written come with the storage service |
@@ -79,7 +84,7 @@ cd apps/mac && Scripts/build-core.sh && xcodegen generate && open IvyMac.xcodepr
 1. Link as a secondary device — core done and its socket checked against Signal in CI; Mac app builds in CI but has not been run with a phone scanning the code
 2. Conversation list — receiving, storing, profile names and the list are done and tested in the core; the Mac list builds in CI. Not yet run against a real account. Group names come with groups
 3. Open a chat and read — pages of messages newest first, sender names in groups, marked read when opened; tested in the core, the Mac chat builds in CI. Not yet run against a real account
-4. Send text
+4. Send text — one-to-one chats: sealed sender when possible, identified otherwise, transcript to the other devices, retry with the original timestamp; tested in the core (the recipient decrypts both kinds), the Mac composer builds in CI. Not yet run against a real account. Groups come with groups
 5. Attachments
 6. Groups
 7. Calls

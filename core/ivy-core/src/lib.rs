@@ -8,14 +8,17 @@ mod net;
 mod profile;
 mod provisioning;
 mod receive;
+mod send;
 mod store;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use account::Account;
+
 pub use legacy::LegacySummary;
-pub use receive::{ChatMessage, Conversation};
+pub use receive::{ChatMessage, Conversation, MessageStatus};
 
 #[allow(clippy::all, dead_code)]
 mod proto {
@@ -46,6 +49,10 @@ pub enum CoreError {
     LinkRefused(u16),
     #[error("this device is no longer linked")]
     Unlinked,
+    #[error("the contact's safety number changed; sending again works in a moment")]
+    IdentityChanged,
+    #[error("not possible yet in this version")]
+    Unsupported,
 }
 
 impl From<rusqlite::Error> for CoreError {
@@ -109,6 +116,30 @@ pub trait ConversationsListener: Send + Sync {
 pub struct Core {
     db: Mutex<rusqlite::Connection>,
     net: net::Net,
+    /// The authenticated connection while `receive` holds one; sends go through it.
+    chat: Mutex<Option<Arc<libsignal_net::chat::ChatConnection>>>,
+    /// An unauthenticated connection for sealed sender, opened on the first sealed send.
+    unauth: tokio::sync::Mutex<Option<Arc<libsignal_net::chat::ChatConnection>>>,
+}
+
+/// Why a sealed send didn't go out.
+enum SealedError {
+    /// The access key was refused (an old profile key): send identified instead.
+    Unauthorized,
+    Core(CoreError),
+}
+
+impl From<CoreError> for SealedError {
+    fn from(e: CoreError) -> Self {
+        Self::Core(e)
+    }
+}
+
+fn protocol_error(e: libsignal_protocol::SignalProtocolError) -> CoreError {
+    match e {
+        libsignal_protocol::SignalProtocolError::UntrustedIdentity(_) => CoreError::IdentityChanged,
+        e => CoreError::Network(format!("encrypt: {e}")),
+    }
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -117,9 +148,13 @@ impl Core {
     #[uniffi::constructor]
     pub fn new(database_path: String, key_spec: Vec<u8>, os_version: String) -> Result<Arc<Self>, CoreError> {
         let db = db::open_core(Path::new(&database_path), &key_spec)?;
+        // A send that was under way when the app ended didn't finish; it can be sent again.
+        db.execute("UPDATE message SET status = 2 WHERE status = 1", [])?;
         Ok(Arc::new(Self {
             db: Mutex::new(db),
             net: net::Net::new(&os_version),
+            chat: Mutex::new(None),
+            unauth: tokio::sync::Mutex::new(None),
         }))
     }
 
@@ -166,6 +201,37 @@ impl Core {
         )?)
     }
 
+    /// Stores a text message in a one-to-one chat as being sent, so it shows at once; `deliver` sends it.
+    /// None for empty text.
+    pub fn queue_text(&self, conversation: i64, text: String) -> Result<Option<i64>, CoreError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let db = self.db.lock().expect("not poisoned");
+        // shortcut: groups can't be sent to yet; the groups slice adds sender keys.
+        send::contact_of(&db, conversation)?.ok_or(CoreError::Unsupported)?;
+        Ok(Some(send::save_outgoing(&db, conversation, text, store::now_ms())?))
+    }
+
+    /// Queues a failed message again; `deliver` then sends it. False when it wasn't failed.
+    pub fn retry(&self, message: i64) -> Result<bool, CoreError> {
+        Ok(send::requeue(&self.db.lock().expect("not poisoned"), message)?)
+    }
+
+    /// Sends a queued message; afterwards it is sent or failed.
+    pub async fn deliver(&self, message: i64) -> Result<(), CoreError> {
+        let queued = send::queued_message(&self.db.lock().expect("not poisoned"), message)?;
+        let (name, body, timestamp) = queued.ok_or(CoreError::Unsupported)?;
+        let result = self.deliver_text(&name, &body, timestamp).await;
+        send::set_status(
+            &self.db.lock().expect("not poisoned"),
+            message,
+            if result.is_ok() { 0 } else { 2 },
+        )?;
+        result
+    }
+
     /// The chats, most recent first.
     pub fn conversations(&self) -> Result<Vec<Conversation>, CoreError> {
         Ok(receive::conversations(&self.db.lock().expect("not poisoned"))?)
@@ -207,6 +273,8 @@ impl Core {
                 Err(CoreError::Unlinked) => return Err(CoreError::Unlinked),
                 Err(e) => log::warn!("receiving: {e}"),
                 Ok(connection) => {
+                    let connection = Arc::new(connection);
+                    *self.chat.lock().expect("not poisoned") = Some(connection.clone());
                     backoff = Duration::from_secs(1);
                     let mut tried = std::collections::HashSet::new();
                     if self.fetch_names(&connection, &mut tried).await {
@@ -235,6 +303,7 @@ impl Core {
                             _ => {}
                         }
                     }
+                    *self.chat.lock().expect("not poisoned") = None;
                 }
             }
             tokio::time::sleep(backoff).await;
@@ -282,6 +351,319 @@ impl Core {
             }
         }
         added
+    }
+}
+
+impl Core {
+    async fn deliver_text(&self, name: &str, body: &str, timestamp: u64) -> Result<(), CoreError> {
+        let account = account::load(&self.db.lock().expect("not poisoned"))?.ok_or(CoreError::Unlinked)?;
+        let chat = self
+            .chat
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .ok_or_else(|| CoreError::Network("not connected".into()))?;
+        let (message, transcript) = send::contents(&account, name, body, timestamp);
+        let access = send::access_key(&self.db.lock().expect("not poisoned"), name)?;
+        let sealed = match access {
+            Some(access) => match self
+                .send_sealed(&chat, &account, name, access, &message, timestamp)
+                .await
+            {
+                Ok(()) => true,
+                Err(SealedError::Unauthorized) => false,
+                Err(SealedError::Core(e)) => return Err(e),
+            },
+            None => false,
+        };
+        if !sealed {
+            self.send_identified(&chat, &account, name, &message, timestamp, false)
+                .await?;
+        }
+        self.send_identified(&chat, &account, &account.aci, &transcript, timestamp, true)
+            .await
+    }
+
+    fn local(account: &Account) -> Result<libsignal_protocol::ProtocolAddress, CoreError> {
+        let device = libsignal_core::DeviceId::try_from(account.device_id).map_err(|_| CoreError::Unlinked)?;
+        Ok(libsignal_protocol::ProtocolAddress::new(account.aci.clone(), device))
+    }
+
+    /// `GET` on the authenticated connection; the body of a 200 answer.
+    async fn get(chat: &libsignal_net::chat::ChatConnection, path: &str) -> Result<Vec<u8>, CoreError> {
+        let request = libsignal_net::chat::Request {
+            method: http::Method::GET,
+            path: path.parse().map_err(|_| CoreError::Network("bad path".into()))?,
+            headers: http::HeaderMap::new(),
+            body: None,
+        };
+        let response = chat
+            .send(request, Duration::from_secs(20))
+            .await
+            .map_err(|e| CoreError::Network(e.to_string()))?;
+        match response.status.as_u16() {
+            200 => Ok(response.body.map(|b| b.to_vec()).unwrap_or_default()),
+            404 => Err(CoreError::Network("not found".into())),
+            status => Err(CoreError::Network(format!("{path}: {status}"))),
+        }
+    }
+
+    /// Starts sessions with `devices` of `name` (all when `None`), from keys fetched on the authenticated connection.
+    async fn fetch_sessions(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        account: &Account,
+        name: &str,
+        devices: Option<&[libsignal_core::DeviceId]>,
+        skip: Option<libsignal_core::DeviceId>,
+    ) -> Result<usize, CoreError> {
+        let body = Self::get(chat, &format!("/v2/keys/{name}/*")).await?;
+        let (identity, mut bundles) =
+            send::bundles(&body, skip).ok_or_else(|| CoreError::Network("unreadable prekeys".into()))?;
+        if let Some(devices) = devices {
+            bundles.retain(|(device, _)| devices.contains(device));
+        }
+        let db = self.db.lock().expect("not poisoned");
+        send::start_sessions(
+            &send::local_store(&db, account)?,
+            &Self::local(account)?,
+            name,
+            &identity,
+            &bundles,
+        )?;
+        Ok(bundles.len())
+    }
+
+    async fn send_identified(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        account: &Account,
+        name: &str,
+        plaintext: &[u8],
+        timestamp: u64,
+        to_own_devices: bool,
+    ) -> Result<(), CoreError> {
+        use libsignal_net_chat::api::messages::{
+            AuthenticatedChatApi as _, SingleOutboundMessage, UnsealedSendFailure,
+        };
+        use libsignal_net_chat::api::{Auth, RequestError};
+
+        let local = Self::local(account)?;
+        let skip = to_own_devices.then_some(local.device_id());
+        let target = send::service_id(name)?;
+        let time = libsignal_protocol::Timestamp::from_epoch_millis(timestamp);
+        for _ in 0..3 {
+            let encrypted = {
+                let db = self.db.lock().expect("not poisoned");
+                let devices = send::devices(&db, name, skip)?;
+                if devices.is_empty() {
+                    None
+                } else {
+                    let store = send::local_store(&db, account)?;
+                    Some(send::encrypt(&store, &local, name, &devices, plaintext, None).map_err(protocol_error)?)
+                }
+            };
+            let Some(send::Encrypted::Plain(messages)) = encrypted else {
+                // A linked device with no other devices has nobody to tell.
+                if self.fetch_sessions(chat, account, name, None, skip).await? == 0 && to_own_devices {
+                    return Ok(());
+                }
+                continue;
+            };
+            let outbound: Vec<_> = messages
+                .into_iter()
+                .map(|(device_id, registration_id, contents)| SingleOutboundMessage {
+                    device_id,
+                    registration_id,
+                    contents,
+                })
+                .collect();
+            let mismatch = if to_own_devices {
+                match Auth(chat).send_sync_message(time, &outbound, true).await {
+                    Ok(()) => return Ok(()),
+                    Err(RequestError::Other(mismatch)) => mismatch,
+                    Err(e) => return Err(CoreError::Network(format!("{:?}", e))),
+                }
+            } else {
+                match Auth(chat).send_message(target, time, &outbound, false, true).await {
+                    Ok(()) => return Ok(()),
+                    Err(RequestError::Other(UnsealedSendFailure::MismatchedDevices(mismatch))) => mismatch,
+                    Err(RequestError::Other(UnsealedSendFailure::ServiceIdNotFound)) => {
+                        return Err(CoreError::Network("no longer on Signal".into()));
+                    }
+                    Err(e) => return Err(CoreError::Network(e.to_string())),
+                }
+            };
+            self.fix_devices(
+                chat,
+                account,
+                name,
+                &mismatch.extra_devices,
+                &mismatch.missing_devices,
+                &mismatch.stale_devices,
+                skip,
+            )
+            .await?;
+        }
+        Err(CoreError::Network("the recipient's devices kept changing".into()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn fix_devices(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        account: &Account,
+        name: &str,
+        extra: &[libsignal_core::DeviceId],
+        missing: &[libsignal_core::DeviceId],
+        stale: &[libsignal_core::DeviceId],
+        skip: Option<libsignal_core::DeviceId>,
+    ) -> Result<(), CoreError> {
+        send::forget_devices(&self.db.lock().expect("not poisoned"), name, &[extra, stale].concat())?;
+        let wanted = [missing, stale].concat();
+        if !wanted.is_empty() {
+            self.fetch_sessions(chat, account, name, Some(&wanted), skip).await?;
+        }
+        Ok(())
+    }
+
+    async fn sender_certificate(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+    ) -> Result<libsignal_protocol::SenderCertificate, CoreError> {
+        use base64::Engine as _;
+        if let Some(certificate) = send::cached_certificate(&self.db.lock().expect("not poisoned")) {
+            return Ok(certificate);
+        }
+        let body = Self::get(chat, "/v1/certificate/delivery?includeE164=false").await?;
+        let bytes = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| {
+                v["certificate"]
+                    .as_str()
+                    .and_then(|c| base64::engine::general_purpose::STANDARD.decode(c).ok())
+            })
+            .ok_or_else(|| CoreError::Network("unreadable sender certificate".into()))?;
+        let certificate = libsignal_protocol::SenderCertificate::deserialize(&bytes).map_err(protocol_error)?;
+        send::cache_certificate(&self.db.lock().expect("not poisoned"), &bytes)?;
+        Ok(certificate)
+    }
+
+    async fn unauth_connection(&self) -> Result<Arc<libsignal_net::chat::ChatConnection>, CoreError> {
+        use libsignal_net::chat::{LanguageList, UnauthenticatedChatHeaders};
+        use libsignal_net::env::constants::CHAT_WEBSOCKET_PATH;
+        let mut cached = self.unauth.lock().await;
+        if let Some(connection) = cached.as_ref() {
+            return Ok(connection.clone());
+        }
+        let headers = UnauthenticatedChatHeaders {
+            languages: LanguageList::default(),
+        };
+        let connection = Arc::new(
+            self.net
+                .connect(CHAT_WEBSOCKET_PATH, Some(headers.into()), Box::new(|_| {}))
+                .await?,
+        );
+        *cached = Some(connection.clone());
+        Ok(connection)
+    }
+
+    async fn send_sealed(
+        &self,
+        chat: &libsignal_net::chat::ChatConnection,
+        account: &Account,
+        name: &str,
+        access: [u8; 16],
+        plaintext: &[u8],
+        timestamp: u64,
+    ) -> Result<(), SealedError> {
+        use std::borrow::Cow;
+
+        use libsignal_net_chat::api::keys::{DeviceSpecifier, GetPreKeysFailure, UnauthenticatedChatApi as _};
+        use libsignal_net_chat::api::messages::{
+            SealedSendFailure, SingleOutboundMessage, UnauthenticatedChatApi as _, UserBasedSendAuthorization,
+        };
+        use libsignal_net_chat::api::{RequestError, Unauth, UserBasedAuthorization};
+
+        let certificate = self.sender_certificate(chat).await?;
+        let unauth = self.unauth_connection().await?;
+        let local = Self::local(account)?;
+        let target = send::service_id(name)?;
+        let time = libsignal_protocol::Timestamp::from_epoch_millis(timestamp);
+        let network = |e: String| -> SealedError { SealedError::Core(CoreError::Network(e)) };
+        for _ in 0..3 {
+            let encrypted = {
+                let db = self.db.lock().expect("not poisoned");
+                let devices = send::devices(&db, name, None).map_err(CoreError::from)?;
+                if devices.is_empty() {
+                    None
+                } else {
+                    let store = send::local_store(&db, account)?;
+                    Some(
+                        send::encrypt(&store, &local, name, &devices, plaintext, Some(&certificate))
+                            .map_err(protocol_error)?,
+                    )
+                }
+            };
+            let Some(send::Encrypted::Sealed(messages)) = encrypted else {
+                // Keys fetched with the access key, so the server doesn't learn who asked.
+                let auth = UserBasedAuthorization::AccessKey(access);
+                let (identity, bundles) = match Unauth(&*unauth)
+                    .get_pre_keys(auth, target, DeviceSpecifier::AllDevices)
+                    .await
+                {
+                    Ok(keys) => keys,
+                    Err(RequestError::Other(GetPreKeysFailure::Unauthorized)) => return Err(SealedError::Unauthorized),
+                    Err(e) => {
+                        *self.unauth.lock().await = None;
+                        return Err(network(e.to_string()));
+                    }
+                };
+                let bundles: Vec<_> = bundles
+                    .into_iter()
+                    .map(|b| (b.device_id().expect("from the server"), b))
+                    .collect();
+                let db = self.db.lock().expect("not poisoned");
+                send::start_sessions(&send::local_store(&db, account)?, &local, name, &identity, &bundles)?;
+                continue;
+            };
+            let contents: Vec<_> = messages
+                .iter()
+                .map(|(device_id, registration_id, bytes)| SingleOutboundMessage {
+                    device_id: *device_id,
+                    registration_id: *registration_id,
+                    contents: Cow::Borrowed(bytes.as_slice()),
+                })
+                .collect();
+            let auth = UserBasedSendAuthorization::User(UserBasedAuthorization::AccessKey(access));
+            match Unauth(&*unauth)
+                .send_message(target, time, contents, auth, false, true)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(RequestError::Other(SealedSendFailure::Unauthorized)) => return Err(SealedError::Unauthorized),
+                Err(RequestError::Other(SealedSendFailure::ServiceIdNotFound)) => {
+                    return Err(network("no longer on Signal".into()));
+                }
+                Err(RequestError::Other(SealedSendFailure::MismatchedDevices(m))) => {
+                    self.fix_devices(
+                        chat,
+                        account,
+                        name,
+                        &m.extra_devices,
+                        &m.missing_devices,
+                        &m.stale_devices,
+                        None,
+                    )
+                    .await?;
+                }
+                Err(e) => {
+                    *self.unauth.lock().await = None;
+                    return Err(network(e.to_string()));
+                }
+            }
+        }
+        Err(network("the recipient's devices kept changing".into()))
     }
 }
 

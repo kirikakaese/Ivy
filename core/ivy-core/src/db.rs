@@ -65,6 +65,12 @@ const MIGRATIONS: &[&str] = &[
     -- A chat's messages are read newest first, a page at a time.
     CREATE INDEX message_by_time ON message (thread, sent_at, id);
 ",
+    "
+    -- When a contact's identity key last changed: sending waits a moment after a change, as in the Swift app.
+    ALTER TABLE identity ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0;
+    -- 0 received or sent, 1 sending, 2 failed to send.
+    ALTER TABLE message ADD COLUMN status INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 fn open(path: &Path, key_spec: &[u8], flags: OpenFlags) -> Result<Connection, CoreError> {
