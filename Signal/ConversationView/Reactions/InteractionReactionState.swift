@@ -4,37 +4,46 @@
 //
 
 import SignalServiceKit
+import SignalUI
 
-public final class InteractionReactionState: Equatable {
+final class InteractionReactionState: Equatable {
     struct EmojiCount {
         let emoji: Emoji
         let emojiVariant: String
         let count: Int
     }
 
-    let reactions: [OWSReaction]
-    let emojiReactions: [Emoji: [OWSReaction]]
+    let reactions: [ReactionRecord]
+    let emojiReactions: [Emoji: [ReactionRecord]]
     let emojiCounts: [EmojiCount]
     let localUserEmojiVariant: String?
 
     init?(interaction: TSInteraction, tx: DBReadTransaction) {
-        // No reactions on non-message interactions
-        guard let message = interaction as? TSMessage else {
+        // No reactions on non-message or uninserted interactions.
+        guard
+            let message = interaction as? TSMessage,
+            let messageId = message.sqliteRowId
+        else {
             return nil
         }
 
-        guard let localAddress = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx)?.aciAddress else {
-            owsFailDebug("missing local address")
+        let recipientStore = RecipientStore()
+        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+        guard
+            let localIdentifiers = tsAccountManager.localIdentifiers(tx: tx),
+            let localRecipient = recipientStore.fetchRecipient(serviceId: localIdentifiers.aci, transaction: tx)
+        else {
+            owsFailDebug("missing local identifiers")
             return nil
         }
 
-        let finder = ReactionFinder(uniqueMessageId: message.uniqueId)
-        let sortedReactions = finder.allReactions(transaction: tx)
-        let localUserReaction = sortedReactions.first(where: { $0.reactor == localAddress })
+        let finder = ReactionFinder(messageId: messageId)
+        let sortedReactions = finder.allReactions(tx: tx)
+        let localUserReaction = sortedReactions.first(where: { $0.reactorId == localRecipient.id })
         let localUserEmojiVariant = localUserReaction?.emoji
         let localUserEmoji = localUserEmojiVariant.flatMap { Emoji($0) }
 
-        var emojiReactions = [Emoji: [OWSReaction]]()
+        var emojiReactions = [Emoji: [ReactionRecord]]()
         // These are "partially ordered" because they are sorted in reverse
         // chronological order, but they are not sorted by frequency.
         var partiallyOrderedEmojis = [Emoji]()
@@ -55,7 +64,7 @@ public final class InteractionReactionState: Equatable {
 
         let sortedEmojiCounts = partiallyOrderedEmojis.map {
             let reactions = emojiReactions[$0].owsFailUnwrap("must exist")
-            let reactionVariant: OWSReaction
+            let reactionVariant: ReactionRecord
             if $0 == localUserEmoji {
                 reactionVariant = localUserReaction.owsFailUnwrap("must exist when localUserEmoji does")
             } else {
@@ -78,7 +87,7 @@ public final class InteractionReactionState: Equatable {
         self.localUserEmojiVariant = localUserEmojiVariant
     }
 
-    public static func ==(lhs: InteractionReactionState, rhs: InteractionReactionState) -> Bool {
+    static func ==(lhs: InteractionReactionState, rhs: InteractionReactionState) -> Bool {
         return lhs === rhs
     }
 }

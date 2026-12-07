@@ -10,6 +10,12 @@
 /* Label for forward button in media control panel */
 "ACCESSIBILITY_FORWARD_BUTTON_LABEL" = "إعادة التوجيه";
 
+/* AX hint letting a user know this button sends a sticker */
+"ACCESSIBILITY_HINT_STICKER" = "إرسال هذا المُلصَق";
+
+/* Accessibility label for a custom featured sticker of an analog clock. */
+"ACCESSIBILITY_LABEL_ANALOG_CLOCK_STICKER" = "ملصق ساعة تناظرية";
+
 /* Accessibility label for attachment. */
 "ACCESSIBILITY_LABEL_ATTACHMENT" = "الملف المُرفَق";
 
@@ -21,6 +27,9 @@
 
 /* Accessibility label for contact. Embeds: {{ the contact name }}. */
 "ACCESSIBILITY_LABEL_CONTACT_FORMAT" = "جهة الاِتصال لـ %1$@";
+
+/* Accessibility label for a custom featured sticker of a digital clock. */
+"ACCESSIBILITY_LABEL_DIGITAL_CLOCK_STICKER" = "ملصق ساعة رقمية";
 
 /* Accessibility label for media. */
 "ACCESSIBILITY_LABEL_MEDIA" = "الوسائط";
@@ -418,6 +427,9 @@
 /* Attachment error message for attachments without any data */
 "ATTACHMENT_ERROR_MISSING_DATA" = "الملف المُرفَق فارِغ.";
 
+/* Attachment error message for video attachments that are too long to send. Embeds {{ the maximum duration, e.g. '15 minutes' }}. */
+"ATTACHMENT_ERROR_VIDEO_TOO_LONG_FORMAT" = "هذا الفيديو طويل جدًا بحيث لا يمكن إرساله. قُم بتقليصه إلى %1$@ أو أقل.";
+
 /* Accessibility hint describing what you can do with the attachment button */
 "ATTACHMENT_HINT" = "اختر ملف الوسائط لإرساله.";
 
@@ -508,8 +520,14 @@
 /* Accessibility label for the 'high/standard quality' dialog. */
 "ATTACHMENT_TOOL_BUTTON_MEDIA_QUALITY_ACCESSIBILITY_LABEL" = "جودة الوسائط";
 
+/* Accessibility label for the button that mutes a video being sent. */
+"ATTACHMENT_TOOL_BUTTON_MUTE_ACCESSIBILITY_LABEL" = "كتم صوت الفيديو";
+
 /* Accessibility label for the 'pen' dialog. */
 "ATTACHMENT_TOOL_BUTTON_PEN_ACCESSIBILITY_LABEL" = "الرسم على الوسائط أو إضافة ملاحظات إليها";
+
+/* Accessibility label for the button that unmutes a video being sent. */
+"ATTACHMENT_TOOL_BUTTON_UNMUTE_ACCESSIBILITY_LABEL" = "إلغاء كتم صوت الفيديو";
 
 /* Accessibility label for the 'view one' dialog. */
 "ATTACHMENT_TOOL_BUTTON_VIEW_ONE_ACCESSIBILITY_LABEL" = "عرض لمرة واحدة";
@@ -546,6 +564,57 @@
 
 /* Title for sheet shown when tapping a voice message that has expired and is unavailable for download */
 "AUDIO_UNAVAILABLE_SHEET_TITLE" = "الرسالة الصوتية غير مُتوفِّرة";
+
+/* Accessibility label for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_FIELD_LABEL" = "كود تطبيق المصادقة";
+
+/* Instructions for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_FOOTER" = "أدخِل الكود المُكوَّن من 6 أرقام من تطبيق المصادقة لديك.";
+
+/* Message for the error sheet shown when the TOTP code is wrong. */
+"AUTHENTICATOR_APP_CODE_INCORRECT_MESSAGE" = "تحقَّق من أنّك أدخلت الكود الحالي لحسابك على سيجنال، ثمّ أعِد المحاولة.";
+
+/* Title of the error sheet shown when the TOTP code is wrong. */
+"AUTHENTICATOR_APP_CODE_INCORRECT_TITLE" = "كود غير صحيح";
+
+/* Title for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_TITLE" = "أدخِل الكود الخاص بك";
+
+/* Explains why the user should name an authenticator app for two-factor authentication. */
+"AUTHENTICATOR_APP_NAME_FOOTER" = "اختر اسمًا فريدًا لتطبيق المصادقة هذا لمساعدتك في التعرُّف عليه لاحقًا.";
+
+/* Title for the screen where the user names an authenticator app for two-factor authentication. */
+"AUTHENTICATOR_APP_NAME_TITLE" = "اختر اسمًا";
+
+/* Description for step 2 of authenticator app setup */
+"AUTHENTICATOR_APP_SETUP_COPY_KEY_DESCRIPTION" = "أو يمكنك نسخ المفتاح لإعداده يدويًا.";
+
+/* Body for the screen that explains how to setup an authenticator app. */
+"AUTHENTICATOR_APP_SETUP_DESCRIPTION" = "اتَّبِع هذه الخطوات لإعداد تطبيق المصادقة.";
+
+/* Button in step 2 of setup that opens authenticator app */
+"AUTHENTICATOR_APP_SETUP_OPEN_BUTTON" = "فتح";
+
+/* Shown when the user taps to open the authenticator, but no installed app can handle it. */
+"AUTHENTICATOR_APP_SETUP_OPEN_FAILED" = "لم يتم العثور على أي تطبيق مصادقة. يمكنك تثبيت أحد التطبيقات، أو نسخ مفتاح الإعداد إلى تطبيق المصادقة لديك بدلًا من ذلك.";
+
+/* Instructions for step 1 of authenticator setup. Embeds {{AUTHENTICATOR_APP_SETUP_STEP_1_LINK}}, which links to a list of authenticator apps. */
+"AUTHENTICATOR_APP_SETUP_STEP_1_BODY_FORMAT" = "ثبِّت %1$@ موثوق على جهازك.";
+
+/* Linked text in step 1 of authenticator setup, embedded in AUTHENTICATOR_APP_SETUP_STEP_1_BODY_FORMAT. */
+"AUTHENTICATOR_APP_SETUP_STEP_1_LINK" = "تطبيق المصادقة";
+
+/* Instructions for step 2 of authenticator app setup. */
+"AUTHENTICATOR_APP_SETUP_STEP_2_BODY" = "افتح تطبيق المصادقة بالضغط على الزر أدناه لإضافة حساب سيجنال الخاص بك.";
+
+/* Instructions for step 3 of authenticator app setup. */
+"AUTHENTICATOR_APP_SETUP_STEP_3_BODY" = "انسخ الكود المُكوَّن من 6 أرقام الذي أنشأه تطبيق المصادقة، ثمّ عُد إلى هنا للمواصلة.";
+
+/* Title for each step of authenticator app setup. Embeds {{step number}}. */
+"AUTHENTICATOR_APP_SETUP_STEP_TITLE_FORMAT" = "الخطوة %1$@";
+
+/* Title for the screen that explains how to setup an authenticator app. */
+"AUTHENTICATOR_APP_SETUP_TITLE" = "تطبيق المصادقة";
 
 /* Text prompting the user to choose a color when editing their avatar */
 "AVATAR_EDIT_VIEW_CHOOSE_A_COLOR" = "اختر لونًا";
@@ -1498,9 +1567,6 @@
 /* Label for the 'not now' button. */
 "BUTTON_NOT_NOW" = "ليس الآن";
 
-/* Label for the 'okay' button. */
-"BUTTON_OKAY" = "تم";
-
 /* Label for the 'previous' button. */
 "BUTTON_PREVIOUS" = "السابق";
 
@@ -2062,6 +2128,135 @@
 /* Tooltip highlighting the auto chat color option. */
 "CHAT_COLORS_AUTO_TOOLTIP" = "طابِق تلقائيًا اللون مع الخلفية";
 
+/* Button to choose chats to include in a chat folder. */
+"CHAT_FOLDERS_ADD_CHATS" = "إضافة دردشات";
+
+/* Chat context menu action that opens the folder selection submenu. */
+"CHAT_FOLDERS_ADD_TO_FOLDER" = "إضافة إلى المجلد";
+
+/* Toast shown after adding a chat to a folder. Embeds {{ folder name }}. */
+"CHAT_FOLDERS_ADDED_TO_FOLDER_TOAST_FORMAT" = "تمَّت الإضافة إلى \"%1$@\"";
+
+/* Name of the default chat folder, which shows every chat. */
+"CHAT_FOLDERS_ALL_CHATS" = "جميع الدردشات";
+
+/* A type of chat a chat folder can include: every group chat. */
+"CHAT_FOLDERS_CHAT_TYPE_GROUPS" = "المجموعات";
+
+/* A type of chat a chat folder can include: every 1:1 chat. */
+"CHAT_FOLDERS_CHAT_TYPE_INDIVIDUAL" = "الدردشات الفردية";
+
+/* Header for the chat types that can be included in a chat folder. */
+"CHAT_FOLDERS_CHAT_TYPES_HEADER" = "أنواع الدردشات";
+
+/* Header of the chat context submenu for choosing a folder. */
+"CHAT_FOLDERS_CHOOSE_FOLDER" = "اختر مجلدًا";
+
+/* Title for the screen that creates a new chat folder. */
+"CHAT_FOLDERS_CREATE_FOLDER_TITLE" = "إنشاء مجلد";
+
+/* Action that deletes a chat folder. */
+"CHAT_FOLDERS_DELETE_FOLDER" = "حذف المجلد";
+
+/* Title of the confirmation shown before deleting a chat folder. */
+"CHAT_FOLDERS_DELETE_FOLDER_CONFIRMATION_TITLE" = "هل ترغبُ بحذف مجلد الدردشة هذا؟";
+
+/* Action that edits a chat folder. */
+"CHAT_FOLDERS_EDIT_FOLDER" = "تعديل المجلد";
+
+/* Title for the screen that edits an existing chat folder. */
+"CHAT_FOLDERS_EDIT_FOLDER_TITLE" = "تعديل المجلد";
+
+/* Button to choose chats to exclude from a chat folder. */
+"CHAT_FOLDERS_EXCLUDE_CHATS" = "استبعاد دردشات";
+
+/* Footer for the list of chats excluded from a chat folder. */
+"CHAT_FOLDERS_EXCLUDED_CHATS_FOOTER" = "أضِف الدردشات التي تريد استبعادها من هذا المجلد.";
+
+/* Header for the list of chats excluded from a chat folder, and the title of the screen that chooses them. */
+"CHAT_FOLDERS_EXCLUDED_CHATS_HEADER" = "الاستثناءات";
+
+/* Header for the name field when creating or editing a chat folder. */
+"CHAT_FOLDERS_FOLDER_NAME_HEADER" = "اسم المجلد";
+
+/* Placeholder for the name field when creating or editing a chat folder. */
+"CHAT_FOLDERS_FOLDER_NAME_PLACEHOLDER" = "اسم المجلد";
+
+/* All Chats context menu action to open chat folder settings. */
+"CHAT_FOLDERS_FOLDER_SETTINGS" = "إعدادات المجلد";
+
+/* Chat folder setting that shows muted chats in the folder. */
+"CHAT_FOLDERS_INCLUDE_MUTED" = "تضمين الدردشات المكتومة";
+
+/* Footer for the list of chats included in a chat folder. */
+"CHAT_FOLDERS_INCLUDED_CHATS_FOOTER" = "أضِف دردشات أو أنواع دردشات لتضمينها في هذا المجلّد.";
+
+/* Header for the list of chats included in a chat folder, and the title of the screen that chooses them. */
+"CHAT_FOLDERS_INCLUDED_CHATS_HEADER" = "الدردشات المُضمَّنة";
+
+/* Chat folder context menu action to mark every chat in the folder as read. */
+"CHAT_FOLDERS_MARK_ALL_READ" = "اعتبار كل الرسائل مقروءة";
+
+/* Header for additional chat folder settings. */
+"CHAT_FOLDERS_MORE_OPTIONS_HEADER" = "خيارات أكثر";
+
+/* Chat folder context menu action to mute every chat in the folder. */
+"CHAT_FOLDERS_MUTE_ALL" = "كتم الجميع";
+
+/* Chat folder setting that hides chats without unread messages. */
+"CHAT_FOLDERS_ONLY_UNREAD" = "إظهار الدردشات غير المقروءة فقط";
+
+/* Footer for the chat folder setting that hides chats without unread messages. */
+"CHAT_FOLDERS_ONLY_UNREAD_FOOTER" = "فقط الدردشات التي تتضمّن رسائل غير مقروءة هي التي ستظهر في هذا المجلد.";
+
+/* Button in chat folder settings to add a suggested chat folder. */
+"CHAT_FOLDERS_SETTINGS_ADD_SUGGESTED_FOLDER" = "إضافة";
+
+/* Action in chat folder settings and the chat context menu to create a new chat folder. */
+"CHAT_FOLDERS_SETTINGS_CREATE_FOLDER" = "إنشاء مجلد";
+
+/* Description at the top of the chat folders settings screen. */
+"CHAT_FOLDERS_SETTINGS_DESCRIPTION" = "نظِّم دردشاتك في مجلدات وتنقَّل بينها بسرعة في قائمة الدردشة لديك.";
+
+/* Toast shown after adding a suggested chat folder. Embeds {{ folder name }}. */
+"CHAT_FOLDERS_SETTINGS_FOLDER_ADDED_TOAST_FORMAT" = "مجلد %1$@ مُضَاف";
+
+/* Header for the list of chat folders in chat folder settings. */
+"CHAT_FOLDERS_SETTINGS_FOLDERS_HEADER" = "المجلدات";
+
+/* Header for the list of suggested chat folders in chat folder settings. */
+"CHAT_FOLDERS_SETTINGS_SUGGESTED_HEADER" = "المجلدات المُقترَحة";
+
+/* Title for the chat folders settings screen. */
+"CHAT_FOLDERS_SETTINGS_TITLE" = "مجلدات الدردشة";
+
+/* Describes the suggested chat folder that shows group chats. */
+"CHAT_FOLDERS_SUGGESTED_GROUPS_DESCRIPTION" = "فقط الرسائل من الدردشات الجماعية";
+
+/* Name of the suggested chat folder that shows group chats. */
+"CHAT_FOLDERS_SUGGESTED_GROUPS_NAME" = "المجموعات";
+
+/* Describes the suggested chat folder that shows 1:1 chats. */
+"CHAT_FOLDERS_SUGGESTED_INDIVIDUAL_CHATS_DESCRIPTION" = "فقط الرسائل من الدردشات المباشرة";
+
+/* Name of the suggested chat folder that shows 1:1 chats. */
+"CHAT_FOLDERS_SUGGESTED_INDIVIDUAL_CHATS_NAME" = "الدردشات الفردية";
+
+/* Describes the suggested chat folder that shows unread chats. */
+"CHAT_FOLDERS_SUGGESTED_UNREAD_DESCRIPTION" = "الرسائل غير المقروءة من جميع الدردشات";
+
+/* Name of the suggested chat folder that shows unread chats. */
+"CHAT_FOLDERS_SUGGESTED_UNREAD_NAME" = "غير مقروءة";
+
+/* Chat folder context menu action to unmute every chat in the folder. */
+"CHAT_FOLDERS_UNMUTE_ALL" = "إلغاء كتم الصوت للجميع";
+
+/* Name shown for a chat folder whose name is empty. */
+"CHAT_FOLDERS_UNNAMED_FOLDER" = "مجلد دون اسم";
+
+/* Unread count shown on a chat folder tab when it has more than 99 unread messages or chats. */
+"CHAT_FOLDERS_UNREAD_BADGE_OVERFLOW" = "99+";
+
 /* Message shown in an action sheet when the user tries to cancel a backup. */
 "CHAT_LIST_BACKUP_PROGRESS_VIEW_BACKUP_CANCEL_CONFIRMATION_MESSAGE" = "لن يؤدي إلغاء نسختك الاحتياطية إلى حذفها. يُمكنك استئناف النسخ الاحتياطي على جهازك في أي وقت من خلال إعدادات النسخ الاحتياطي.";
 
@@ -2581,6 +2776,9 @@
 /* Context menu button title */
 "CONTEXT_MENU_REPLY" = "الرد";
 
+/* Message menu action that opens a 1:1 chat with the author to reply to their group message. */
+"CONTEXT_MENU_REPLY_PRIVATELY" = "Reply Privately";
+
 /* Context menu button title */
 "CONTEXT_MENU_SAVE_MEDIA" = "حفظ";
 
@@ -2731,18 +2929,6 @@
 /* Label for 'member label' action in conversation settings view. */
 "CONVERSATION_SETTINGS_MEMBER_TAG" = "دور العضو";
 
-/* label for 'always' option for mention notifications in conversation settings */
-"CONVERSATION_SETTINGS_MENTION_MODE_AlWAYS" = "نبِّه دومًا";
-
-/* label for 'never' option for mention notifications in conversation settings */
-"CONVERSATION_SETTINGS_MENTION_MODE_NEVER" = "لا تنبّهني إذا كانت الدردشات مكتومة";
-
-/* Title of the 'mention notification mode' action sheet. */
-"CONVERSATION_SETTINGS_MENTION_NOTIFICATION_MODE_ACTION_SHEET_TITLE" = "هل ترغبُ بتلقي الإشعارات عندما تُذكَر بالاسم في الدردشات المكتومة؟";
-
-/* label for 'mentions' cell in conversation settings */
-"CONVERSATION_SETTINGS_MENTIONS_LABEL" = "الإشارات بالاسم";
-
 /* Button to message the chat */
 "CONVERSATION_SETTINGS_MESSAGE_BUTTON" = "رسالة";
 
@@ -2800,8 +2986,29 @@
 /* Label for 'permissions' action in conversation settings view. */
 "CONVERSATION_SETTINGS_PERMISSIONS" = "الأذونات";
 
+/* Button that removes a member from a group and deletes the group's messages from their device. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_BUTTON" = "Remove and Delete Messages";
+
+/* Description in the confirmation alert shown before removing a member from a group and deleting the group's messages from their device. Embeds {{ group name }}. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_DESCRIPTION_FORMAT" = "This will delete all messages, call logs, stories, and the member list from “%1$@” on their device. The group name and who removed them will remain.";
+
+/* Title for the confirmation alert shown before removing a member from a group and deleting the group's messages from their device. Embeds {{ member name }}. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_TITLE_FORMAT" = "Remove “%1$@” and delete group messages from their device?";
+
+/* Shown when a group admin tries to remove a member and delete the group's messages from their device, but the member's devices don't support it. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_UNAVAILABLE" = "Delete messages is not available for this user.";
+
+/* Button that removes a member from a group without deleting the group's messages from their device, shown when their devices don't support deleting them. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_UNAVAILABLE_REMOVE_BUTTON" = "Remove Anyway";
+
 /* Label for 'remove from group' button in conversation settings view. */
 "CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_BUTTON" = "إزالة من المجموعة";
+
+/* Description in the 'remove from group' confirmation alert. */
+"CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_DESCRIPTION" = "They will be notified that you removed them from the group.";
+
+/* Button in the 'remove from group' confirmation alert that removes the member without deleting their group messages. */
+"CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_REMOVE_BUTTON" = "Remove";
 
 /* Format for title for 'remove from group' confirmation alert. Embeds {user to remove from the group}. */
 "CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_TITLE_FORMAT" = "هل ترغب بإزالة %1$@ من المجموعة؟";
@@ -3112,6 +3319,15 @@
 /* Toast message confirming the system contact was deleted. Embeds {{The name of the user who was deleted.}}. */
 "DELETE_CONTACT_CONFIRMATION_TOAST" = "تمَّ حذف وإزالة %1$@ من جهات اتصالك.";
 
+/* Message for a sheet confirming that the user, as a group admin, wants to delete messages for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_ADMIN_MESSAGE" = "سَيرى أعضاء المجموعة أنك قُمتَ بحذف هذه الرسائل.";
+
+/* Message for a sheet confirming that the user wants to delete their message for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_MESSAGE" = "ستُحذَف هذه الرسالة لأي شخص في الدردشة. سَيتمكنون من رؤية أنك قُمتَ بحذف رسالة.";
+
+/* Title for a sheet confirming that the user wants to delete messages for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_TITLE" = "هل ترغبُ بالحذف للجميع؟";
+
 /* Title for an action sheet button explaining that a message will be deleted. */
 "DELETE_FOR_ME_NOTE_TO_SELF_ACTION_SHEET_BUTTON_TITLE" = "حذف";
 
@@ -3124,6 +3340,12 @@
 /* Text indicating the message was remotely deleted by an admin. Embeds {{admin display name}} */
 "DELETED_BY_ADMIN" = "حذفَ المُشرِف %1$@ هذه الرسالة.";
 
+/* Title for a button in a toast shown after the user deletes messages for themselves only. */
+"DELETED_FOR_ME_TOAST_DELETE_FOR_EVERYONE_BUTTON_TITLE" = "حذف للجميع";
+
+/* Text for a toast shown after the user deletes messages for themselves only. */
+"DELETED_FOR_ME_TOAST_TEXT" = "احذف من عندي.";
+
 /* Text indicating the message was remotely deleted by its author. Embeds {{ author name }} */
 "DELETED_THIS_MESSAGE" = "حذفَ %1$@ هذه الرسالة.";
 
@@ -3132,12 +3354,6 @@
 
 /* Notification warning the user that they have been de-registered. */
 "DEREGISTRATION_NOTIFICATION" = "تمَّ تسجيل خروجك من تطبيق سيجنال على هذا الجهاز.";
-
-/* Button that lets users re-register using the same phone number. */
-"DEREGISTRATION_REREGISTER_BUTTON" = "إعادة-التسجيل";
-
-/* Title for prompt that lets users re-register using the same phone number. */
-"DEREGISTRATION_REREGISTER_PROMPT_TITLE" = "هل ترغبُ بإعادة تسجيل رقم الهاتف هذا؟";
 
 /* Label warning the user that they have been de-registered. */
 "DEREGISTRATION_WARNING" = "هذا الجهاز لم يَعُد مُسجلًا. هذا على الأرجح بسبب قيامك بتسجيل رقم هاتفك على سيجنال باستخدام جهازٍ مختلف.";
@@ -3202,18 +3418,6 @@
 /* The title for the device transfer 'choice' view 'transfer' option when linking a device */
 "DEVICE_TRANSFER_CHOICE_TRANSFER_LINKED_TITLE" = "انقل من جهاز آيباد آخر";
 
-/* An error indicating that the other device closed signal mid-transfer and it could not complete */
-"DEVICE_TRANSFER_ERROR_BACKGROUNDED" = "تعذّر إتمام عملية النقل. احرص على إبقاء تطبيق سيجنال مفتوح في كلا الجهازين ثمَّ حاوِل مرّة أخرى.";
-
-/* An error indicating that something went wrong with the transfer and it could not complete */
-"DEVICE_TRANSFER_ERROR_GENERIC" = "تعذّر إتمام عملية النقل. احرص على أن تكون أجهزتكَ بالقُرب من بعضها البعض ثمَّ حاوِل مرّة أخرى.";
-
-/* An error indicating that the user does not have enough free space on their device to complete the transfer */
-"DEVICE_TRANSFER_ERROR_NOT_ENOUGH_SPACE" = "لا توجد مساحة خالية بشكلٍ كافٍ لإتمام النقل.";
-
-/* An error indicating the user must update their device before trying to transfer. */
-"DEVICE_TRANSFER_ERROR_UNSUPPORTED_VERSION" = "قُم بالتحديث إلى آخر إصدار مِن سيجنال ثم حاوِل مرّة أُخرى.";
-
 /* Body of the device transfer screen for pairing a new device, from the new device */
 "DEVICE_TRANSFER_PAIR_NEW_DEVICE_MESSAGE" = "لنقل حسابك، قُم بربط هذا الجهاز بجهازك القديم";
 
@@ -3225,12 +3429,6 @@
 
 /* Title of the device transfer screen for pairing a new device, from the old device */
 "DEVICE_TRANSFER_PAIR_OLD_DEVICE_TITLE" = "الربط بجهازك القديم";
-
-/* The explanation on the view that shows receiving progress */
-"DEVICE_TRANSFER_RECEIVING_EXPLANATION" = "أبقي الجهازين بالقرب من بعضهما البعض. لا تقُم بإيقاف تشغيل أيًا مِنهُما وحافِظ على سيجنال مفتوحًا. عمليات النقل مُشفَّرة من طرف لطرف.";
-
-/* The title on the view that shows receiving progress */
-"DEVICE_TRANSFER_RECEIVING_TITLE" = "جارٍ استقبال البيانات";
 
 /* Description in the progress view displayed during device transfer finalization. */
 "DEVICE_TRANSFER_STATUS_DEVICE_FINISHING" = "جارٍ إنهاء النقل…";
@@ -3850,6 +4048,24 @@
 /* Description for error sheet that says the user can no longer take this action because the group has ended. */
 "END_GROUP_ACTION_ERROR" = "هذا الإجراء غير متوفر لأنه تمَّ إنهاء المجموعة.";
 
+/* Button that ends a group and deletes its messages for all members. */
+"END_GROUP_AND_DELETE_MESSAGES_BUTTON" = "End Group and Delete Messages";
+
+/* Description in the confirmation before ending a group and deleting its messages for all members. */
+"END_GROUP_AND_DELETE_MESSAGES_DESCRIPTION" = "This will remove the group’s messages, call logs, stories, and member list for all members. The group name and who ended the group will remain.";
+
+/* Title of the confirmation before ending a group and deleting its messages for all members. Embeds {{ group name }}. */
+"END_GROUP_AND_DELETE_MESSAGES_TITLE_FORMAT" = "End “%1$@” and delete the group messages for everybody?";
+
+/* Button that ends a group and deletes its messages for the members whose devices support it. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_CONTINUE_BUTTON" = "Delete Messages Anyway";
+
+/* Description in the sheet listing group members whose devices can't delete the group's messages. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_DESCRIPTION" = "Delete messages is not available for some group members. Delete messages for everybody else?";
+
+/* Title of the sheet listing group members whose devices can't delete the group's messages. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_TITLE" = "Some members cannot delete messages";
+
 /* Label for a banner in group settings indicating that the group has been ended */
 "END_GROUP_BANNER_LABEL" = "أُغلِقت هذه المجموعة.";
 
@@ -3870,6 +4086,9 @@
 
 /* End group confirmation title for a specific group. Embeds {{ group name }} */
 "END_GROUP_LABEL_SPECIFIC" = "هل ترغبُ بإنهاء \"%1$@\"؟";
+
+/* Description in the sheet that offers to end a group, with or without deleting its messages. */
+"END_GROUP_WITH_DELETE_OPTION_DESCRIPTION" = "Members will no longer be able to send messages or start calls in the group. They will be notified that you ended the group.";
 
 /* Label explaining that an entered 'Recovery Key' is incorrect. */
 "ENTER_ACCOUNT_ENTROPY_POOL_VIEW_INCORRECT_AEP_LABEL" = "مفتاح الاستعادة خاطئ";
@@ -4624,6 +4843,9 @@
 /* Message indicating that the local user was removed from the group by an unknown user. */
 "GROUP_LOCAL_USER_REMOVED_BY_UNKNOWN_USER" = "تمَّت إزالتك من المجموعة.";
 
+/* Message indicating that the local user was removed from the group by another user, who also deleted the group's messages from the local user's device. Embeds {{remote user name}}. */
+"GROUP_LOCAL_USER_REMOVED_WITH_DATA_DELETION_BY_REMOTE_USER_FORMAT" = "قام %1$@ بإزالتك وحذف رسائل المجموعة على جهازك.";
+
 /* Message indicating that the local user's request to join the group was approved. */
 "GROUP_LOCAL_USER_REQUEST_APPROVED" = "تمَّت الموافقة على طلب انضمامك إلى المجموعة.";
 
@@ -4711,6 +4933,9 @@
 /* Title for the group name view. */
 "GROUP_NAME_VIEW_TITLE" = "اسم المجموعة";
 
+/* Bottom bar label for group chats the local user is not a member of */
+"GROUP_NOT_MEMBER_BOTTOM_PANEL_LABEL" = "لا يمكنك إرسال رسائل إلى هذه المجموعة لأنك لست عضوًا فيها.";
+
 /* Message indicating that a remote user has accepted their invite. Embeds {{remote user name}}. */
 "GROUP_REMOTE_USER_ACCEPTED_INVITE_FORMAT" = "قَبِلَ %1$@ الدعوة إلى المجموعة.";
 
@@ -4771,6 +4996,12 @@
 /* Message indicating that the remote user was removed from the group. Embeds {{ %1$@ user who removed the user, %2$@ user who was removed}}. */
 "GROUP_REMOTE_USER_REMOVED_FROM_GROUP_BY_REMOTE_USER_FORMAT" = "قامَ %1$@ بإزالة %2$@.";
 
+/* Message shown to group admins indicating that the local user removed a remote user from the group and deleted the group's messages from that user's device. Embeds {{remote user name}}. */
+"GROUP_REMOTE_USER_REMOVED_WITH_DATA_DELETION_BY_LOCAL_USER_FORMAT" = "You removed %1$@ and erased the group messages on their device.";
+
+/* Message shown to group admins indicating that a remote user removed another remote user from the group and deleted the group's messages from that user's device. Embeds {{ %1$@ user who removed the user, %2$@ user who was removed}}. */
+"GROUP_REMOTE_USER_REMOVED_WITH_DATA_DELETION_BY_REMOTE_USER_FORMAT" = "%1$@ removed %2$@ and erased the group messages on their device.";
+
 /* Message indicating that a remote user's request to join the group was approved by the local user. Embeds {{requesting user name}}. */
 "GROUP_REMOTE_USER_REQUEST_APPROVED_BY_LOCAL_USER_FORMAT" = "وافقتَ على طلب الانضمام إلى المجموعة من طرف %1$@.";
 
@@ -4813,6 +5044,9 @@
 /* The title for the 'group requests and invites' view. */
 "GROUP_REQUESTS_AND_INVITES_VIEW_TITLE" = "الطلبات والدعوات";
 
+/* Label for a banner in group settings shown when the local user is not a member of the group */
+"GROUP_SETTINGS_NOT_MEMBER_BANNER_LABEL" = "لست عضوًا في هذه المجموعة.";
+
 /* Name for a group story on the stories list. Embeds {author's name}, {group name} */
 "GROUP_STORY_NAME_FORMAT" = "%1$@ إلى %2$@";
 
@@ -4845,6 +5079,12 @@
 
 /* Error indicating a send failure due to the group being terminated. */
 "GROUP_TERMINATED_MESSAGE_SEND_ERROR" = "لا يمكنك إرسال رسائل لأن المجموعة أُغلِقت.";
+
+/* Message indicating that the group was terminated by the local user, who also deleted the group's messages. */
+"GROUP_TERMINATED_WITH_DATA_DELETION_BY_LOCAL_USER" = "You ended the group and deleted the group messages.";
+
+/* Message indicating that the group was terminated by a remote user, who also deleted the group's messages from the local user's device. Embeds {{ user who terminated the group }}. */
+"GROUP_TERMINATED_WITH_DATA_DELETION_BY_OTHER_USER" = "%1$@ ended the group and deleted the group messages.";
 
 /* Info message indicating that the group was updated by an unknown user. */
 "GROUP_UPDATED" = "تَّم تحديث المجموعة.";
@@ -5008,6 +5248,15 @@
 /* An explanation of why the user cannot be removed on a linked device. */
 "HIDE_RECIPIENT_IMPOSSIBLE_BECAUSE_SYSTEM_CONTACT_ACTION_SHEET_EXPLANATION" = "هذا الشخص محفوظ في جهات اتصالك. احذفه من جهات اتصالك على هاتفك وحاوِل مرّة أخرى.";
 
+/* Displayed on Calls tab when the screen is large (eg iPad) and is split into two columns and nothing is selected. */
+"HOME_CALLS_TAB_PLACEHOLDER" = "اضغط على %1$@ لبدء مكالمة صوتية أو فيديو جديدة.";
+
+/* Displayed on Chats tab when the screen is large (eg iPad) and is split into two columns and no chat is selected. */
+"HOME_CHATS_TAB_PLACEHOLDER" = "اختر محادثة أو اضغط على %1$@ لبدء المراسلة.";
+
+/* Displayed on Stories tab when screen is large (eg iPad) and is split into two columns. */
+"HOME_STORIES_TAB_PLACEHOLDER" = "اضغط لعرض قصة.";
+
 /* Label for 'archived conversations' button. */
 "HOME_VIEW_ARCHIVED_CONVERSATIONS" = "الدردشات المؤرشفة";
 
@@ -5052,6 +5301,9 @@
 
 /* Title for the conversation list's backup subscription not found locally context menu action. */
 "HOME_VIEW_TITLE_BACKUP_SUBSCRIPTION_NOT_FOUND_LOCALLY" = "تعذَّر العثور على اشتراك النسخ الاحتياطي";
+
+/* Title for the 'donate' action in the context menu of the settings button on home view tabs. */
+"HOME_VIEW_TITLE_DONATE" = "تبرَّع";
 
 /* Title for the conversation list's failed to backup context menu action. */
 "HOME_VIEW_TITLE_FAILED_TO_BACKUP" = "تعذَّر إتمام عملية النسخة الاحتياطية.";
@@ -5534,7 +5786,10 @@
 "LINKED_DEVICES_TITLE" = "الأجهزة المُرتبِطة";
 
 /* Alert Title */
-"LINKING_DEVICE_FAILED_TITLE" = "فشل ربط الجهاز";
+"LINKING_DEVICE_FAILED_TITLE" = "تعذَّر ربط الجهاز";
+
+/* Shown when trying to link a device to an account but that device is out of date and must first update its version of Signal. */
+"LINKING_DEVICE_OUT_OF_DATE" = "جهازك الآخر يستخدم إصدار قديم من تطبيق سيجنال. تحتاج إلى تحديث سيجنال على هذا الجهاز قبل أن تتمكّن من ربطه.";
 
 /* Progress label when the message loading has nearly completed during the device linking process */
 "LINKING_SYNCING_FINALIZING" = "جارٍ الانتهاء من نقل الرسائل…";
@@ -5770,6 +6025,9 @@
 /* Accessibility prefix for member labels. */
 "MEMBER_LABEL_AX_PREFIX" = "دور العضو: ";
 
+/* Accessibility label for the button that clears the member label text and emoji. */
+"MEMBER_LABEL_CLEAR_BUTTON_ACCESSIBILITY_LABEL" = "مسح الدور";
+
 /* Button label on action sheet when attempting to change the group attributes access to 'administrator' and then continue */
 "MEMBER_LABEL_CLEAR_CHANGE_PERMISSION_CONTINUE" = "تغيير الأذن";
 
@@ -5781,6 +6039,9 @@
 
 /* Text for a button to set a member label */
 "MEMBER_LABEL_EDIT" = "تعديل دورك";
+
+/* Accessibility label for the button that chooses an emoji for a member label. */
+"MEMBER_LABEL_EMOJI_BUTTON_ACCESSIBILITY_LABEL" = "اختيار الإيموجي";
 
 /* Error indicating member label could not save. */
 "MEMBER_LABEL_FAIL_TO_SAVE" = "تعذَّر حفظ دور العضو";
@@ -5821,17 +6082,11 @@
 /* Title for a view where users can edit and preview their member label. */
 "MEMBER_LABEL_VIEW_TITLE" = "دور العضو";
 
-/* A one-time confirmation that you, as an admin, want to delete for everyone */
-"MESSAGE_ACTION_ADMIN_DELETE_FOR_EVERYONE_CONFIRMATION" = "سيرى أعضاء المجموعة الذين يستخدمون آخر الإصدارات من سيجنال أنك حذفت هذه الرسائل.";
-
 /* Action sheet button title */
 "MESSAGE_ACTION_COPY_TEXT" = "نسخ نصّ الرسالة";
 
 /* The title for the action that deletes a message for all users in the conversation. */
 "MESSAGE_ACTION_DELETE_FOR_EVERYONE" = "حذف للجميع";
-
-/* A one-time confirmation that you want to delete for everyone */
-"MESSAGE_ACTION_DELETE_FOR_EVERYONE_CONFIRMATION" = "ستُحذَف هذه الرسالة لأي شخص في هذه الدردشة إن كان يستخدم إصدار حديث مِن سيجنال. سيكون بمقدوره رؤية أنك قد حذفت رسالة.";
 
 /* The title for the action sheet asking who the user wants to delete the message for. */
 "MESSAGE_ACTION_DELETE_FOR_TITLE" = "من هم الأشخاص الذين تريد حذف هذه الرسالة لديهم؟";
@@ -6739,6 +6994,33 @@
 /* Title of the 'onboarding splash' view. */
 "ONBOARDING_SPLASH_TITLE" = "حافِظ على خصوصيتك أينما كُنت.\nكُن على طبيعتك في كل رسالة.";
 
+/* Description for the screen asking the user to enter the 6-digit code from their authenticator app during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_AUTHENTICATOR_CODE_BODY" = "للمتابعة، أدخِل الكود المُكوَّن من 6 أرقام من تطبيق المصادقة الخاص بك.";
+
+/* Accessibility label for the field where the user enters the code from their authenticator app */
+"ONBOARDING_TWO_FACTOR_AUTH_AUTHENTICATOR_CODE_FIELD_LABEL" = "كود تطبيق المصادقة";
+
+/* Subtitle for action to verify with an authenticator as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_AUTHENTICATOR_APP_BODY" = "أدخِل الكود أحادي الاستخدام المُنشَأ بواسطة تطبيق المصادقة الخاص بك.";
+
+/* Title for action to verify with an authenticator as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_AUTHENTICATOR_APP_TITLE" = "تطبيق المصادقة";
+
+/* Description for the 2fa screens shown during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_BODY" = "اختر طريقة أدناه للتحقُّق من حسابك.";
+
+/* Subtitle for action to verify with a passkey as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_PASSKEY_BODY" = "اضغط لاستخدام البصمة البيومترية المحفوظة أو مفتاح مرور FIDO2 الخاص بك";
+
+/* Title for action to verify with a passkey as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_PASSKEY_TITLE" = "مفتاح المرور";
+
+/* Description for the screen asking the user to verify their account with a passkey during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_PASSKEY_BODY" = "للمتابعة، تحقَّق من حسابك باستخدام مفتاح المرور الخاص بك.";
+
+/* Title for the 2fa screens shown during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_TITLE" = "المصادقة الثنائية";
+
 /* Label for the link that lets users change their phone number in the onboarding views. */
 "ONBOARDING_VERIFICATION_BACK_LINK" = "هل هو رقم غير صحيح؟";
 
@@ -6823,17 +7105,29 @@
 /* Title of prompt notifying registration without restore completed on the new device. */
 "OUTGOING_DEVICE_REGISTRATION_COMPLETE_TITLE" = "تمَّ التسجيل بنجاح";
 
-/* Body of prompt notifying restore failed. */
-"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_BODY" = "تحتوي رسالة الاستعادة من الجهاز الآخر على بيانات خاطئة أو منتهية الصلاحية.  يُرجى المُحاولة مرّة أخرى.";
+/* Body of prompt notifying connection failure during restore. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_CONNECTION_BODY" = "Signal couldn’t connect to your other device. Check your connection and try again.";
 
-/* Title of prompt notifying restore failed. */
-"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_TITLE" = "فشلت الاستعادة";
+/* Title of prompt notifying connection failure during restore. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_CONNECTION_TITLE" = "Couldn’t Connect";
+
+/* Body of prompt notifying restore failed. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_BODY" = "Your Signal account couldn’t be transferred.";
+
+/* Title of prompt notifying transfer failed. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_TRANSFER_TITLE" = "Couldn’t Transfer";
 
 /* Body of prompt notifying restore failed for unknown reasons. */
 "OUTGOING_DEVICE_REGISTRATION_UNKNOWN_ERROR_BODY" = "حدث خطأ غير معروف. يُرجى المحاولة من جديد.";
 
 /* Title of prompt notifying restore failed for unknown reasons. */
 "OUTGOING_DEVICE_REGISTRATION_UNKNOWN_ERROR_TITLE" = "خطأ غير معروف";
+
+/* Body of prompt notifying that Signal is out of date on the other device. */
+"OUTGOING_DEVICE_REGISTRATION_UPDATE_OTHER_DEVICE" = "Your other device is running an old version of Signal. You need to update Signal on that device before you can transfer.";
+
+/* Body of prompt notifying that Signal is out of date on this device. */
+"OUTGOING_DEVICE_REGISTRATION_UPDATE_THIS_DEVICE" = "This device is running an old version of Signal. You need to update Signal on this device before you can transfer.";
 
 /* Action button to backup before continuing. */
 "OUTGOING_DEVICE_RESTORE_BACKUP_PROMPT_BACKUP_ACTION" = "إنشاء نسخة احتياطية الآن";
@@ -6915,6 +7209,27 @@
 
 /* Title for sheet shown when tapping oversized text that has expired and is unavailable for download */
 "OVERSIZE_TEXT_UNAVAILABLE_SHEET_TITLE" = "الرسالة الكاملة غير مُتوفِّرة";
+
+/* Description introducing passkeys. Followed by a 'Learn more' link. */
+"PASSKEY_EDUCATION_BODY" = "باستخدام مفاتيح المرور، يمكنك بسهولة إضافة طبقة حماية ثانية وآمنة لحسابك. يمكن لمفاتيح المرور استخدام البيانات البيومترية لجهازك أو مفتاح أمان متوافق مع نظام FIDO2.";
+
+/* Bullet point explaining that passkeys can be added or removed. */
+"PASSKEY_EDUCATION_BULLET_MANAGE" = "أضِف مفاتيح المرور أو قُم بإزالتها في أي وقت.";
+
+/* Bullet point explaining that a passkey can be given a name. */
+"PASSKEY_EDUCATION_BULLET_NAME" = "أضِف اسمًا توضيحيًا لمفتاح المرور الخاص بك لتسهيل التعرُّف عليه";
+
+/* Bullet point explaining where a passkey is stored. */
+"PASSKEY_EDUCATION_BULLET_STORAGE" = "استخدِم البيانات البيومترية لجهازك أو مفتاح أمان FIDO2 لحفظ مفتاح المرور الخاص بك.";
+
+/* Link at the end of the view introducing passkeys. */
+"PASSKEY_EDUCATION_LEARN_MORE" = "اعرف المزيد";
+
+/* Button on a view introducing passkeys that starts setting up a passkey. */
+"PASSKEY_EDUCATION_SET_UP_BUTTON" = "إعداد مفتاح المرور";
+
+/* Title for a view introducing passkeys. */
+"PASSKEY_EDUCATION_TITLE" = "مفاتيح المرور";
 
 /* The name of the Signal app, used as the title for an entry in a user's password manager for their Signal Recovery Key. Should be localized with the same value as the app's name in the iOS App Store. */
 "PASSWORD_MANAGER_SIGNAL_APP_NAME" = "سيجنال - تطبيق مراسلة يحترم الخصوصية";
@@ -7702,6 +8017,9 @@
 /* Button that lets user mark another user's identity as verified. */
 "PRIVACY_VERIFY_BUTTON" = "تحديد كتمَّ التحقُّق منه";
 
+/* Toast shown in a group chat when the author of a message does not support receiving private replies. */
+"PRIVATE_REPLY_RECIPIENT_UNSUPPORTED" = "This person is on a version of Signal that does not support private replies";
+
 /* Button to add a new viewer on the 'private story settings' view */
 "PRIVATE_STORY_SETTINGS_ADD_VIEWER_BUTTON" = "إضافة مُشاهِدين";
 
@@ -7873,17 +8191,20 @@
 /* Message for an action sheet telling users how to use quick restore, when trying to open an external quick restore URL. */
 "QUICK_RESTORE_URL_OPENED_ACTION_SHEET_EXTERNAL_URL_MESSAGE" = "لنقل هذا الحساب إلى حساب جديد، انقر على \"متابعة\" وامسح كود الـ QR باستخدام كاميرا سيجنال. تأكَّد من مسح كود الـ QR الصادر مباشرةً من سيجنال فقط.";
 
-/* Label to show above a sticker used to reply to a message */
-"QUOTE_REPLY_STICKER" = "الرد";
-
 /* Accessibility label stating the author of the message to which you are replying. Embeds: {{ the author of the message to which you are replying }} {{ original message }}. */
 "QUOTED_REPLY_ACCESSIBILITY_LABEL_FORMAT" = "ردًا على %1$@. %2$@";
+
+/* Header of a quoted message in a private reply, a 1:1 reply to a message from a group. Embeds {{ %1$@ the quoted message's author name, or 'You' }} and {{ %2$@ the name of the group the quoted message is from }}. */
+"QUOTED_REPLY_AUTHOR_AND_GROUP_FORMAT" = "%1$@ · %2$@";
 
 /* Indicates the author of a quoted message. Embeds {{the author's name or phone number}}. */
 "QUOTED_REPLY_AUTHOR_INDICATOR_FORMAT" = "%1$@";
 
 /* Footer label that appears below quoted messages when the quoted content was not derived locally. When the local user doesn't have a copy of the message being quoted, e.g. if it had since been deleted, we instead show the content specified by the sender. */
 "QUOTED_REPLY_CONTENT_FROM_REMOTE_SOURCE" = "لم يُعثَر على الرسالة الأصلية.";
+
+/* Footer label below a quoted message in a private reply (a 1:1 reply to a message from a group), and toast shown when tapping it, when neither the original message nor its group is on this device. */
+"QUOTED_REPLY_ORIGINAL_MESSAGE_AND_GROUP_NOT_FOUND" = "Original message and group not found.";
 
 /* Toast alert text shown when tapping on a quoted message which we cannot scroll to because the local copy of the message was since deleted. */
 "QUOTED_REPLY_ORIGINAL_MESSAGE_DELETED" = "لم تَعُد الرسالة الأصلية مُتوفِّرة.";
@@ -8284,6 +8605,15 @@
 /* Description for the 'Signal Login' screen. */
 "REGISTRATION_SIGNAL_LOGIN_BODY" = "أدخِل مُعرِّف الحساب المتبوع بمفتاح الاستعادة الخاص بك لاسترجاع حسابك.";
 
+/* Message for prompt asking to confirm saved Signal Login information. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_MESSAGE" = "You will be prompted to sign in with your Signal Login next. Make sure you’ve saved or copied these details. Signal will not be able to help you recover your account.";
+
+/* Action on Signal Login confirmation prompt asking to display login info again. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_SHOW_AGAIN_ACTION" = "Show login info again";
+
+/* Title of prompt asking to confirm saved Signal Login information. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_TITLE" = "Confirm your login info is saved";
+
 /* Label above the partially hidden account ID on the 'Signal Login details' screen. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_ACCOUNT_LABEL" = "الحِساب";
 
@@ -8302,8 +8632,32 @@
 /* Button on the 'Signal Login details' screen to save the Signal Login to a password manager. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_BUTTON" = "حفظ في مدير كلمات المرور";
 
+/* Message for prompt confirming the user wants to save their Signal Login to a password manager. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_MESSAGE" = "Only store your Signal Login in a password manager that you trust is secure. Signal does not make a recommendation on which password manager is right for you.";
+
+/* Title for prompt confirming the user wants to save their Signal Login to a password manager. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_TITLE" = "Save to Password Manager?";
+
+/* Title for error prompt when saved password wasn't found or failed to save. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_MESSAGE" = "Your login info could not be saved. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password wasn't found or failed to save. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_TITLE" = "Error Saving Signal Login";
+
 /* Title text for the 'Signal Login details' screen shown after purchasing a Signal Login. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_TITLE" = "Signal Login الخاص بك";
+
+/* Message for error prompt when saved password flow is cancelled. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_MESSAGE" = "Cancelled saving Signal Login information. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password flow is cancelled. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_TITLE" = "Cancelled Saving Signal Login";
+
+/* Message for error prompt when saved password doesn't match the one being saved. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_MESSAGE" = "Your login info could not be confirmed. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password doesn't match the one being saved. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_TITLE" = "Error Confirming Signal Login";
 
 /* Button on the Signal Login card on the 'Signal Login details' screen to show the full account ID and recovery key. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_VIEW_DETAILS_BUTTON" = "عرض التفاصيل";
@@ -8334,6 +8688,12 @@
 
 /* Button on the 'Signal Login' details sheet to save the login details as a PDF. */
 "REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_AS_PDF_BUTTON" = "حفظ بصيغة PDF";
+
+/* Message above the recovery key on the 'Save Signal Login' details sheet. */
+"REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_LOGIN_MESSAGE" = "Store your Signal Login somewhere safe and secure. Never share your login info with anyone.";
+
+/* Title above the recovery key on the 'Save Signal Login' details sheet. */
+"REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_LOGIN_TITLE" = "Save Your Signal Login";
 
 /* Title for the sheet showing the accountID and recovery key of a Signal Login. */
 "REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_TITLE" = "Signal Login";
@@ -8457,6 +8817,9 @@
 
 /* A message that displays when you joined a call on two devices and mute one from the other. */
 "REMOTE_MUTE_TOAST_YOU_MUTED_YOURSELF" = "كتمتَ صوتك من جهازٍ آخر.";
+
+/* Description of how and why Signal iOS uses Touch ID/Face ID/Phone Passcode to remove a two-factor authentication method. */
+"REMOVE_MFA_AUTHENTICATION_REASON" = "Authenticate to remove two-factor authentication method";
 
 /* Accessibility label for a button that removes the preview from a drafted message. */
 "REMOVE_PREVIEW" = "إزالة المعاينة";
@@ -8754,6 +9117,57 @@
 
 /* Label for button on lock screen that lets users unlock Signal. */
 "SCREEN_LOCK_UNLOCK_SIGNAL" = "فتح قفل سيجنال";
+
+/* Title for a button in a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_BLOCKED_TOAST_OPTIONS_BUTTON_TITLE" = "الخيارات";
+
+/* Text for a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_BLOCKED_TOAST_TEXT" = "تمَّ منع التقاط صورة الشاشة عن طريق إعداد \"حظر مساعد الذكاء الاصطناعي الخاص بـ Siri\"";
+
+/* Title for a button in a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_ALLOW_BUTTON_TITLE" = "السماح لمساعد Siri AI";
+
+/* Message for a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_MESSAGE" = "إذا تم السماح بذلك، فيمكن لمساعد الذكاء الاصطناعي الخاص بـ Siri مسح محتوى سيجنال تلقائيًا واستخدامه في ميزات قد لا تكون خاصة.";
+
+/* Title for a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_TITLE" = "هل ترغبُ بالسماح لمساعد Siri AI؟";
+
+/* Text for a toast shown after disabling screenshot blocking for ten minutes. */
+"SCREENSHOT_BLOCKING_DISABLED_TEN_MINUTES_TOAST_TEXT" = "تمَّ إيقاف \"حظر مساعد الذكاء الاصطناعي الخاص بـ Siri\" لمدة 10 دقائق";
+
+/* Text for a toast shown after disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLED_TOAST_TEXT" = "تمَّ إيقاف \"مساعد Siri AI\"";
+
+/* Title for a button that disables screenshot blocking, in a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_DISABLE_BUTTON_TITLE" = "إيقاف \"مساعد Siri AI\"";
+
+/* Title for a button that temporarily disables screenshot blocking, in a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_DISABLE_TEN_MINUTES_BUTTON_TITLE" = "إيقاف لمدة 10 دقائق";
+
+/* Message for a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_MESSAGE" = "يمنع هذا مساعد الذكاء الاصطناعي الخاص بـ Siri من مسح محتوى سيجنال تلقائيًا. كما يمنعك أيضًا من التقاط لقطات شاشة داخل التطبيق وفي مُبدِّل التطبيقات.";
+
+/* Title for a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_TITLE" = "\"حظر مساعد Siri AI\" قيد التشغيل";
+
+/* Option disabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_DISABLED_OPTION" = "غير مُشغَّل";
+
+/* Option temporarily disabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_DISABLED_TEN_MINUTES_OPTION" = "إيقاف لمدة 10 دقائق";
+
+/* Option enabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_ENABLED_OPTION" = "مُشغَّل";
+
+/* Title for the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_TITLE" = "حظر مساعد الذكاء الاصطناعي الخاص بـ Siri";
+
+/* Label for the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_TITLE" = "حظر مساعد الذكاء الاصطناعي الخاص بـ Siri";
+
+/* Footer for the screenshot blocking section of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_SECTION_FOOTER" = "منع مساعد الذكاء الاصطناعي الخاص بـ Siri من مسح محتوى سيجنال. سَيؤدي هذا أيضًا إلى منعك من أخذ لقطات شاشة داخل التطبيق وفي مُبدِّل التطبيقات.";
 
 /* Placeholder text indicating the user can search for contacts by name, username, or phone number. */
 "SEARCH_BY_NAME_OR_USERNAME_OR_NUMBER_PLACEHOLDER_TEXT" = "اسم، أو اسم مُستخدِم، أو رقم";
@@ -9064,12 +9478,6 @@
 /* The title for the app icon section in the appearance settings. */
 "SETTINGS_APPEARANCE_APP_ICON" = "أيقونة التطبيق";
 
-/* Footer for avatar section in appearance settings */
-"SETTINGS_APPEARANCE_AVATAR_FOOTER" = "إظهار صور جهات اتصال الهاتف إذا كانت متوفرة.";
-
-/* Title for switch to toggle preference between contact and profile avatars */
-"SETTINGS_APPEARANCE_AVATAR_PREFERENCE_LABEL" = "استخدام صور جهات اتصال الهاتف";
-
 /* The title for the theme section in the appearance settings. */
 "SETTINGS_APPEARANCE_THEME_TITLE" = "النمط";
 
@@ -9078,6 +9486,12 @@
 
 /* Format string for the default 'Note' sound. Embeds the system {{sound name}}. */
 "SETTINGS_AUDIO_DEFAULT_TONE_LABEL_FORMAT" = "%1$@ (افتراضي)";
+
+/* Setting for enabling & disabling sticker and gif autoplay. */
+"SETTINGS_AUTOPLAY_STICKERS_GIFS" = "Autoplay Stickers and GIFs";
+
+/* Footer for setting for enabling & disabling sticker and gif autoplay. */
+"SETTINGS_AUTOPLAY_STICKERS_GIFS_FOOTER" = "When turned on, stickers and GIFs will play automatically.";
 
 /* Label for the 'backups' section of app settings. */
 "SETTINGS_BACKUPS" = "النسخ الاحتياطية";
@@ -9142,6 +9556,9 @@
 /* Title for the 'chats' link in settings. */
 "SETTINGS_CHATS" = "الدردشات";
 
+/* Footer for the chat folders row in chats settings. */
+"SETTINGS_CHATS_CHAT_FOLDERS_FOOTER" = "أنشِئ مجلدات لمجموعات مختلفة من الدردشات وانتقل بينها بسرعة.";
+
 /* Title for a button in Chats settings that starts exporting the user's chat history. */
 "SETTINGS_CHATS_EXPORT_BUTTON" = "تصدير الدردشات";
 
@@ -9180,6 +9597,15 @@
 
 /* Title for a progress modal shown while the user's chat history is being exported. */
 "SETTINGS_CHATS_EXPORT_PROGRESS_TITLE" = "جارٍ تصدير الدردشة…";
+<<<<<<< HEAD
+=======
+
+/* Footer below the switch in Chats settings that chooses between contact photos from the phone's address book and Signal profile photos. */
+"SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_FOOTER" = "تفضيل صور جهات الاتصال من دفتر العناوين لديك إن توفّرت.";
+
+/* Label for the switch in Chats settings that, when on, shows contact photos from the phone's address book instead of Signal profile photos. */
+"SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_LABEL" = "تفضيل صور دفتر العناوين";
+>>>>>>> upstream/8.40.0.2047
 
 /* No comment provided by engineer. */
 "SETTINGS_CLEAR_HISTORY" = "إزالة سجل الدردشة";
@@ -9454,8 +9880,7 @@
 /* Explanation for the button that resets all notification settings. */
 "SETTINGS_NOTIFICATIONS_RESET_FOOTER" = "إعادة تعيين إعدادات الإشعارات إلى الوضع الافتراضي، بما في ذلك الإعدادات المُخصَّصة لدردشاتك";
 
-/* Label for the switch controlling whether reminders about unread messages are shown.
-   Label for the switch controlling whether reminders about unread messages in muted chats are shown. */
+/* Label for the switch controlling whether reminders about unread messages in muted chats are shown */
 "SETTINGS_NOTIFICATIONS_UNREAD_REMINDERS" = "تذكيرات عدم القراءة";
 
 /* Explanation for the switch controlling whether reminders about unread messages are shown in this chat while it is muted. */
@@ -10064,6 +10489,15 @@
 /* No comment provided by engineer. */
 "SETTINGS_SCREEN_SECURITY" = "إخفاء الشاشة في مُبدِّل التطبيقات";
 
+/* Message for a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_MESSAGE" = "لحماية خصوصيتك، تكون شاشتك مخفية دائمًا في مُبدِّل التطبيقات عندما يكون \"حظر مساعد الذكاء الاصطناعي الخاص بـ Siri\" مفَعّلًا. سَيؤدي إيقاف تشغيل \"حظر مساعد الذكاء الاصطناعي الخاص بـ Siri\" إلى إلغاء قفل هذا الإعداد.";
+
+/* Title for a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_TITLE" = "\"حظر مساعد Siri AI\" قيد التشغيل";
+
+/* Title for a button in a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_VIEW_SETTING_BUTTON_TITLE" = "إظهار الإعدادات";
+
 /* Footer for table section */
 "SETTINGS_SECTION_FOOTER_CALLING" = "إظهار المُكالمات في قائمة \"الأحدث\" في التطبيق على هاتف iOS.";
 
@@ -10103,8 +10537,122 @@
 /* Footer for setting for enabling & disabling contact and notification sharing with iOS. */
 "SETTINGS_SHARING_SUGGESTIONS_NOTIFICATIONS_FOOTER" = "السماح لنظام iOS‬ بالوصول إلى جهات الاتصال على سيجنال وإلى الدردشات لاستخدام ميزات مثل مشاركة الاقتراحات والإشعارات.";
 
+/* Label for the row in the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_ACCOUNT_AND_RECOVERY" = "الحساب والاستعادة";
+
+/* Footer for the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_FOOTER" = "تُستخدَم بيانات Signal Login الخاصة بك لاسترداد حسابك واستعادته. احتفِظ ببيانات تسجيل الدخول في مكان آمن داخل مدير كلمات المرور الذي تثق به.";
+
+/* Title for toast confirming the Signal Login was saved successfully */
+"SETTINGS_SIGNAL_LOGIN_SAVED_SUCCESSFULLY_TITLE" = "Saved Signal Login";
+
+/* Title for the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_TITLE" = "Signal Login";
+
+/* Error shown in the two-factor authentication table when it fails to load. */
+"SETTINGS_TWO_FACTOR_AUTH_LOADING_ERROR_MESSAGE" = "Couldn’t load your two-factor authentication methods. Check your connection and try again.";
+
 /* Label for the 'enable registration lock' switch of the privacy settings. */
 "SETTINGS_TWO_FACTOR_AUTH_SWITCH_LABEL" = "قفل التسجيل";
+
+/* Title for an error when attempting to add an authenticator app. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_TOTP_TITLE" = "Couldn’t Add Authenticator App";
+
+/* Title for an error when attempting to add an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_UNKNOWN_MFA_TITLE" = "Couldn’t Add Two-Factor Authentication";
+
+/* Title for an error when attempting to add a passkey. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_WEBAUTHN_TITLE" = "Couldn’t Add Passkey";
+
+/* Title for an error when attempting to remove an authenticator app. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_TOTP_TITLE" = "Couldn’t Remove Authenticator App";
+
+/* Title for an error when attempting to remove an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_UNKNOWN_MFA_TITLE" = "Couldn’t Remove Two-Factor Authentication";
+
+/* Title for an error when attempting to remove a passkey. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_WEBAUTHN_TITLE" = "Couldn’t Remove Passkey";
+
+/* Title for an error when attempting to rename a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_RENAME_MFA_METHOD_TITLE" = "Couldn’t Save Name";
+
+/* Message for an error when attempting a two-factor authentication method operation (add/remove/rename). */
+"SETTINGS_TWO_FACTOR_ERROR_MFA_OPERATION_FAILED_MESSAGE" = "Check your internet connection and try again.";
+
+/* Title for an error when the limit of two-factor authentication methods has been reached. */
+"SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_MFA_TITLE" = "Can’t Set Up Two-Factor Authentication";
+
+/* Title for an error when the max number of authenticator apps has been reached. */
+"SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_TOTP_TITLE" = "Can’t Set Up Authenticator App";
+
+/* Shows when a two-factor authentication method was added. Embeds {{date}}. */
+"SETTINGS_TWO_FACTOR_METHODS_ADDED_FORMAT" = "تمَّت إضافة \"%1$@\"";
+
+/* Menu option to set up an authenticator app for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP" = "تطبيق المصادقة";
+
+/* Subtitle for the menu option to set up an authenticator app for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP_SUBTITLE" = "كودات تحقُّق أحادية الاستخدام";
+
+/* Footer for the 'Two-Factor Authentication' section of the account settings. */
+"SETTINGS_TWO_FACTOR_METHODS_FOOTER" = "استخدِم وسيلة مصادقة ثانية لحماية حسابك عند استخدام Signal Login الخاص بك على جهاز جديد.";
+
+/* Describes a two-factor authentication method that is an authenticator app. */
+"SETTINGS_TWO_FACTOR_METHODS_KIND_AUTHENTICATOR_APP" = "تطبيق المصادقة";
+
+/* Describes a webauthn two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_KIND_WEBAUTHN" = "مفتاح المرور";
+
+/* Accessibility label for the button for renaming a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_MORE_OPTIONS" = "خيارات أكثر";
+
+/* Placeholder for the field where the user names a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_NAME_PLACEHOLDER" = "اسم";
+
+/* Menu option to remove a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE" = "إزالة";
+
+/* Message for the sheet confirming removal of a authenticator app two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_MESSAGE" = "You won't be able to use this authenticator app with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed an authenticator app. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_SUCCESS_TOAST" = "Authenticator App Removed";
+
+/* Title for the sheet confirming removal of a authenticator app two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_TITLE" = "Remove Authenticator App?";
+
+/* Message for the sheet confirming removal of a passkey two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_MESSAGE" = "You won't be able to use this passkey with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed a passkey. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_SUCCESS_TOAST" = "Passkey Removed";
+
+/* Title for the sheet confirming removal of a passkey two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_TITLE" = "Remove Passkey?";
+
+/* Message for the sheet confirming removal of an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_MESSAGE" = "You won't be able to use this method with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed a unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_SUCCESS_TOAST" = "Removed Two-Factor Authentication Method";
+
+/* Title for the sheet confirming removal of an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_TITLE" = "Remove Two-Factor Authentication Method?";
+
+/* Menu option to rename a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_RENAME" = "إعادة التسمية";
+
+/* Row Label for the 'Two-Factor Authentication' section that adds a new two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_SET_UP" = "إعداد";
+
+/* Title for the 'Two-Factor Authentication' section of the account settings. */
+"SETTINGS_TWO_FACTOR_METHODS_TITLE" = "المصادقة الثنائية";
+
+/* Menu option to set up webauthn for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN" = "مفاتيح المرور";
+
+/* Subtitle for the menu option to set up webauthn for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN_SUBTITLE" = "البيانات البيومترية أو مفتاح أمان FIDO2";
 
 /* Footer for the 'two factor auth' section of the privacy settings when Signal PINs are available. */
 "SETTINGS_TWO_FACTOR_PINS_AUTH_FOOTER" = "إلزام رقم التعريف الشخصي (PIN) على سيجنال لتسجيل رقم هاتفك مع سيجنال مرّة أُخرى.";
@@ -10259,23 +10807,77 @@
 /* Text for a toast confirming that the speakerphone has been turned on for a call. */
 "SPEAKERPHONE_ON_CONFIRMATION_TOAST_LABEL" = "مكبر الصوت مُشغَّل";
 
+/* Text shown in a toast confirming a sticker was added to favorites */
+"STICKER_ADDED_TO_FAVORITES_TOAST" = "تمَّت إضافة المُلصَق إلى المفضلة";
+
+/* Label for button to add sticker to favorites */
+"STICKER_BUTTON_ADD_FAVORITES" = "إضافة إلى المفضلة";
+
+/* Label for button to remove sticker from favorites */
+"STICKER_BUTTON_REMOVE_FAVORITES" = "إزالة من المفضلة";
+
+/* Title for a button to remove a sticker from recents */
+"STICKER_BUTTON_REMOVE_FROM_RECENTS" = "إزالة من العناصر المُستخدَمة مؤخرًا";
+
 /* Title for a button to view a sticker pack */
 "STICKER_BUTTON_VIEW_PACK" = "عرض الحزمة";
 
 /* The name for the sticker category 'Featured' */
 "STICKER_CATEGORY_FEATURED_NAME" = "مُميَّزة";
 
-/* Subtitle of the helper text displayed when Recent stickers are empty. */
-"STICKER_CATEGORY_RECENTS_EMPTY_SUBTITLE" = "أرسِل مُلصَقًا وسيظهر هنا";
-
-/* Title of the helper text displayed when Recent stickers are empty. */
-"STICKER_CATEGORY_RECENTS_EMPTY_TITLE" = "لا توجد مُلصَقات حديثة";
-
 /* The name for the sticker category 'Recents' */
 "STICKER_CATEGORY_RECENTS_NAME" = "الأحدث";
 
+/* Button to confirm a user wants to remove a sticker */
+"STICKER_CONFIRM_REMOVE_BUTTON" = "إزالة";
+
+/* Label for the button to clear all sticker recents */
+"STICKER_KEYBOARD_BUTTON_CLEAR_RECENTS" = "مسح العناصر الأخيرة";
+
+/* Accessibility label for the button in the sticker keyboard that opens the screen for managing sticker packs. */
+"STICKER_KEYBOARD_MANAGE_BUTTON_ACCESSIBILITY_LABEL" = "إدارة المُلصَقات";
+
+/* Toast shown when user tries to tap Favorites in sticker keyboard but has none */
+"STICKER_KEYBOARD_NO_FAVORITES_TOAST" = "اضغط مطولًا على مُلصَق لإضافته إلى المفضلة";
+
+/* Text displayed in the sticker keyboard when no sticker packs are installed. */
+"STICKER_KEYBOARD_NO_PACKS" = "لا توجد حزم مُلصَقات.\nأضِف مُلصَقات لإرسالها إلى أصدقائك.";
+
+/* Button in the sticker keyboard, shown when no sticker packs are installed, that opens the sticker pack manager. */
+"STICKER_KEYBOARD_NO_PACKS_ADD_BUTTON" = "إضافة مُلصَقات";
+
+/* Toast shown when user tries to tap Recents in sticker keyboard but has none */
+"STICKER_KEYBOARD_NO_RECENTS_TOAST" = "لا توجد مُلصَقات حديثة";
+
+/* Placeholder text for search bar for the sticker keyboard. */
+"STICKER_KEYBOARD_SEARCHBAR_PLACEHOLDER" = "Search by name or emoji";
+
+/* Section header for favorites in the sticker keyboard */
+"STICKER_KEYBOARD_SECTION_HEADER_LABEL_FAVORITES" = "المفضلة";
+
+/* Section header for recents in the sticker keyboard */
+"STICKER_KEYBOARD_SECTION_HEADER_LABEL_RECENTS" = "تمَّ الاستخدام مُؤخَّرًا";
+
 /* Preview text shown in notifications and conversation list for sticker messages. */
 "STICKER_MESSAGE_PREVIEW" = "رسالة مُلصَق";
+
+/* Button to confirm a user wants to clear recent stickers */
+"STICKER_PACK_CLEAR_RECENTS_BUTTON" = "إزالة";
+
+/* Message for a sheet asking the user to confirm they want to clear recently used stickers */
+"STICKER_PACK_CONFIRM_CLEAR_RECENTS_MESSAGE" = "هل تريد مسح المُلصَقات المُستخدَمة مؤخرًا؟";
+
+/* Confirmation message shown when hiding a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_AVAILABLE_MESSAGE" = "This will hide the sticker pack from your available packs. You can't add it again without a link or sticker message.";
+
+/* Button to confirm a user wants to hide a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_BUTTON" = "Hide";
+
+/* Confirmation message shown when hiding an installed sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_INSTALLED_MESSAGE" = "This will remove the sticker pack and hide it from your available packs. You can't add it again without a link or sticker message.";
+
+/* Confirmation title when hiding a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_TITLE" = "Hide Sticker Pack?";
 
 /* Button to confirm a user wants to remove a sticker pack */
 "STICKER_PACK_CONFIRM_REMOVE_BUTTON" = "إزالة";
@@ -10285,6 +10887,12 @@
 
 /* Title for a sheet asking the user to confirm they want to remove a sticker pack */
 "STICKER_PACK_CONFIRM_REMOVE_TITLE" = "هل ترغبُ بإزالة حزمة المُلصَقات؟";
+
+/* Toast for when a pack has been hidden. */
+"STICKER_PACK_HIDE_TOAST" = "Sticker pack hidden";
+
+/* Button in the toast shown after hiding a sticker pack that undoes the hide. */
+"STICKER_PACK_HIDE_TOAST_UNDO" = "Undo";
 
 /* Label for a button to copy the link of a sticker pack */
 "STICKER_PACK_LINK" = "نسخ الرابط";
@@ -10304,6 +10912,18 @@
 /* Label for a button on a sticker-pack share sheet that sends the pack in Signal. */
 "STICKER_PACK_SHARE_SHEET_SEND_IN_SIGNAL" = "الإرسال على سيجنال";
 
+/* Message for an action sheet asking the user to confirm if they want to remove a sticker from favorites */
+"STICKER_REMOVE_FROM_FAVORITES_CONFIRM_MESSAGE" = "لا يمكنك إرساله أو إضافته إلى المفضلات مُجدَّدًا إلا إذا كانت لديك الحزمة مثبتة أو رابط أو رسالة تحتوي على مُلصَق";
+
+/* Title for an action sheet asking the user to confirm if they want to remove a sticker from favorites */
+"STICKER_REMOVE_FROM_FAVORITES_CONFIRM_TITLE" = "هل ترغبُ بالإزالة من المفضلة؟";
+
+/* Title for a button to remove a sticker pack */
+"STICKER_REMOVE_PACK_BUTTON" = "إزالة";
+
+/* Text shown in a toast confirming a sticker was removed from favorites */
+"STICKER_REMOVED_FROM_FAVORITES_TOAST" = "تمَّت إزالة المُلصَقات من المفضلة";
+
 /* Message when trying to show a sticker that has expired and is unavailable for download */
 "STICKER_UNAVAILABLE_MESSAGE_LABEL" = "المُلصَق غير مُتوفِّر";
 
@@ -10313,32 +10933,80 @@
 /* Label for the 'install sticker pack' button. */
 "STICKERS_INSTALL_BUTTON" = "إضافة مُلصَقات";
 
+/* Button used to deselect all selected sticker packs in selection mode */
+"STICKERS_MANAGE_DESELECT_ALL" = "إلغاء تحديد الكل";
+
+/* Enables selection mode for sticker pack */
+"STICKERS_MANAGE_EDIT" = "تعديل";
+
+/* Label for a button to uninstall all selected sticker packs */
+"STICKERS_MANAGE_REMOVE" = "إزالة";
+
+/* Placeholder text for the search bar in the sticker pack management. */
+"STICKERS_MANAGE_SEARCH_BAR_PLACEHOLDER" = "البحث في المُلصَقات";
+
+/* Label for a view explaining that no search results were found. Embeds {{ the search term }}. */
+"STICKERS_MANAGE_SEARCH_NO_RESULTS" = "لا توجد نتائج لـ '%1$@'";
+
+/* Button used to select all sticker packs in selection mode */
+"STICKERS_MANAGE_SELECT_ALL" = "تحديد الكل";
+
+/* Title for the selection mode of sticker packs. */
+"STICKERS_MANAGE_SELECT_ITEMS" = "تحديد العناصر";
+
 /* Title for the 'available built-in stickers' section of the 'manage stickers' view. */
 "STICKERS_MANAGE_VIEW_AVAILABLE_BUILT_IN_PACKS_SECTION_TITLE" = "حزَم المُلصَقات الفنية على سيجنال";
 
+/* Subtitle for the section of known stickers in the manage stickers view */
+"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_SUBTITLE" = "عندما تستلم مُلصَق من شخص ما، ستظهر حزمة المُلصَقات هنا.";
+
 /* Title for the 'available known stickers' section of the 'manage stickers' view. */
-"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_TITLE" = "حزم المُلصَقات التي قد تلقيتها";
+"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_TITLE" = "تمَّت مشاركتها معك";
+
+/* The title for a context menu item that installs a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_ADD" = "إضافة";
+
+/* The title for a context menu item that copies the sticker pack link. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_COPY" = "نسخ الرابط";
+
+/* The title for a context menu item to hide a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_HIDE" = "Hide";
+
+/* The title for a context menu item that uninstalls a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_REMOVE" = "إزالة";
+
+/* The title for a context menu item that selects a sticker pack for selection mode. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_SELECT" = "تحديد";
+
+/* The title for a context menu item that sends the sticker pack link to someone else. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_SEND" = "إرسال";
 
 /* Label indicating that one or more known sticker packs failed to load. */
 "STICKERS_MANAGE_VIEW_FAILED_KNOWN_PACKS" = "فشل تحميل بعض مجموعات المُلصَقات";
 
-/* Title for the 'installed stickers' section of the 'manage stickers' view. */
-"STICKERS_MANAGE_VIEW_INSTALLED_PACKS_SECTION_TITLE" = "حزم المُلصَقات المُثبَّتة";
+/* An option in the sticker management screen allowing the user to select the filter option 'all'; i.e., 'unfiltered'. */
+"STICKERS_MANAGE_VIEW_FILTER_TAB_ALL" = "الكل";
+
+/* An option in the sticker management screen allowing the user to select the filter option 'my stickers'; i.e., their installed packs. */
+"STICKERS_MANAGE_VIEW_FILTER_TAB_MY_STICKERS" = "مُلصَقاتي";
 
 /* Label indicating that one or more known sticker packs is loading. */
 "STICKERS_MANAGE_VIEW_LOADING_KNOWN_PACKS" = "جارٍ التحميل...";
 
 /* Label indicating that the user has no installed sticker packs. */
-"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS" = "لا توجد أي حزم مُلصَقات مُثبَّتة";
+"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS" = "لا توجد حزم مُلصَقات.\nأضِف مُلصَقات لإرسالها إلى أصدقائك.";
 
-/* Label indicating that the user has no known sticker packs. */
-"STICKERS_MANAGE_VIEW_NO_KNOWN_PACKS" = "المُلصقات مِن الرسائل الواردة ستظهر هُنا";
+/* Button to redirect back to the manage sticker 'all' section */
+"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS_BUTTON" = "إضافة مُلصَقات";
 
 /* Title for the 'manage stickers' view. */
 "STICKERS_MANAGE_VIEW_TITLE" = "المُلصَقات";
 
+/* Default author for sticker packs. */
+"STICKERS_PACK_DEFAULT_AUTHOR" = "مؤلِّف غير معروف";
+
 /* Default title for sticker packs. */
-"STICKERS_PACK_DEFAULT_TITLE" = "مجموعة المُلصَقات";
+"STICKERS_PACK_DEFAULT_TITLE" = "عنوان غير معروف";
 
 /* The default title for the 'sticker pack' view. */
 "STICKERS_PACK_VIEW_DEFAULT_TITLE" = "مجموعة المُلصَقات";
@@ -10874,9 +11542,6 @@
 /* Description of how and why Signal iOS uses Touch ID/Face ID/Phone Passcode to transfer your account to a new device. */
 "TRANSFER_ACCOUNT_AUTHENTICATION_REASON" = "قُم بالمصادقة لنقل حسابك";
 
-/* Button for bottom sheet shown when device transfer completes on the receiving device. Tapping will terminate the Signal app and trigger a notification to relaunch. */
-"TRANSFER_COMPLETE_SHEET_BUTTON" = "أغلِق سيجنال";
-
 /* Subtitle for bottom sheet shown when device transfer completes on the receiving device. */
 "TRANSFER_COMPLETE_SHEET_SUBTITLE" = "لبدء استخدام حسابك على هذا الجهاز، أغلِق سيجنال وافتحه من جديد.";
 
@@ -10910,7 +11575,7 @@
 /* Message shown in conversation view that offers to block an unknown user. */
 "UNKNOWN_CONTACT_BLOCK_OFFER" = "إن المُستخدم ليس ضمن جهات اتصالك. هل تود حظر هذا المُستخدم؟";
 
-/* Title shown for a group when it's name isn't known. Visible for blocked groups whose name isn't known. */
+/* Title shown for a group when its name isn't known. Visible for blocked groups whose name isn't known, and in the header of a private reply quoting a message from a group that isn't on this device. */
 "UNKNOWN_GROUP" = "مجموعة غير معروفة";
 
 /* Info message recorded in conversation history when local user receives an unknown message from a linked device and needs to upgrade. */

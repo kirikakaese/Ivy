@@ -16,7 +16,17 @@ enum DownloadStickerPackOperation {
         owsAssertDebug(stickerPackInfo.packId.count > 0)
         owsAssertDebug(stickerPackInfo.packKey.count > 0)
 
-        if let stickerPack = StickerManager.fetchStickerPack(stickerPackInfo: stickerPackInfo) {
+        let stickerManager = DependenciesBridge.shared.stickerManager
+        let db = DependenciesBridge.shared.db
+
+        // Early return sticker pack if it already exists and has existing valid data
+        // (ie not a tombstone or hidden which has all auxiliary information removed)
+        if
+            let stickerPack = db.read(block: { tx in
+                stickerManager.fetchStickerPack(stickerPackInfo: stickerPackInfo, transaction: tx)
+            }),
+            !stickerPack.isStub
+        {
             return stickerPack
         }
 
@@ -29,8 +39,7 @@ enum DownloadStickerPackOperation {
                 maxDownloadSize: CDNDownloadOperation.kMaxStickerPackDownloadSize,
             )
             do {
-                let decryptedFileUrl = try StickerManager.decrypt(at: encryptedFileUrl, packKey: stickerPackInfo.packKey)
-                let manifestData = try Data(contentsOf: decryptedFileUrl)
+                let manifestData = try StickerManager.decrypt(at: encryptedFileUrl, packKey: stickerPackInfo.packKey)
 
                 return try self.parseStickerPackManifest(
                     stickerPackInfo: stickerPackInfo,
@@ -47,7 +56,7 @@ enum DownloadStickerPackOperation {
                 (400..<500).contains(statusCode),
                 statusCode != 429
             {
-                StickerManager.markStickerPackAsMissing(stickerPackInfo: stickerPackInfo)
+                stickerManager.markStickerPackAsMissing(stickerPackInfo: stickerPackInfo)
             }
 
             throw error

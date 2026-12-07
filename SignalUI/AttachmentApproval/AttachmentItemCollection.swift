@@ -9,10 +9,6 @@ import SignalServiceKit
 @MainActor
 public class AttachmentApprovalItem {
 
-    enum AttachmentApprovalItemError: Error {
-        case noThumbnail
-    }
-
     public let attachment: PreviewableAttachment
 
     enum `Type` {
@@ -63,8 +59,11 @@ public class AttachmentApprovalItem {
     }
 
     private static func videoEditorModel(for attachment: PreviewableAttachment) -> VideoEditorModel? {
+        guard let normalizedVideo = attachment.normalizedVideo else {
+            return nil
+        }
         do {
-            return try VideoEditorModel(attachment)
+            return try VideoEditorModel(normalizedVideo: normalizedVideo)
         } catch {
             owsFailDebug("couldn't create video editor: \(error)")
             return nil

@@ -15,12 +15,11 @@ public protocol MessageSender {
 protocol DeviceMessageBuilder {
     func buildDeviceMessages(
         serviceId: ServiceId,
-        isSelfSend: Bool,
         encryptionStyle: EncryptionStyle,
         buildPlaintextContent: (DeviceId, DBWriteTransaction) throws -> Data,
         isTransient: Bool,
         sealedSenderParameters: SealedSenderParameters?,
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
     ) async throws -> [DeviceMessage]
 }
@@ -505,7 +504,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
             }
             recipientAddresses.formIntersection(currentValidRecipients)
 
-            let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+            let recipientStore = RecipientStore()
             let blockedAddresses = recipientStore.fetchBlockedRecipients(tx: tx).map(\.address)
             recipientAddresses.subtract(blockedAddresses)
 
@@ -541,7 +540,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
 
             recipientAddresses.formIntersection(currentValidThreadRecipients)
 
-            let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+            let recipientStore = RecipientStore()
             let blockedAddresses = recipientStore.fetchBlockedRecipients(tx: tx).map(\.address)
             recipientAddresses.subtract(blockedAddresses)
 
@@ -1027,7 +1026,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
         var individualEndorsements = [ServiceId: GroupSendEndorsement]()
         for record in groupSendEndorsementStore.fetchIndividualEndorsements(groupRowId: groupRowId, tx: tx) {
             let endorsement = try GroupSendEndorsement(contents: record.endorsement)
-            let recipient = DependenciesBridge.shared.recipientDatabaseTable.fetchRecipient(rowId: record.recipientId, tx: tx)
+            let recipient = RecipientStore().fetchRecipient(rowId: record.recipientId, tx: tx)
             guard let recipient else {
                 throw OWSAssertionError("Missing Recipient that must exist.")
             }
@@ -1126,7 +1125,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
             return
         }
         let recipientStateMerger = RecipientStateMerger(
-            recipientDatabaseTable: DependenciesBridge.shared.recipientDatabaseTable,
+            recipientStore: RecipientStore(),
             signalServiceAddressCache: SSKEnvironment.shared.signalServiceAddressCacheRef,
         )
         message.anyUpdateOutgoingMessage(transaction: tx) { message in
@@ -1198,7 +1197,11 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
         //
         // NOTE: This only applies to the 'note to self' conversation.
         if let sendResult = try? sendResult.get() {
-            await markNoteToSelfMessageAsReadAndViewedIfNecessary(message, sendResult: sendResult)
+            await markNoteToSelfMessageAsReadAndViewedIfNecessary(
+                message,
+                sendResult: sendResult,
+                localDeviceId: localDeviceId,
+            )
         }
     }
 
@@ -1269,6 +1272,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
     private func markNoteToSelfMessageAsReadAndViewedIfNecessary(
         _ message: any SendableMessage,
         sendResult: SendPreparedMessageResult,
+        localDeviceId: DeviceId,
     ) async {
         // Non-TSOutgoingMessage/"normal" messages never have receipts and thus
         // never need to be marked as read/viewed. However, some transient messages
@@ -1282,24 +1286,19 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
             return
         }
         let databaseStorage = SSKEnvironment.shared.databaseStorageRef
-        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
         owsAssertDebug(message.recipientAddresses().count == 1)
         await databaseStorage.awaitableWrite { tx in
-            guard let deviceId = tsAccountManager.storedDeviceId(tx: tx).ifValid else {
-                owsFailDebug("Can't send a Note to Self message with an invalid deviceId.")
-                return
-            }
             for sendingAddress in message.sendingRecipientAddresses() {
                 message.update(
                     withReadRecipient: sendingAddress,
-                    deviceId: deviceId,
+                    deviceId: localDeviceId,
                     readTimestamp: message.timestamp,
                     tx: tx,
                 )
                 if message.isVoiceMessage || message.isViewOnceMessage {
                     message.update(
                         withViewedRecipient: sendingAddress,
-                        deviceId: deviceId,
+                        deviceId: localDeviceId,
                         viewedTimestamp: message.timestamp,
                         tx: tx,
                     )
@@ -1384,7 +1383,10 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
                 if !(messageSend.thread is TSContactThread) {
                     try checkIfAccountExistsUsingCache(serviceId: messageSend.serviceId)
                 }
-                try await checkIfAccountExists(serviceId: messageSend.serviceId)
+                try await checkIfAccountExists(
+                    serviceId: messageSend.serviceId,
+                    localIdentifiers: messageSend.localIdentifiers,
+                )
                 deviceMessages = try await buildDeviceMessages(
                     messageSend: messageSend,
                     sealedSenderParameters: sealedSenderParameters,
@@ -1418,8 +1420,8 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
 
     private let nonExistentAccountCache = AtomicValue([ServiceId: MonotonicDate](), lock: .init())
 
-    private func checkIfAccountExists(serviceId: ServiceId) async throws {
-        if !(try await self.accountChecker.checkIfAccountExists(serviceId: serviceId)) {
+    private func checkIfAccountExists(serviceId: ServiceId, localIdentifiers: LocalIdentifiers) async throws {
+        if !(try await self.accountChecker.checkIfAccountExists(serviceId: serviceId, localIdentifiers: localIdentifiers)) {
             nonExistentAccountCache.update { $0[serviceId] = MonotonicDate() }
             throw MessageSenderNoSuchSignalRecipientError()
         }
@@ -1442,12 +1444,11 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
     ) async throws -> [DeviceMessage] {
         return try await buildDeviceMessages(
             serviceId: messageSend.serviceId,
-            isSelfSend: messageSend.isSelfSend,
             encryptionStyle: messageSend.message.encryptionStyle,
             buildPlaintextContent: { _, _ in messageSend.plaintextContent },
             isTransient: messageSend.message.isOnline || (messageSend.message as? OutgoingSenderKeyDistributionMessage)?.isSentOnBehalfOfOnlineMessage == true,
             sealedSenderParameters: sealedSenderParameters,
-            localAci: messageSend.localIdentifiers.aci,
+            localIdentifiers: messageSend.localIdentifiers,
             localDeviceId: messageSend.localDeviceId,
         )
     }
@@ -1461,10 +1462,6 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
     ///   - serviceId: The recipient's ServiceId. This may be an ACI, a PNI, or
     ///   our own ACI. (It should never be our own PNI. Callers are expected to
     ///   enforce this invariant.)
-    ///
-    ///   - isSelfSend: If true, `serviceId` is our own ACI. Callers are
-    ///   expected to have pre-existing knowledge of `localIdentifiers` and can
-    ///   thus compute this more efficiently.
     ///
     ///   - buildPlaintextContent: Constructs the plaintext content (i.e., the
     ///   content to be encrypted) for a given `DeviceId`. This block will be
@@ -1481,21 +1478,20 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
     ///   sessions or will throw an error.
     func buildDeviceMessages(
         serviceId: ServiceId,
-        isSelfSend: Bool,
         encryptionStyle: EncryptionStyle,
         buildPlaintextContent: (DeviceId, DBWriteTransaction) throws -> Data,
         isTransient: Bool,
         sealedSenderParameters: SealedSenderParameters?,
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
     ) async throws -> [DeviceMessage] {
         let databaseStorage = SSKEnvironment.shared.databaseStorageRef
-        let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
 
         var deviceMessages: [DeviceMessage]
         let missingSessionPlaintextContent: [DeviceId: Data]
         (deviceMessages, missingSessionPlaintextContent) = try await databaseStorage.awaitableWrite { tx -> ([DeviceMessage], [DeviceId: Data]) in
-            let recipient = recipientDatabaseTable.fetchRecipient(serviceId: serviceId, transaction: tx)
+            let recipient = recipientStore.fetchRecipient(serviceId: serviceId, transaction: tx)
 
             guard let recipient, recipient.isRegistered else {
                 return ([], [:])
@@ -1503,7 +1499,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
 
             var deviceIds = recipient.deviceIds
 
-            if isSelfSend {
+            if localIdentifiers.contains(serviceId: serviceId) {
                 deviceIds.removeAll(where: { localDeviceId == $0 })
             }
 
@@ -1518,11 +1514,11 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
                         encryptionStyle: encryptionStyle,
                         plaintextContent: plaintextContent,
                         sealedSenderParameters: sealedSenderParameters,
-                        localAci: localAci,
+                        localAci: localIdentifiers.aci,
                         localDeviceId: localDeviceId,
                         tx: tx,
                     ))
-                } catch SignalError.sessionNotFound(_) {
+                } catch SignalError.sessionNotFound(_), SignalError.invalidState(_) {
                     missingSessionPlaintextContent[deviceId] = plaintextContent
                 }
             }
@@ -1547,12 +1543,12 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
                     try await createSession(
                         forServiceId: serviceId,
                         deviceId: .all,
-                        localServiceId: localAci,
+                        localServiceId: localIdentifiers.aci,
                         localDeviceId: localDeviceId,
                         sealedSenderParameters: sealedSenderParameters,
                     )
                 } catch where error.httpStatusCode == 404 {
-                    try await handle404(serviceId: serviceId, isSelfSend: isSelfSend)
+                    try await handle404(serviceId: serviceId, localIdentifiers: localIdentifiers)
                 }
             } else {
                 try await withThrowingTaskGroup { taskGroup in
@@ -1562,7 +1558,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
                                 try await self.createSession(
                                     forServiceId: serviceId,
                                     deviceId: .specific(deviceId),
-                                    localServiceId: localAci,
+                                    localServiceId: localIdentifiers.aci,
                                     localDeviceId: localDeviceId,
                                     sealedSenderParameters: sealedSenderParameters,
                                 )
@@ -1589,8 +1585,8 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
                 // added/removed when fetching pre keys. (We may learn about added/removed
                 // devices when fetching keys for all devices, and we may learn about
                 // removed devices when fetching keys for a specific device.)
-                var deviceIds = recipientDatabaseTable.fetchRecipient(serviceId: serviceId, transaction: tx)?.deviceIds ?? []
-                if isSelfSend {
+                var deviceIds = recipientStore.fetchRecipient(serviceId: serviceId, transaction: tx)?.deviceIds ?? []
+                if localIdentifiers.contains(serviceId: serviceId) {
                     deviceIds.removeAll(where: { localDeviceId == $0 })
                 }
 
@@ -1604,7 +1600,7 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
                             encryptionStyle: encryptionStyle,
                             plaintextContent: missingSessionPlaintextContent[$0] ?? buildPlaintextContent($0, tx),
                             sealedSenderParameters: sealedSenderParameters,
-                            localAci: localAci,
+                            localAci: localIdentifiers.aci,
                             localDeviceId: localDeviceId,
                             tx: tx,
                         )
@@ -1634,6 +1630,8 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
         localDeviceId: DeviceId,
         tx: DBWriteTransaction,
     ) throws -> DeviceMessage {
+        let signalProtocolStoreManager = DependenciesBridge.shared.signalProtocolStoreManager
+
         // This check is not necessary for the functioning of buildDeviceMessage; it's
         // instead here to make sure that we check hasCurrentState for the current session
         // on each send.  This allows us to guarantee that PQ protection is enabled on
@@ -1667,7 +1665,6 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
             }
         } catch IdentityManagerError.identityKeyMismatchForOutgoingMessage {
             Logger.warn("Found identity key mismatch on outgoing message to \(serviceId).\(deviceId). Archiving session before retrying...")
-            let signalProtocolStoreManager = DependenciesBridge.shared.signalProtocolStoreManager
             let aciSessionStore = signalProtocolStoreManager.signalProtocolStore(for: .aci).sessionStore
             aciSessionStore.archiveSession(forServiceId: serviceId, deviceId: deviceId, tx: tx)
             throw OWSRetryableMessageSenderError()
@@ -1679,6 +1676,10 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
             case SignalError.sessionNotFound:
                 // Callers expect this error & handle it. They will report any anomalous failures.
                 break
+            case SignalError.invalidState:
+                Logger.warn("archiving session due to invalid state: \(error)")
+                let aciSessionStore = signalProtocolStoreManager.signalProtocolStore(for: .aci).sessionStore
+                aciSessionStore.archiveSession(forServiceId: serviceId, deviceId: deviceId, tx: tx)
             default:
                 Logger.warn("Failed to encrypt message \(error)")
             }
@@ -1940,7 +1941,10 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
 
         switch responseError {
         case SignalError.serviceIdNotFound:
-            try await handle404(serviceId: messageSend.serviceId, isSelfSend: messageSend.isSelfSend)
+            try await handle404(
+                serviceId: messageSend.serviceId,
+                localIdentifiers: messageSend.localIdentifiers,
+            )
         case SignalError.mismatchedDevices(entries: let entries, message: _):
             let databaseStorage = SSKEnvironment.shared.databaseStorageRef
             await databaseStorage.awaitableWrite { tx in
@@ -1970,9 +1974,9 @@ public class MessageSenderImpl: MessageSender, DeviceMessageBuilder {
         }
     }
 
-    private func handle404(serviceId: ServiceId, isSelfSend: Bool) async throws -> Never {
-        if !isSelfSend {
-            try await checkIfAccountExists(serviceId: serviceId)
+    private func handle404(serviceId: ServiceId, localIdentifiers: LocalIdentifiers) async throws -> Never {
+        if !localIdentifiers.contains(serviceId: serviceId) {
+            try await checkIfAccountExists(serviceId: serviceId, localIdentifiers: localIdentifiers)
         }
         Logger.warn("Server endpoints disagree about registration status for \(serviceId). Backing off and retrying…")
         throw OWSRetryableMessageSenderError()

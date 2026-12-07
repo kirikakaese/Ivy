@@ -26,11 +26,12 @@ public class ProfileFetcherJob {
     private let disappearingMessagesConfigurationStore: any DisappearingMessagesConfigurationStore
     private let groupSendEndorsementStore: GroupSendEndorsementStore
     private let identityManager: any OWSIdentityManager
-    private let keyTransparencyStore: KeyTransparencyStore
     private let localProfileChecker: LocalProfileChecker
     private let paymentsHelper: any PaymentsHelper
     private let profileManager: any ProfileManager
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientCapabilityStore: RecipientCapabilityStore
+    private let recipientStore: RecipientStore
+    private let recipientFetcher: RecipientFetcher
     private let syncManager: any SyncManager
     private let threadStore: any ThreadStore
     private let tsAccountManager: any TSAccountManager
@@ -48,11 +49,12 @@ public class ProfileFetcherJob {
         disappearingMessagesConfigurationStore: any DisappearingMessagesConfigurationStore,
         groupSendEndorsementStore: GroupSendEndorsementStore,
         identityManager: any OWSIdentityManager,
-        keyTransparencyStore: KeyTransparencyStore,
         localProfileChecker: LocalProfileChecker,
         paymentsHelper: any PaymentsHelper,
         profileManager: any ProfileManager,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientCapabilityStore: RecipientCapabilityStore,
+        recipientStore: RecipientStore,
+        recipientFetcher: RecipientFetcher,
         syncManager: any SyncManager,
         threadStore: any ThreadStore,
         tsAccountManager: any TSAccountManager,
@@ -69,11 +71,12 @@ public class ProfileFetcherJob {
         self.disappearingMessagesConfigurationStore = disappearingMessagesConfigurationStore
         self.groupSendEndorsementStore = groupSendEndorsementStore
         self.identityManager = identityManager
-        self.keyTransparencyStore = keyTransparencyStore
         self.localProfileChecker = localProfileChecker
         self.paymentsHelper = paymentsHelper
         self.profileManager = profileManager
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientCapabilityStore = recipientCapabilityStore
+        self.recipientStore = recipientStore
+        self.recipientFetcher = recipientFetcher
         self.syncManager = syncManager
         self.threadStore = threadStore
         self.tsAccountManager = tsAccountManager
@@ -101,10 +104,10 @@ public class ProfileFetcherJob {
             return fetchedProfile
         } catch ProfileRequestError.notFound {
             let isRegistered = db.read { tx in
-                return recipientDatabaseTable.fetchRecipient(serviceId: serviceId, transaction: tx)?.isRegistered == true
+                return recipientStore.fetchRecipient(serviceId: serviceId, transaction: tx)?.isRegistered == true
             }
             if isRegistered {
-                _ = try? await accountChecker.checkIfAccountExists(serviceId: serviceId)
+                _ = try? await accountChecker.checkIfAccountExists(serviceId: serviceId, localIdentifiers: localIdentifiers)
             }
             throw ProfileRequestError.notFound
         }
@@ -312,7 +315,7 @@ public class ProfileFetcherJob {
             return nil
         }
         guard
-            let recipient = recipientDatabaseTable.fetchRecipient(serviceId: aci, transaction: tx),
+            let recipient = recipientStore.fetchRecipient(serviceId: aci, transaction: tx),
             let individualEndorsement = groupSendEndorsementStore.fetchIndividualEndorsement(
                 groupRowId: groupRecord.rowId,
                 recipientId: recipient.id,
@@ -518,34 +521,35 @@ public class ProfileFetcherJob {
 
     private func updateCapabilitiesIfNeeded(
         serviceId: ServiceId,
-        fetchedCapabilities: SignalServiceProfile.Capabilities,
+        fetchedCapabilities: [RecipientCapability: Bool],
         localIdentifiers: LocalIdentifiers,
         tx: DBWriteTransaction,
     ) {
         let registrationState = tsAccountManager.registrationState(tx: tx)
-
         var shouldSendProfileSync = false
 
         if localIdentifiers.aci == serviceId {
             // Space to detect changes to our own capabilities, and run code
             // such as migrations in response.
             //
-            // See comment on `dummyCapability`: it's always false, but lets us
+            // See comment on `RecipientCapability.dummy`: it's always false, but lets us
             // keep this code around without the compiler complaining.
-            if fetchedCapabilities.dummyCapability {
+            if fetchedCapabilities[.dummy] == true {
                 shouldSendProfileSync = true
             }
+        }
 
-            // If's important that we check isUsernameChangeSyncMessageCapable
-            // before entering this block, lest we end up sending profile syncs
-            // between our devices in a loop as they re-fetch the local profile.
-            if
-                fetchedCapabilities.usernameChangeSyncMessage,
-                !keyTransparencyStore.isUsernameChangeSyncMessageCapable(tx: tx)
-            {
-                keyTransparencyStore.setIsUsernameChangeSyncMessageCapable(tx: tx)
-                shouldSendProfileSync = true
-            }
+        let recipient = recipientFetcher.fetchOrCreate(serviceId: serviceId, tx: tx)
+
+        // Once we know a recipient's ACI, only an ACI profile fetch may update
+        // its capabilities. A PNI fetch will fill in capabilities for PNI-only
+        // recipients. This prevents a PNI fetch from overriding an ACI's capabilities.
+        if serviceId is Aci || recipient.aci == nil {
+            recipientCapabilityStore.setCapabilities(
+                fetchedCapabilities,
+                recipientRowId: recipient.id,
+                tx: tx,
+            )
         }
 
         if
@@ -637,7 +641,8 @@ public struct FetchedProfile {
             try OWSUserProfile.decrypt(profileStringData: $0, profileKey: profileKey)
         }}
         let paymentAddressData = Result { try profile.paymentAddressEncrypted.map {
-            try OWSUserProfile.decrypt(profileData: $0, profileKey: profileKey)
+            owsAssertDebug(!$0.isEmpty, "encrypted payment address shouldn't be empty")
+            return try OWSUserProfile.decrypt(profileData: $0, profileKey: profileKey)
         }}
         let phoneNumberSharing = Result { try profile.phoneNumberSharingEncrypted.map {
             try OWSUserProfile.decrypt(profileBooleanData: $0, profileKey: profileKey)

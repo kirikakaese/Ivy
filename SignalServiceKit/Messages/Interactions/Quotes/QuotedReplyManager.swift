@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-import LibSignalClient
+public import LibSignalClient
 public import UIKit
 
 public struct ValidatedQuotedReply {
@@ -11,74 +11,84 @@ public struct ValidatedQuotedReply {
     public let thumbnailDataSource: QuotedReplyAttachmentDataSource?
 }
 
-// MARK: -
+public enum QuotedReplyOriginalMessage {
+    case found(TSMessage)
+    case remotelyDeleted
+    case notFound
+}
 
-public protocol QuotedReplyManager {
-
-    func validateAndBuildQuotedReply(
-        from quoteProto: SSKProtoDataMessageQuote,
-        threadUniqueId: String,
-        tx: DBReadTransaction,
-    ) throws -> ValidatedQuotedReply
-
-    func buildDraftQuotedReply(
-        originalMessage: TSMessage,
-        loadNormalizedImage: (CGImageSource, CGFloat) -> CGImage?,
-        tx: DBReadTransaction,
-    ) -> DraftQuotedReplyModel?
-
-    func buildDraftQuotedReplyForEditing(
-        quotedReplyMessage: TSMessage,
-        quotedReply: TSQuotedMessage,
-        originalMessage: TSMessage?,
-        loadNormalizedImage: (CGImageSource, CGFloat) -> CGImage?,
-        tx: DBReadTransaction,
-    ) -> DraftQuotedReplyModel
-
-    func prepareDraftForSending(
-        _ draft: DraftQuotedReplyModel,
-    ) async throws -> DraftQuotedReplyModel.ForSending
-
-    func prepareQuotedReplyForSending(
-        draft: DraftQuotedReplyModel.ForSending,
-        tx: DBReadTransaction,
-    ) -> ValidatedQuotedReply
-
-    func buildProtoForSending(
-        _ quote: TSQuotedMessage,
-        outgoingMessage: TSOutgoingMessage,
-        tx: DBReadTransaction,
-    ) throws -> SSKProtoDataMessageQuote
+private enum PrivateReplyValidationError: Error {
+    case invalidGroupId
+    case notInContactThread
+    case unexpectedQuoteAuthor
 }
 
 // MARK: -
 
-class QuotedReplyManagerImpl: QuotedReplyManager {
+public struct QuotedReplyManager {
 
     private let attachmentStore: AttachmentStore
     private let attachmentValidator: AttachmentContentValidator
     private let db: any DB
+    private let editMessageStore: EditMessageStore
     private let tsAccountManager: TSAccountManager
 
     init(
         attachmentStore: AttachmentStore,
         attachmentValidator: AttachmentContentValidator,
         db: any DB,
+        editMessageStore: EditMessageStore,
         tsAccountManager: TSAccountManager,
     ) {
         self.attachmentStore = attachmentStore
         self.attachmentValidator = attachmentValidator
         self.db = db
+        self.editMessageStore = editMessageStore
         self.tsAccountManager = tsAccountManager
     }
 
-    func validateAndBuildQuotedReply(
-        from quoteProto: SSKProtoDataMessageQuote,
+    public func resolveOriginalMessageForNavigation(
+        timestamp: UInt64?,
+        author: SignalServiceAddress,
         threadUniqueId: String,
+        tx: DBReadTransaction,
+    ) -> QuotedReplyOriginalMessage {
+        guard
+            let timestamp,
+            let originalMessage = InteractionFinder.findMessage(
+                withTimestamp: timestamp,
+                threadId: threadUniqueId,
+                author: author,
+                transaction: tx,
+            )
+        else {
+            return .notFound
+        }
+        if originalMessage.wasRemotelyDeleted {
+            return .remotelyDeleted
+        }
+        switch originalMessage.editState {
+        case .latestRevisionRead, .latestRevisionUnread, .none:
+            return .found(originalMessage)
+        case .pastRevision:
+            guard let latestRevision = editMessageStore.findMessage(fromEdit: originalMessage, tx: tx) else {
+                owsFailDebug("Couldn't find original edit")
+                return .notFound
+            }
+            return .found(latestRevision)
+        }
+    }
+
+    /// - Throws: ``PrivateReplyValidationError`` if the quote is an invalid
+    ///   private reply.
+    public func validateAndBuildQuotedReply(
+        from quoteProto: SSKProtoDataMessageQuote,
+        thread: TSThread,
+        expectedPrivateReplyQuoteAuthor: Aci?,
         tx: DBReadTransaction,
     ) throws -> ValidatedQuotedReply {
         let timestamp = quoteProto.id
-        guard timestamp != 0, SDS.fitsInInt64(timestamp) else {
+        guard timestamp != 0, Timestamp.isValid(timestamp) else {
             throw OWSAssertionError("Quoted message invalid timestamp! \(timestamp)")
         }
 
@@ -91,12 +101,33 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
             throw OWSAssertionError("Quoted message missing or invalid author!")
         }
 
-        let originalMessage = InteractionFinder.findMessage(
-            withTimestamp: timestamp,
-            threadId: threadUniqueId,
-            author: .init(quoteAuthor),
-            transaction: tx,
-        )
+        let privateReplyGroupId: GroupIdentifier?
+        let originalThreadId: String?
+        if let groupIdData = quoteProto.groupID {
+            guard let groupId = try? GroupIdentifier(contents: groupIdData) else {
+                throw PrivateReplyValidationError.invalidGroupId
+            }
+            guard thread is TSContactThread else {
+                throw PrivateReplyValidationError.notInContactThread
+            }
+            guard quoteAuthor == expectedPrivateReplyQuoteAuthor else {
+                throw PrivateReplyValidationError.unexpectedQuoteAuthor
+            }
+            privateReplyGroupId = groupId
+            originalThreadId = TSGroupThread.fetchThread(forGroupId: groupId, tx: tx)?.uniqueId
+        } else {
+            privateReplyGroupId = nil
+            originalThreadId = thread.uniqueId
+        }
+
+        let originalMessage = originalThreadId.flatMap {
+            InteractionFinder.findMessage(
+                withTimestamp: timestamp,
+                threadId: $0,
+                author: .init(quoteAuthor),
+                transaction: tx,
+            )
+        }
         if let originalMessage {
             // Prefer to generate the quoted content locally if available.
             do {
@@ -104,6 +135,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                     originalMessage: originalMessage,
                     quoteProto: quoteProto,
                     quoteAuthor: quoteAuthor,
+                    privateReplyGroupId: privateReplyGroupId,
                     tx: tx,
                 )
             } catch {
@@ -117,6 +149,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
             quoteProto: quoteProto,
             quoteAuthor: quoteAuthor,
             quoteTimestamp: timestamp,
+            privateReplyGroupId: privateReplyGroupId,
             tx: tx,
         )
     }
@@ -128,6 +161,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
         quoteProto: SSKProtoDataMessageQuote,
         quoteAuthor: Aci,
         quoteTimestamp: UInt64,
+        privateReplyGroupId: GroupIdentifier?,
         tx: DBReadTransaction,
     ) throws -> ValidatedQuotedReply {
         let quoteAuthorAddress = SignalServiceAddress(quoteAuthor)
@@ -150,6 +184,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                     isGiftBadge: true,
                     isTargetMessageViewOnce: false,
                     isPoll: false,
+                    privateReplyGroupId: privateReplyGroupId?.serialize(),
                 ),
                 thumbnailDataSource: nil,
             )
@@ -209,6 +244,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                 isGiftBadge: false,
                 isTargetMessageViewOnce: false,
                 isPoll: false,
+                privateReplyGroupId: privateReplyGroupId?.serialize(),
             ),
             thumbnailDataSource: thumbnailDataSource,
         )
@@ -219,6 +255,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
         originalMessage: TSMessage,
         quoteProto: SSKProtoDataMessageQuote,
         quoteAuthor: Aci,
+        privateReplyGroupId: GroupIdentifier?,
         tx: DBReadTransaction,
     ) throws -> ValidatedQuotedReply {
         let authorAddress: SignalServiceAddress
@@ -250,6 +287,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                     isGiftBadge: false,
                     isTargetMessageViewOnce: true,
                     isPoll: false,
+                    privateReplyGroupId: privateReplyGroupId?.serialize(),
                 ),
                 thumbnailDataSource: nil,
             )
@@ -340,6 +378,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                 // Checked above
                 isTargetMessageViewOnce: false,
                 isPoll: isPoll,
+                privateReplyGroupId: privateReplyGroupId?.serialize(),
             ),
             thumbnailDataSource: thumbnailOriginalAttachmentSource.map { .originalAttachment($0) },
         )
@@ -394,8 +433,9 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
 
     // MARK: - Creating draft
 
-    func buildDraftQuotedReply(
+    public func buildDraftQuotedReply(
         originalMessage: TSMessage,
+        privateReplyGroupId: GroupIdentifier?,
         loadNormalizedImage: (CGImageSource, CGFloat) -> CGImage?,
         tx: DBReadTransaction,
     ) -> DraftQuotedReplyModel? {
@@ -433,6 +473,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                 originalMessageAuthorAddress: authorAddress,
                 isOriginalMessageAuthorLocalUser: originalMessage is TSOutgoingMessage,
                 threadUniqueId: originalMessage.uniqueThreadId,
+                privateReplyGroupId: privateReplyGroupId,
                 content: content,
             )
         }
@@ -584,17 +625,46 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
         return createTextDraftReplyOrNil()
     }
 
-    func buildDraftQuotedReplyForEditing(
+    public func findOriginalMessage(
+        for quote: TSQuotedMessage,
+        replyThreadId: String,
+        tx: DBReadTransaction,
+    ) -> TSMessage? {
+        let originalThreadId: String?
+        if quote.isPrivateReply {
+            originalThreadId = quote.privateReplyGroupId.flatMap {
+                TSGroupThread.fetchThread(forGroupIdData: $0, tx: tx)?.uniqueId
+            }
+        } else {
+            originalThreadId = replyThreadId
+        }
+        guard
+            let originalThreadId,
+            let timestamp = quote.timestampValue?.uint64Value
+        else {
+            return nil
+        }
+        return InteractionFinder.findMessage(
+            withTimestamp: timestamp,
+            threadId: originalThreadId,
+            author: quote.authorAddress,
+            transaction: tx,
+        )
+    }
+
+    public func buildDraftQuotedReplyForEditing(
         quotedReplyMessage: TSMessage,
         quotedReply: TSQuotedMessage,
         originalMessage: TSMessage?,
         loadNormalizedImage: (CGImageSource, CGFloat) -> CGImage?,
         tx: DBReadTransaction,
     ) -> DraftQuotedReplyModel {
+        let privateReplyGroupId = quotedReply.privateReplyGroupId.flatMap { try? GroupIdentifier(contents: $0) }
         if
             let originalMessage,
             let innerContent = self.buildDraftQuotedReply(
                 originalMessage: originalMessage,
+                privateReplyGroupId: privateReplyGroupId,
                 loadNormalizedImage: loadNormalizedImage,
                 tx: tx,
             )
@@ -603,7 +673,8 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                 originalMessageTimestamp: innerContent.originalMessageTimestamp,
                 originalMessageAuthorAddress: innerContent.originalMessageAuthorAddress,
                 isOriginalMessageAuthorLocalUser: innerContent.isOriginalMessageAuthorLocalUser,
-                threadUniqueId: quotedReplyMessage.uniqueThreadId,
+                threadUniqueId: innerContent.threadUniqueId,
+                privateReplyGroupId: privateReplyGroupId,
                 content: .edit(
                     quotedReplyMessage,
                     quotedReply,
@@ -653,6 +724,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                 originalMessageAuthorAddress: quotedReply.authorAddress,
                 isOriginalMessageAuthorLocalUser: isOriginalMessageAuthorLocalUser,
                 threadUniqueId: quotedReplyMessage.uniqueThreadId,
+                privateReplyGroupId: privateReplyGroupId,
                 content: .edit(
                     quotedReplyMessage,
                     quotedReply,
@@ -662,7 +734,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
         }
     }
 
-    func prepareDraftForSending(
+    public func prepareDraftForSending(
         _ draft: DraftQuotedReplyModel,
     ) async throws -> DraftQuotedReplyModel.ForSending {
         switch draft.content {
@@ -674,6 +746,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                 originalMessageIsViewOnce: draft.content.isViewOnce,
                 originalMessageIsPoll: draft.content.isPoll,
                 threadUniqueId: draft.threadUniqueId,
+                privateReplyGroupId: tsQuotedMessage.privateReplyGroupId.flatMap { try? GroupIdentifier(contents: $0) },
                 quoteBody: draft.bodyForSending,
                 attachment: nil,
                 quotedMessageFromEdit: tsQuotedMessage,
@@ -756,13 +829,14 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
             originalMessageIsViewOnce: draft.content.isViewOnce,
             originalMessageIsPoll: draft.content.isPoll,
             threadUniqueId: draft.threadUniqueId,
+            privateReplyGroupId: draft.privateReplyGroupId,
             quoteBody: draft.bodyForSending,
             attachment: quoteAttachment,
             quotedMessageFromEdit: nil,
         )
     }
 
-    func prepareQuotedReplyForSending(
+    public func prepareQuotedReplyForSending(
         draft: DraftQuotedReplyModel.ForSending,
         tx: DBReadTransaction,
     ) -> ValidatedQuotedReply {
@@ -797,6 +871,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                     isGiftBadge: false,
                     isTargetMessageViewOnce: false,
                     isPoll: false,
+                    privateReplyGroupId: draft.privateReplyGroupId?.serialize(),
                 ),
                 thumbnailDataSource: nil,
             )
@@ -814,6 +889,7 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
                 isGiftBadge: draft.originalMessageIsGiftBadge,
                 isTargetMessageViewOnce: draft.originalMessageIsViewOnce,
                 isPoll: draft.originalMessageIsPoll,
+                privateReplyGroupId: draft.privateReplyGroupId?.serialize(),
             )
         }
 
@@ -855,20 +931,39 @@ class QuotedReplyManagerImpl: QuotedReplyManager {
 
     // MARK: - Outgoing proto
 
-    func buildProtoForSending(
+    public func buildProtoForSending(
         _ quote: TSQuotedMessage,
         outgoingMessage: TSOutgoingMessage,
+        replyThread: TSThread,
         tx: DBReadTransaction,
-    ) throws -> SSKProtoDataMessageQuote {
+    ) throws -> SSKProtoDataMessageQuote? {
+        let authorAci = quote.authorAddress.aci
+        let groupId = quote.privateReplyGroupId
+        if quote.isPrivateReply {
+            guard
+                let authorAci,
+                groupId != nil,
+                let contactThread = replyThread as? TSContactThread,
+                contactThread.contactAddress.aci == authorAci
+            else {
+                Logger.warn("Omitting quote that cannot be encoded as a private reply.")
+                return nil
+            }
+        }
+
         guard let timestamp = quote.timestampValue?.uint64Value else {
             throw OWSAssertionError("Missing timestamp")
         }
         let quoteBuilder = SSKProtoDataMessageQuote.builder(id: timestamp)
 
-        guard let authorAci = quote.authorAddress.aci else {
+        guard let authorAci else {
             throw OWSAssertionError("It should be impossible to quote a message without a UUID")
         }
         quoteBuilder.setAuthorAciBinary(authorAci.serviceIdBinary)
+
+        if let groupId {
+            quoteBuilder.setGroupID(groupId)
+        }
 
         var hasQuotedText = false
         var hasQuotedAttachment = false

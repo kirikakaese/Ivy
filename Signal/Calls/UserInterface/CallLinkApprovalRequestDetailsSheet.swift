@@ -6,11 +6,10 @@
 import LibSignalClient
 import SignalServiceKit
 import SignalUI
-import UIKit
 
 // MARK: - CallLinkApprovalRequestDetailsSheet
 
-class CallLinkApprovalRequestDetailsSheet: OWSTableSheetViewController {
+class CallLinkApprovalRequestDetailsSheet: NavTableSheetViewController {
 
     private struct Deps {
         let contactsManager: any ContactManager
@@ -25,23 +24,27 @@ class CallLinkApprovalRequestDetailsSheet: OWSTableSheetViewController {
     let approvalRequest: CallLinkApprovalRequest
     let approvalViewModel: CallLinkApprovalViewModel
 
-    override var handleBackgroundColor: UIColor {
-        UIColor.Signal.transparentSeparator
-    }
-
     init(
         approvalRequest: CallLinkApprovalRequest,
         approvalViewModel: CallLinkApprovalViewModel,
     ) {
         self.approvalRequest = approvalRequest
         self.approvalViewModel = approvalViewModel
+
         super.init()
 
-        self.overrideUserInterfaceStyle = .dark
-        self.tableViewController.forceDarkMode = true
+        overrideUserInterfaceStyle = .dark
+    }
+
+    override var prefersNavigationBarHidden: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setContents(tableContents())
     }
 
     private weak var fromViewController: UIViewController?
+    private weak var dismissalDelegate: (any SheetDismissalDelegate)?
 
     func present(
         from viewController: UIViewController,
@@ -50,12 +53,12 @@ class CallLinkApprovalRequestDetailsSheet: OWSTableSheetViewController {
     ) {
         self.fromViewController = viewController
         self.dismissalDelegate = dismissalDelegate
-        viewController.present(self, animated: animated)
+        viewController.present(wrappedInSheet(dismissalDelegate: dismissalDelegate), animated: animated)
     }
 
     // MARK: Table contents
 
-    override func tableContents() -> OWSTableContents {
+    private func tableContents() -> OWSTableContents {
         let contents = OWSTableContents()
 
         contents.add(.init(

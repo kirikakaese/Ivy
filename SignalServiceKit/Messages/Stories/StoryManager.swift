@@ -40,6 +40,10 @@ public class StoryManager {
         localIdentifiers: LocalIdentifiers,
         transaction: DBWriteTransaction,
     ) throws {
+        guard areStoriesEnabled(transaction: transaction) else {
+            throw OWSGenericError("stories disabled [timestamp \(timestamp), author \(author)]")
+        }
+
         guard
             StoryFinder.story(
                 timestamp: timestamp,
@@ -70,6 +74,10 @@ public class StoryManager {
                 groupThread.groupMembership.isFullMember(author)
             else {
                 throw OWSGenericError("not in group [timestamp \(timestamp), author \(author)]")
+            }
+
+            guard groupThread.groupMembership.isLocalUserFullMember else {
+                throw OWSGenericError("local user not in group [timestamp \(timestamp), author \(author)]")
             }
 
             if groupThread.isTerminatedGroup {
@@ -189,7 +197,7 @@ public class StoryManager {
     private static let hasSetMyStoriesPrivacyKey = "hasSetMyStoriesPrivacyKey"
 
     public class func hasSetMyStoriesPrivacy(transaction: DBReadTransaction) -> Bool {
-        return keyValueStore.getBool(hasSetMyStoriesPrivacyKey, defaultValue: false, transaction: transaction)
+        return keyValueStore.fetchValue(Bool.self, forKey: hasSetMyStoriesPrivacyKey, tx: transaction) ?? false
     }
 
     public class func setHasSetMyStoriesPrivacy(
@@ -201,7 +209,7 @@ public class StoryManager {
             // Don't trigger account record updates unneccesarily!
             return
         }
-        keyValueStore.setBool(hasSet, key: hasSetMyStoriesPrivacyKey, transaction: transaction)
+        keyValueStore.writeValue(hasSet, forKey: hasSetMyStoriesPrivacyKey, tx: transaction)
         if shouldUpdateStorageService {
             SSKEnvironment.shared.storageServiceManagerRef.recordPendingLocalAccountUpdates()
         }
@@ -318,7 +326,7 @@ public extension Notification.Name {
 }
 
 extension StoryManager {
-    private static let keyValueStore = KeyValueStore(collection: "StoryManager")
+    private static let keyValueStore = NewKeyValueStore(collection: "StoryManager")
     private static let areStoriesEnabledKey = "areStoriesEnabled"
 
     private static var areStoriesEnabledCache = AtomicBool(true, lock: .sharedGlobal)
@@ -329,7 +337,7 @@ extension StoryManager {
     public static var areStoriesEnabled: Bool { IvyConfiguration.showsStories && areStoriesEnabledCache.get() }
 
     public static func setAreStoriesEnabled(_ areStoriesEnabled: Bool, shouldUpdateStorageService: Bool = true, transaction: DBWriteTransaction) {
-        keyValueStore.setBool(areStoriesEnabled, key: areStoriesEnabledKey, transaction: transaction)
+        keyValueStore.writeValue(areStoriesEnabled, forKey: areStoriesEnabledKey, tx: transaction)
         areStoriesEnabledCache.set(areStoriesEnabled)
 
         if shouldUpdateStorageService {
@@ -343,7 +351,7 @@ extension StoryManager {
 
     /// Have stories been enabled by the local user. This never factors in any remote information, like is the feature available to the user.
     public static func areStoriesEnabled(transaction: DBReadTransaction) -> Bool {
-        keyValueStore.getBool(areStoriesEnabledKey, defaultValue: true, transaction: transaction)
+        return keyValueStore.fetchValue(Bool.self, forKey: areStoriesEnabledKey, tx: transaction) ?? true
     }
 
     private static func cacheAreStoriesEnabled() {
@@ -387,12 +395,12 @@ extension StoryManager {
     @Atomic public private(set) static var areViewReceiptsEnabled: Bool = false
 
     public static func areViewReceiptsEnabled(transaction: DBReadTransaction) -> Bool {
-        keyValueStore.getBool(areViewReceiptsEnabledKey, transaction: transaction) ?? OWSReceiptManager.areReadReceiptsEnabled(transaction: transaction)
+        keyValueStore.fetchValue(Bool.self, forKey: areViewReceiptsEnabledKey, tx: transaction) ?? OWSReceiptManager.areReadReceiptsEnabled(transaction: transaction)
     }
 
     // TODO: should this live on OWSReceiptManager?
     public static func setAreViewReceiptsEnabled(_ enabled: Bool, shouldUpdateStorageService: Bool = true, transaction: DBWriteTransaction) {
-        keyValueStore.setBool(enabled, key: areViewReceiptsEnabledKey, transaction: transaction)
+        keyValueStore.writeValue(enabled, forKey: areViewReceiptsEnabledKey, tx: transaction)
         areViewReceiptsEnabled = enabled
 
         if shouldUpdateStorageService {

@@ -572,6 +572,17 @@ class BackupArchiveTSMessageContentsArchiver {
         var quote = BackupProto_Quote()
         quote.authorID = authorId.value
 
+        if quotedMessage.isPrivateReply {
+            if
+                let groupId = quotedMessage.privateReplyGroupId,
+                let recipientId = context[.group(BackupArchive.GroupId(groupId: groupId))]
+            {
+                quote.privateReplyGroupRecipientID = recipientId.value
+            } else {
+                quote.unknownPrivateReply = true
+            }
+        }
+
         let targetSentTimestamp: UInt64? = {
             switch quotedMessage.bodySource {
             case .local, .unknown:
@@ -1128,6 +1139,7 @@ class BackupArchiveTSMessageContentsArchiver {
             downstreamObjectResults.append(reactionArchiver.restoreReactions(
                 text.reactions,
                 message: message,
+                threadId: thread.threadRowId,
                 context: context.recipientContext,
             ))
             if let oversizeText = text.body?.oversizeText {
@@ -1170,6 +1182,7 @@ class BackupArchiveTSMessageContentsArchiver {
             downstreamObjectResults.append(reactionArchiver.restoreReactions(
                 contactShare.reactions,
                 message: message,
+                threadId: thread.threadRowId,
                 context: context.recipientContext,
             ))
             if let avatarAttachment = contactShare.avatarAttachment {
@@ -1185,6 +1198,7 @@ class BackupArchiveTSMessageContentsArchiver {
             downstreamObjectResults.append(reactionArchiver.restoreReactions(
                 stickerMessage.reactions,
                 message: message,
+                threadId: thread.threadRowId,
                 context: context.recipientContext,
             ))
             downstreamObjectResults.append(attachmentsArchiver.restoreStickerAttachment(
@@ -1200,6 +1214,7 @@ class BackupArchiveTSMessageContentsArchiver {
             downstreamObjectResults.append(reactionArchiver.restoreReactions(
                 viewOnceMessage.reactions,
                 message: message,
+                threadId: thread.threadRowId,
                 context: context.recipientContext,
             ))
             switch viewOnceMessage.state {
@@ -1218,6 +1233,7 @@ class BackupArchiveTSMessageContentsArchiver {
             downstreamObjectResults.append(reactionArchiver.restoreReactions(
                 storyReply.reactions,
                 message: message,
+                threadId: thread.threadRowId,
                 context: context.recipientContext,
             ))
 
@@ -1239,6 +1255,7 @@ class BackupArchiveTSMessageContentsArchiver {
             downstreamObjectResults.append(reactionArchiver.restoreReactions(
                 poll.reactions,
                 message: message,
+                threadId: thread.threadRowId,
                 context: context.recipientContext,
             ))
 
@@ -1638,12 +1655,31 @@ class BackupArchiveTSMessageContentsArchiver {
 
         var partialErrors = [RestoreFrameError]()
 
+        var privateReplyGroupId: Data?
+        var isPrivateReplyWithUnknownGroup = false
+        switch quote.privateReplyDescriptor {
+        case .privateReplyGroupRecipientID(let rawRecipientId):
+            let recipientId = BackupArchive.RecipientId(value: rawRecipientId)
+            switch context.recipientContext[recipientId] {
+            case .group(let group):
+                privateReplyGroupId = group.value
+            case nil:
+                partialErrors.append(.restoreFrameError(.invalidProtoData(.recipientIdNotFound(recipientId))))
+            default:
+                partialErrors.append(.restoreFrameError(.invalidProtoData(.quotedMessagePrivateReplyRecipientNotGroup)))
+            }
+        case .unknownPrivateReply(true):
+            isPrivateReplyWithUnknownGroup = true
+        case .unknownPrivateReply(false), nil:
+            break
+        }
+
         let targetMessageTimestamp: NSNumber?
         let bodySource: TSQuotedMessageContentSource
         if
             quote.hasTargetSentTimestamp,
             quote.targetSentTimestamp > 0,
-            SDS.fitsInInt64(quote.targetSentTimestamp)
+            Timestamp.isValid(quote.targetSentTimestamp)
         {
             targetMessageTimestamp = NSNumber(value: quote.targetSentTimestamp)
             // non-nil timestamp means the client that created the backup had
@@ -1746,6 +1782,8 @@ class BackupArchiveTSMessageContentsArchiver {
             isGiftBadge: isGiftBadge,
             isTargetMessageViewOnce: isTargetMessageViewOnce,
             isPoll: isPoll,
+            privateReplyGroupId: privateReplyGroupId,
+            isPrivateReplyWithUnknownGroup: isPrivateReplyWithUnknownGroup,
         )
 
         if partialErrors.isEmpty {

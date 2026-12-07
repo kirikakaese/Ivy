@@ -159,10 +159,10 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
     private let db: any DB
     private let donationPermitFetcher: DonationPermitFetcher
     private let networkManager: NetworkManager
+    private let serviceProvider: any ServiceProvider
     private let storageServiceManager: StorageServiceManager
     private let store: Store
     private let tsAccountManager: TSAccountManager
-    private let whoAmIManager: WhoAmIManager
 
     init(
         appContext: AppContext,
@@ -173,9 +173,9 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
         db: any DB,
         donationPermitFetcher: DonationPermitFetcher,
         networkManager: NetworkManager,
+        serviceProvider: any ServiceProvider,
         storageServiceManager: StorageServiceManager,
         tsAccountManager: TSAccountManager,
-        whoAmIManager: WhoAmIManager,
     ) {
         self.appContext = appContext
         self.backupPlanManager = backupPlanManager
@@ -185,10 +185,10 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
         self.db = db
         self.donationPermitFetcher = donationPermitFetcher
         self.networkManager = networkManager
+        self.serviceProvider = serviceProvider
         self.storageServiceManager = storageServiceManager
         self.store = Store()
         self.tsAccountManager = tsAccountManager
-        self.whoAmIManager = whoAmIManager
 
         Task { await doStartupLogging() }
         listenForTransactionUpdates()
@@ -371,7 +371,9 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
         subscriptionFetcher: SubscriptionFetcher,
     ) async throws -> Subscription? {
         let subscription = try await subscriptionFetcher.fetch(subscriberID: subscriberID)
-        let backupEntitlement = try await whoAmIManager.makeWhoAmIRequest().entitlements.backup
+        let backupEntitlement = try await serviceProvider.withAuthService(.accounts) {
+            return try await $0.getAccountEntitlements().backup
+        }
 
         await db.awaitableWrite { tx in
             warnSubscriptionFailedToRenewIfNecessary(
@@ -440,7 +442,7 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
     /// for the upgrade case.
     private func downgradeBackupPlanIfNecessary(
         fetchedSubscription subscription: Subscription?,
-        backupEntitlement: AccountIdentityResponse.Entitlements.BackupEntitlement?,
+        backupEntitlement: BackupEntitlement?,
         tx: DBWriteTransaction,
     ) {
         let currentBackupPlan = backupPlanManager.backupPlan(tx: tx)
@@ -464,7 +466,7 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
 
             guard
                 let backupEntitlement,
-                Date(timeIntervalSince1970: backupEntitlement.expirationSeconds) > dateProvider()
+                Date(timeIntervalSince1970: backupEntitlement.expiration) > dateProvider()
             else {
                 // Our entitlement has expired, so we must downgrade to the
                 // free tier. (Paid-tier operations will no longer work!)
@@ -765,6 +767,7 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
             db: db,
             logger: logger,
             networkManager: networkManager,
+            serviceProvider: serviceProvider,
             tsAccountManager: tsAccountManager,
         )
 
@@ -806,7 +809,7 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
                 return nil
             },
             parseEntitlementExpirationBlock: { accountEntitlements, _ in
-                return accountEntitlements.backup?.expirationSeconds
+                return accountEntitlements.backup?.expiration
             },
             saveRedemptionJobBlock: { subscriberId, subscription, tx -> BackupSubscriptionRedemptionContext in
                 let redemptionContext = BackupSubscriptionRedemptionContext(
@@ -952,25 +955,25 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
             static let lastRedemptionNecessaryCheck = "lastRedemptionNecessaryCheck"
         }
 
-        private let kvStore: KeyValueStore
+        private let kvStore: NewKeyValueStore
 
         init() {
-            self.kvStore = KeyValueStore(collection: "BackupSubscriptionManager")
+            self.kvStore = NewKeyValueStore(collection: "BackupSubscriptionManager")
         }
 
         // MARK: -
 
         func getIAPSubscriberData(tx: DBReadTransaction) -> IAPSubscriberData? {
-            guard let subscriberId = kvStore.getData(Keys.subscriberId, transaction: tx) else {
+            guard let subscriberId = kvStore.fetchValue(Data.self, forKey: Keys.subscriberId, tx: tx) else {
                 return nil
             }
 
-            if let originalTransactionId = kvStore.getUInt64(Keys.originalTransactionId, transaction: tx) {
+            if let originalTransactionId = kvStore.fetchValue(UInt64.self, forKey: Keys.originalTransactionId, tx: tx) {
                 return IAPSubscriberData(
                     subscriberId: subscriberId,
                     iapSubscriptionId: .originalTransactionId(originalTransactionId),
                 )
-            } else if let purchaseToken = kvStore.getString(Keys.purchaseToken, transaction: tx) {
+            } else if let purchaseToken = kvStore.fetchValue(String.self, forKey: Keys.purchaseToken, tx: tx) {
                 return IAPSubscriberData(
                     subscriberId: subscriberId,
                     iapSubscriptionId: .purchaseToken(purchaseToken),
@@ -982,30 +985,30 @@ final class BackupSubscriptionManagerImpl: BackupSubscriptionManager {
         }
 
         func setIAPSubscriberData(_ iapSubscriberData: IAPSubscriberData, tx: DBWriteTransaction) {
-            kvStore.setData(iapSubscriberData.subscriberId, key: Keys.subscriberId, transaction: tx)
+            kvStore.writeValue(iapSubscriberData.subscriberId, forKey: Keys.subscriberId, tx: tx)
 
             switch iapSubscriberData.iapSubscriptionId {
             case .originalTransactionId(let originalTransactionId):
-                kvStore.removeValue(forKey: Keys.purchaseToken, transaction: tx)
-                kvStore.setUInt64(originalTransactionId, key: Keys.originalTransactionId, transaction: tx)
+                kvStore.removeValue(forKey: Keys.purchaseToken, tx: tx)
+                kvStore.writeValue(originalTransactionId, forKey: Keys.originalTransactionId, tx: tx)
             case .purchaseToken(let purchaseToken):
-                kvStore.removeValue(forKey: Keys.originalTransactionId, transaction: tx)
-                kvStore.setString(purchaseToken, key: Keys.purchaseToken, transaction: tx)
+                kvStore.removeValue(forKey: Keys.originalTransactionId, tx: tx)
+                kvStore.writeValue(purchaseToken, forKey: Keys.purchaseToken, tx: tx)
             }
         }
 
         // MARK: - SubscriptionRedemptionNecessityCheckerStore
 
         func getLastRedemptionNecessaryCheck(tx: DBReadTransaction) -> Date? {
-            return kvStore.getDate(Keys.lastRedemptionNecessaryCheck, transaction: tx)
+            return kvStore.fetchValue(Date.self, forKey: Keys.lastRedemptionNecessaryCheck, tx: tx)
         }
 
         func setLastRedemptionNecessaryCheck(_ now: Date, tx: DBWriteTransaction) {
-            kvStore.setDate(now, key: Keys.lastRedemptionNecessaryCheck, transaction: tx)
+            kvStore.writeValue(now, forKey: Keys.lastRedemptionNecessaryCheck, tx: tx)
         }
 
         func wipeLastRedemptionNecessaryCheck(tx: DBWriteTransaction) {
-            kvStore.removeValue(forKey: Keys.lastRedemptionNecessaryCheck, transaction: tx)
+            kvStore.removeValue(forKey: Keys.lastRedemptionNecessaryCheck, tx: tx)
         }
     }
 }

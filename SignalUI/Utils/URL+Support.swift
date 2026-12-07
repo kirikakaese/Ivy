@@ -10,6 +10,7 @@ extension URL {
         public static let debugLogs: URL = .supportArticle("360007318591")
         public static let deliveryIssue: URL = .supportArticle("4404859745690")
         public static let generic: URL = URL(string: "https://support.signal.org")!
+        public static let groupDataDeletion: URL = .supportArticle("360050427692#admin_remove")
         public static let groups: URL = .supportArticle("360007319331")
         public static let inactivePrimaryDevice: URL = .supportArticle("9021007554074")
         public static let linkedDevices: URL = .supportArticle("360007320551")
@@ -19,6 +20,7 @@ extension URL {
         public static let proxies: URL = .supportArticle("360056052052")
         public static let requestingAccountData: URL = .supportArticle("5538911756954")
         public static let safetyNumbers: URL = .supportArticle("360007060632")
+        public static let screenshotBlocking: URL = .supportArticle("11338514641306")
         public static let keyTransparency: URL = .supportArticle("10223569377562")
         public static let troubleshootingMultipleDevices: URL = .supportArticle("360007320451")
         public static let unsupportedOS: URL = .supportArticle("5109141421850")

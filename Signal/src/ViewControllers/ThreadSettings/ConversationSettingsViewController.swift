@@ -197,9 +197,10 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
             // Makes tableView clear so the wallpaper can show through.
             backgroundStyle = .clear
 
-            if Theme.isDarkThemeEnabled {
-                overrideCellBackgroundColor = UIColor(rgbHex: 0x424757, alpha: 1)
-            }
+            overrideCellBackgroundColor = UIColor(
+                light: .Signal.secondaryGroupedBackground, // use default cell bg color for light mode
+                dark: UIColor(rgbHex: 0x424757, alpha: 1),
+            )
 
             view.insertSubview(backgroundContainer, belowSubview: tableView)
             backgroundContainer.autoPinEdgesToSuperviewEdges()
@@ -208,15 +209,26 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
     }
 
     func updateNavigationBar() {
-        guard canEditConversationAttributes, isGroupThread, !isTerminatedGroup else {
-            navigationItem.rightBarButtonItem = nil
-            return
+        // Show (X) in the top left corner if presented modally.
+        let top = navigationController ?? self
+        let isPresentedModally = top.presentingViewController?.presentedViewController === top
+        if isPresentedModally {
+            navigationItem.leftBarButtonItem = .closeButton { [weak self] in
+                self?.dismiss(animated: true)
+            }
+        } else {
+            navigationItem.leftBarButtonItem = nil
         }
 
-        navigationItem.rightBarButtonItem = .systemItem(.edit) { [weak self] in
-            guard let self else { return }
-            owsAssertDebug(self.canEditConversationAttributes)
-            self.showGroupAttributesView(editAction: .none)
+        // Edit button on the right for active groups that are editable by user.
+        if canEditConversationAttributes, isGroupThread, !isTerminatedGroup {
+            navigationItem.rightBarButtonItem = .systemItem(.edit) { [weak self] in
+                guard let self else { return }
+                owsAssertDebug(self.canEditConversationAttributes)
+                self.showGroupAttributesView(editAction: .none)
+            }
+        } else {
+            navigationItem.rightBarButtonItem = nil
         }
     }
 
@@ -255,14 +267,6 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
         coordinator.animate { _ in } completion: { _ in
             self.updateTableContents()
         }
-    }
-
-    /// The base implementation of this reloads the table contents, which does
-    /// not update header/footer views. Since we need those to be updated, we
-    /// instead recreate the table contents wholesale.
-    override func themeDidChange() {
-        super.themeDidChange()
-        updateTableContents()
     }
 
     /// The base implementation of this reloads the table contents, which does
@@ -684,13 +688,22 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
             groupModelV2.groupNameOrDefault,
         )
 
+        if RemoteConfig.current.groupDataDeletionSend {
+            presentEndGroupActionSheet(title: confirmationTitle, groupModel: groupModelV2)
+        } else {
+            presentEndGroupWithoutDeleteActionSheet(title: confirmationTitle, groupModel: groupModelV2)
+        }
+    }
+
+    // Can be deleted when RemoteConfig.groupDataDeletionSend fully rolls out
+    private func presentEndGroupWithoutDeleteActionSheet(title: String, groupModel: TSGroupModelV2) {
         let confirmationDescription1 = OWSLocalizedString(
             "END_GROUP_DESCRIPTION",
             comment: "End group confirmation description",
         )
 
         showEndGroupConfirmation(
-            title: confirmationTitle,
+            title: title,
             description: confirmationDescription1,
             action: { [weak self] in
                 guard let self else { return }
@@ -701,27 +714,166 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
                 )
 
                 showEndGroupConfirmation(title: nil, description: finalConfirmationDescription, action: {
-                    Task { @MainActor in
-                        do {
-                            try await ModalActivityIndicatorViewController.presentAndPropagateResult(
-                                from: self,
-                                title: CommonStrings.updatingModal,
-                            ) {
-                                try await GroupManager.terminateGroup(groupModel: groupModelV2)
-                            }
-                            self.reloadThreadAndUpdateContent()
-                        } catch {
-                            OWSActionSheets.showActionSheet(
-                                title: nil,
-                                message: OWSLocalizedString(
-                                    "END_GROUP_ERROR_DESCRIPTION",
-                                    comment: "Body for error sheet shown if the group failed to end",
-                                ),
-                            )
-                        }
-                    }
+                    self.endGroup(groupModel: groupModel, requestDataDeletion: false)
                 })
             },
+        )
+    }
+
+    private func presentEndGroupActionSheet(title: String, groupModel: TSGroupModelV2) {
+        let actionSheet = ActionSheetController(
+            title: title,
+            message: OWSLocalizedString(
+                "END_GROUP_WITH_DELETE_OPTION_DESCRIPTION",
+                comment: "Description in the sheet that offers to end a group, with or without deleting its messages.",
+            ),
+        )
+        actionSheet.addAction(
+            ActionSheetAction(
+                title: OWSLocalizedString(
+                    "END_GROUP_LABEL",
+                    comment: "Label in conversation settings to end a group",
+                ),
+                style: .destructive,
+                handler: { [weak self] _ in
+                    self?.endGroup(groupModel: groupModel, requestDataDeletion: false)
+                },
+            ),
+        )
+        actionSheet.addAction(
+            ActionSheetAction(
+                title: Self.endGroupAndDeleteMessagesButtonTitle,
+                style: .destructive,
+                handler: { [weak self] _ in
+                    self?.presentEndGroupAndDeleteMessagesConfirmation(groupModel: groupModel)
+                },
+            ),
+        )
+        actionSheet.addAction(OWSActionSheets.cancelAction)
+        presentActionSheet(actionSheet)
+    }
+
+    private func presentEndGroupAndDeleteMessagesConfirmation(groupModel: TSGroupModelV2) {
+        let actionSheet = ActionSheetController(
+            title: String.nonPluralLocalizedStringWithFormat(
+                OWSLocalizedString(
+                    "END_GROUP_AND_DELETE_MESSAGES_TITLE_FORMAT",
+                    comment: "Title of the confirmation before ending a group and deleting its messages for all members. Embeds {{ group name }}.",
+                ),
+                groupModel.groupNameOrDefault,
+            ),
+            message: OWSLocalizedString(
+                "END_GROUP_AND_DELETE_MESSAGES_DESCRIPTION",
+                comment: "Description in the confirmation before ending a group and deleting its messages for all members.",
+            ),
+        )
+        actionSheet.addAction(
+            ActionSheetAction(
+                title: Self.endGroupAndDeleteMessagesButtonTitle,
+                style: .destructive,
+                handler: { [weak self] _ in
+                    self?.endGroupAndDeleteMessagesUnlessUnsupported(groupModel: groupModel)
+                },
+            ),
+        )
+        actionSheet.addAction(OWSActionSheets.cancelAction)
+        presentActionSheet(actionSheet)
+    }
+
+    // Can be deleted when RemoteConfig.groupDataDeletionSkipCapabilityCheck fully rolls out
+    private func endGroupAndDeleteMessagesUnlessUnsupported(groupModel: TSGroupModelV2) {
+        guard !RemoteConfig.current.groupDataDeletionSkipCapabilityCheck else {
+            endGroup(groupModel: groupModel, requestDataDeletion: true)
+            return
+        }
+
+        let unsupportedMembersView = DependenciesBridge.shared.db.read { tx -> GroupDataDeletionUnsupportedMembersView? in
+            let fullMemberAcis = Set(groupModel.groupMembership.fullMembers.compactMap(\.aci))
+            let recipientStore = RecipientStore()
+            let unsupportedAcis = fullMemberAcis.filter { aci in
+                guard let recipient = recipientStore.fetchRecipient(serviceId: aci, transaction: tx) else {
+                    return true
+                }
+                return DependenciesBridge.shared.recipientCapabilityStore.isEnabled(
+                    capability: .adminRemoveAndDelete,
+                    recipientRowId: recipient.id,
+                    tx: tx,
+                ) != true
+            }
+            guard !unsupportedAcis.isEmpty else {
+                return nil
+            }
+            let sortedNames = SSKEnvironment.shared.contactManagerImplRef.sortedComparableNames(
+                for: unsupportedAcis.map(SignalServiceAddress.init),
+                tx: tx,
+            )
+            return GroupDataDeletionUnsupportedMembersView(members: sortedNames.map { comparableName in
+                GroupDataDeletionUnsupportedMembersView.Member(
+                    name: comparableName.address.isLocalAddress ? CommonStrings.you : comparableName.displayName.resolvedValue(),
+                    avatarDataSource: .address(comparableName.address),
+                )
+            })
+        }
+
+        guard let unsupportedMembersView else {
+            endGroup(groupModel: groupModel, requestDataDeletion: true)
+            return
+        }
+
+        let actionSheet = ActionSheetController()
+        actionSheet.customHeader = unsupportedMembersView
+        actionSheet.setTitle(
+            OWSLocalizedString(
+                "END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_TITLE",
+                comment: "Title of the sheet listing group members whose devices can't delete the group's messages.",
+            ),
+            message: OWSLocalizedString(
+                "END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_DESCRIPTION",
+                comment: "Description in the sheet listing group members whose devices can't delete the group's messages.",
+            ),
+        )
+        actionSheet.addAction(
+            ActionSheetAction(
+                title: OWSLocalizedString(
+                    "END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_CONTINUE_BUTTON",
+                    comment: "Button that ends a group and deletes its messages for the members whose devices support it.",
+                ),
+                style: .destructive,
+                handler: { [weak self] _ in
+                    self?.endGroup(groupModel: groupModel, requestDataDeletion: true)
+                },
+            ),
+        )
+        actionSheet.addAction(OWSActionSheets.cancelAction)
+        presentActionSheet(actionSheet)
+    }
+
+    private func endGroup(groupModel: TSGroupModelV2, requestDataDeletion: Bool) {
+        Task { @MainActor in
+            do {
+                try await ModalActivityIndicatorViewController.presentAndPropagateResult(
+                    from: self,
+                    title: CommonStrings.updatingModal,
+                ) {
+                    try await GroupManager.terminateGroup(groupModel: groupModel, requestDataDeletion: requestDataDeletion)
+                }
+                self.reloadThreadAndUpdateContent()
+            } catch {
+                OWSActionSheets.showActionSheet(
+                    title: nil,
+                    message: OWSLocalizedString(
+                        "END_GROUP_ERROR_DESCRIPTION",
+                        comment: "Body for error sheet shown if the group failed to end",
+                    ),
+                )
+            }
+        }
+    }
+
+    private static var endGroupAndDeleteMessagesButtonTitle: String {
+        OWSLocalizedString(
+            "END_GROUP_AND_DELETE_MESSAGES_BUTTON",
+            comment: "Button that ends a group and deletes its messages for all members.",
         )
     }
 

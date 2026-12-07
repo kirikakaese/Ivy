@@ -83,10 +83,6 @@ public enum CommonStrings {
         )
     }
 
-    public static var okayButton: String {
-        OWSLocalizedString("BUTTON_OKAY", comment: "Label for the 'okay' button.")
-    }
-
     public static var okButton: String {
         OWSLocalizedString("OK", comment: "Label for the 'ok' button.")
     }
@@ -293,8 +289,19 @@ public enum CommonStrings {
         OWSLocalizedString("INVITE_FRIENDS_PICKER_SEARCHBAR_PLACEHOLDER", comment: "Search")
     }
 
+    public static var unknownGroup: String {
+        OWSLocalizedString(
+            "UNKNOWN_GROUP",
+            comment: "Title shown for a group when its name isn't known. Visible for blocked groups whose name isn't known, and in the header of a private reply quoting a message from a group that isn't on this device.",
+        )
+    }
+
     public static var unknownUser: String {
         OWSLocalizedString("UNKNOWN_USER", comment: "Label indicating an unknown user.")
+    }
+
+    public static var unknownValue: String {
+        OWSLocalizedString("UNKNOWN_VALUE", comment: "Indicates an unknown or unrecognizable value.")
     }
 
     public static var you: String {

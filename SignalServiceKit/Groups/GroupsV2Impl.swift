@@ -260,6 +260,7 @@ public class GroupsV2Impl: GroupsV2 {
         return try await handleGroupUpdatedOnService(
             changeResponse: changeResponse,
             messageBehavior: groupUpdateResult.messageBehavior,
+            dataDeletionRequest: groupUpdateResult.dataDeletionRequest,
             justUploadedAvatars: justUploadedAvatars,
             isUrgent: isAddingOrInviting,
             isDeletingAccount: isDeletingAccount,
@@ -267,8 +268,52 @@ public class GroupsV2Impl: GroupsV2 {
         )
     }
 
+    /// When this device finishes deleting its group data for a data deletion request.
+    enum DataDeletionHandling {
+
+        /// Never. The request asks other members to delete their data.
+        case noLocalDeletion(ReceivedGroupDataDeletionRequest)
+
+        /// Right away.
+        case finishImmediately(ReceivedGroupDataDeletionRequest)
+
+        /// After this device's update for the change has been sent to other users in the group.
+        case finishAfterSendingUpdate(ReceivedGroupDataDeletionRequest)
+
+        /// For a request that arrived with a change from another device.
+        init(receivedRequest: ReceivedGroupDataDeletionRequest, localAci: Aci) {
+            let deleteData = receivedRequest.deleteData
+            if deleteData.terminate || deleteData.memberAcis.contains(localAci.serviceIdBinary) {
+                self = .finishImmediately(receivedRequest)
+            } else {
+                self = .noLocalDeletion(receivedRequest)
+            }
+        }
+
+        /// For a change this device made.
+        init(localRequest: GroupDataDeletionRequest, messageBehavior: GroupUpdateMessageBehavior, localAci: Aci) {
+            let request = ReceivedGroupDataDeletionRequest(deleteData: localRequest.asProto, senderAci: localAci)
+            switch (localRequest, messageBehavior) {
+            case (.membersRemoved, _):
+                self = .noLocalDeletion(request)
+            case (.groupTerminated, .sendUpdateToOtherGroupMembers):
+                self = .finishAfterSendingUpdate(request)
+            case (.groupTerminated, .sendNothing):
+                self = .finishImmediately(request)
+            }
+        }
+
+        var request: ReceivedGroupDataDeletionRequest {
+            switch self {
+            case .noLocalDeletion(let request), .finishImmediately(let request), .finishAfterSendingUpdate(let request):
+                return request
+            }
+        }
+    }
+
     private struct GroupUpdateResult {
         var messageBehavior: GroupUpdateMessageBehavior
+        var dataDeletionRequest: GroupDataDeletionRequest?
         var httpResponse: HTTPResponse
     }
 
@@ -341,6 +386,7 @@ public class GroupsV2Impl: GroupsV2 {
 
         return GroupUpdateResult(
             messageBehavior: builtGroupChange.groupUpdateMessageBehavior,
+            dataDeletionRequest: builtGroupChange.dataDeletionRequest,
             httpResponse: response,
         )
     }
@@ -348,11 +394,14 @@ public class GroupsV2Impl: GroupsV2 {
     private func handleGroupUpdatedOnService(
         changeResponse: GroupsProtoGroupChangeResponse,
         messageBehavior: GroupUpdateMessageBehavior,
+        dataDeletionRequest: GroupDataDeletionRequest?,
         justUploadedAvatars: GroupAvatarStateMap,
         isUrgent: Bool,
         isDeletingAccount: Bool,
         groupV2Params: GroupV2Params,
     ) async throws -> [Promise<Void>] {
+        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+
         guard let changeProto = changeResponse.groupChange else {
             throw OWSAssertionError("Missing groupChange.")
         }
@@ -365,12 +414,27 @@ public class GroupsV2Impl: GroupsV2 {
             return try GroupSendEndorsementsResponse(contents: $0)
         }
 
-        try await updateGroupWithChangeActions(
+        let groupId = try groupV2Params.groupPublicParams.getGroupIdentifier()
+
+        var dataDeletionHandling: DataDeletionHandling?
+        if let dataDeletionRequest {
+            guard let localIdentifiers = tsAccountManager.localIdentifiersWithMaybeSneakyTransaction else {
+                throw OWSAssertionError("Missing localIdentifiers.")
+            }
+            dataDeletionHandling = DataDeletionHandling(
+                localRequest: dataDeletionRequest,
+                messageBehavior: messageBehavior,
+                localAci: localIdentifiers.aci,
+            )
+        }
+
+        try await _updateGroupWithChangeActions(
             spamReportingMetadata: .learnedByLocallyInitatedRefresh,
             changeActionsProto: changeActionsProto,
             groupSendEndorsementsResponse: groupSendEndorsementsResponse,
             justUploadedAvatars: justUploadedAvatars,
             groupV2Params: groupV2Params,
+            dataDeletionHandling: dataDeletionHandling,
         )
 
         switch messageBehavior {
@@ -380,7 +444,10 @@ public class GroupsV2Impl: GroupsV2 {
             break
         }
 
-        let groupId = try groupV2Params.groupPublicParams.getGroupIdentifier()
+        guard let localIdentifiers = tsAccountManager.localIdentifiersWithMaybeSneakyTransaction else {
+            throw OWSAssertionError("Missing localIdentifiers.")
+        }
+
         let groupChangeProtoData = try changeProto.serializedData()
 
         var sendPromises = [Promise<Void>]()
@@ -390,12 +457,15 @@ public class GroupsV2Impl: GroupsV2 {
             isUrgent: isUrgent,
             isDeletingAccount: isDeletingAccount,
             groupChangeProtoData: groupChangeProtoData,
+            dataDeletionRequest: dataDeletionRequest,
         ))
 
         sendPromises.append(contentsOf: await sendGroupUpdateMessageToRemovedUsers(
             changeActionsProto: changeActionsProto,
             groupChangeProtoData: groupChangeProtoData,
+            deleteData: dataDeletionRequest?.asProto,
             groupV2Params: groupV2Params,
+            localIdentifiers: localIdentifiers,
         ))
 
         return sendPromises
@@ -445,12 +515,16 @@ public class GroupsV2Impl: GroupsV2 {
     private func sendGroupUpdateMessageToRemovedUsers(
         changeActionsProto: GroupsProtoGroupChangeActions,
         groupChangeProtoData: Data,
+        deleteData: SSKProtoGroupContextV2DeleteData?,
         groupV2Params: GroupV2Params,
+        localIdentifiers: LocalIdentifiers,
     ) async -> [Promise<Void>] {
-        let serviceIds = membersRemovedByChangeActions(
+        var serviceIds = membersRemovedByChangeActions(
             groupChangeActionsProto: changeActionsProto,
             groupV2Params: groupV2Params,
         )
+        // We learn about it from the sync sent message for the group update.
+        serviceIds.removeAll(where: { localIdentifiers.contains(serviceId: $0) })
 
         if serviceIds.isEmpty {
             return []
@@ -463,6 +537,7 @@ public class GroupsV2Impl: GroupsV2 {
                 masterKey: groupV2Params.groupSecretParams.getMasterKey(),
                 revision: changeActionsProto.revision,
                 groupChangeProtoData: groupChangeProtoData,
+                deleteData: deleteData,
             )
 
             let dataBuilder = SSKProtoDataMessage.builder()
@@ -498,30 +573,26 @@ public class GroupsV2Impl: GroupsV2 {
         spamReportingMetadata: GroupUpdateSpamReportingMetadata,
         changeActionsProto: GroupsProtoGroupChangeActions,
         groupSecretParams: GroupSecretParams,
+        receivedDataDeletionRequest: ReceivedGroupDataDeletionRequest?,
     ) async throws {
         let groupV2Params = try GroupV2Params(groupSecretParams: groupSecretParams)
+        var dataDeletionHandling: DataDeletionHandling?
+        if let receivedDataDeletionRequest {
+            guard let localIdentifiers = DependenciesBridge.shared.tsAccountManager.localIdentifiersWithMaybeSneakyTransaction else {
+                throw OWSAssertionError("Missing localIdentifiers.")
+            }
+            dataDeletionHandling = DataDeletionHandling(
+                receivedRequest: receivedDataDeletionRequest,
+                localAci: localIdentifiers.aci,
+            )
+        }
         try await _updateGroupWithChangeActions(
             spamReportingMetadata: spamReportingMetadata,
             changeActionsProto: changeActionsProto,
             groupSendEndorsementsResponse: nil,
             justUploadedAvatars: nil,
             groupV2Params: groupV2Params,
-        )
-    }
-
-    private func updateGroupWithChangeActions(
-        spamReportingMetadata: GroupUpdateSpamReportingMetadata,
-        changeActionsProto: GroupsProtoGroupChangeActions,
-        groupSendEndorsementsResponse: GroupSendEndorsementsResponse?,
-        justUploadedAvatars: GroupAvatarStateMap?,
-        groupV2Params: GroupV2Params,
-    ) async throws {
-        try await _updateGroupWithChangeActions(
-            spamReportingMetadata: spamReportingMetadata,
-            changeActionsProto: changeActionsProto,
-            groupSendEndorsementsResponse: groupSendEndorsementsResponse,
-            justUploadedAvatars: justUploadedAvatars,
-            groupV2Params: groupV2Params,
+            dataDeletionHandling: dataDeletionHandling,
         )
     }
 
@@ -531,6 +602,7 @@ public class GroupsV2Impl: GroupsV2 {
         groupSendEndorsementsResponse: GroupSendEndorsementsResponse?,
         justUploadedAvatars: GroupAvatarStateMap?,
         groupV2Params: GroupV2Params,
+        dataDeletionHandling: DataDeletionHandling?,
     ) async throws {
         let groupId = try groupV2Params.groupPublicParams.getGroupIdentifier()
         let downloadedAvatars = try await fetchAllAvatarData(
@@ -539,14 +611,24 @@ public class GroupsV2Impl: GroupsV2 {
             groupV2Params: groupV2Params,
         )
         try await SSKEnvironment.shared.databaseStorageRef.awaitableWrite { tx in
-            _ = try SSKEnvironment.shared.groupV2UpdatesRef.updateGroupWithChangeActions(
+            let groupThread = try SSKEnvironment.shared.groupV2UpdatesRef.updateGroupWithChangeActions(
                 groupId: groupId,
                 spamReportingMetadata: spamReportingMetadata,
                 changeActionsProto: changeActionsProto,
                 groupSendEndorsementsResponse: groupSendEndorsementsResponse,
                 downloadedAvatars: downloadedAvatars,
+                receivedDataDeletionRequest: dataDeletionHandling?.request,
                 transaction: tx,
             )
+            switch dataDeletionHandling {
+            case .finishImmediately:
+                DependenciesBridge.shared.groupDataDeletionManager.finishDeletingGroupData(
+                    groupThread: groupThread,
+                    tx: tx,
+                )
+            case .noLocalDeletion, .finishAfterSendingUpdate, nil:
+                break
+            }
         }
     }
 
@@ -728,31 +810,22 @@ public class GroupsV2Impl: GroupsV2 {
             // from local data.
             let startingAtRevision: UInt32
             let includeFirstState: Bool
-            let dropFirstRevision: Bool
             switch source {
             case .groupMessage:
                 startingAtRevision = groupModel.revision + 1
                 includeFirstState = false
-                dropFirstRevision = false
             case .other:
-                startingAtRevision = groupModel.revision
                 includeFirstState = groupRecord.owsFailUnwrap("must exist if group model exists").shouldFetchSnapshot()
-                // We always fetch at least one revision (even if we drop it) to ensure the
-                // response contains GSEs.
-                dropFirstRevision = !includeFirstState
+                startingAtRevision = groupModel.revision + (includeFirstState ? 0 : 1)
             }
             do {
-                var response = try await _fetchSomeGroupChangeActions(
+                return try await _fetchSomeGroupChangeActions(
                     secretParams: secretParams,
                     startingAtRevision: startingAtRevision,
                     upThroughRevision: upThroughRevision,
                     includeFirstState: includeFirstState,
                     gseExpiration: gseExpiration,
                 )
-                if dropFirstRevision {
-                    response.groupChanges = Array(response.groupChanges.dropFirst())
-                }
-                return response
             } catch GroupsV2Error.localUserNotInGroup {
                 // If we can't fetch starting at the next version, we might have been
                 // removed and re-added, so we should figure out if we're back in the group
@@ -1564,6 +1637,9 @@ public class GroupsV2Impl: GroupsV2 {
             let avatarData = try? groupV2Params.decryptGroupAvatar(encryptedData),
             !avatarData.isEmpty
         {
+            guard TSGroupModel.isValidGroupAvatarData(avatarData) else {
+                throw OWSGenericError("Invalid group avatar.")
+            }
             return avatarData
         } else {
             throw OWSAssertionError("Failed to decrypt group avatar.")
@@ -1913,6 +1989,7 @@ public class GroupsV2Impl: GroupsV2 {
                     groupUpdateSource: .localUser(originalSource: .aci(localIdentifiers.aci)),
                     localIdentifiers: localIdentifiers,
                     spamReportingMetadata: .createdByLocalAction,
+                    dataDeletionRequest: nil,
                     transaction: transaction,
                 )
             } else {
@@ -2077,6 +2154,7 @@ public class GroupsV2Impl: GroupsV2 {
                 groupUpdateSource: .localUser(originalSource: .aci(localIdentifiers.aci)),
                 localIdentifiers: localIdentifiers,
                 spamReportingMetadata: .createdByLocalAction,
+                dataDeletionRequest: nil,
                 transaction: transaction,
             )
         }
@@ -2194,6 +2272,7 @@ public class GroupsV2Impl: GroupsV2 {
                     groupUpdateSource: .unknown,
                     localIdentifiers: localIdentifiers,
                     spamReportingMetadata: .createdByLocalAction,
+                    dataDeletionRequest: nil,
                     transaction: transaction,
                 )
             }

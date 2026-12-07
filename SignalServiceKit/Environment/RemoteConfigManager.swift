@@ -313,6 +313,18 @@ public class RemoteConfig {
 
     // MARK: -
 
+    public var enableScreenshotBlocking: Bool {
+        return isEnabled(.enableScreenshotBlocking, defaultValue: true)
+    }
+
+    // MARK: -
+
+    public var clearNotificationsOnAppActivate: Bool {
+        return isEnabled(.clearNotificationsOnAppActivate)
+    }
+
+    // MARK: -
+
     public var shouldCheckForServiceExtensionFailures: Bool {
         return !isEnabled(.serviceExtensionFailureKillSwitch)
     }
@@ -393,14 +405,54 @@ public class RemoteConfig {
 
     // MARK: -
 
+    /// The maximum number of attachments in an outgoing envelope that may
+    /// include an incremental MAC.
+    public var maxIncrementalMacsPerEnvelope: Int {
+        let value = getUInt32Value(
+            forFlag: .maxIncrementalMacsPerEnvelope,
+            defaultValue: 10,
+        )
+        return Int(value)
+    }
+
+    // MARK: -
+
     public var wifiAwareDeviceTransferEnabled: Bool {
-        return !isEnabled(.wifiAwareDeviceTransferKillSwitch, defaultValue: false) && BuildFlags.wifiAwareDeviceTransfer
+        return !isEnabled(.wifiAwareDeviceTransferKillSwitch, defaultValue: false)
     }
 
     // MARK: -
 
     public var accountIdentifierSharingSend: Bool {
         return BuildFlags.accountIdentifierSharingSend || isEnabled(.contactSharingV2)
+    }
+
+    // MARK: -
+
+    public var groupDataDeletionSend: Bool {
+        return BuildFlags.groupDataDeletionSend && isEnabled(.groupDataDeletionSend)
+    }
+
+    public var groupDataDeletionSkipCapabilityCheck: Bool {
+        return isEnabled(.groupDataDeletionSkipCapabilityCheck)
+    }
+
+    // MARK: -
+
+    public var maxMfaKeys: Int {
+        let value = getUInt32Value(
+            forFlag: .maxMfaKeys,
+            defaultValue: 10,
+        )
+        return Int(value)
+    }
+
+    public var maxTotpApps: Int {
+        let value = getUInt32Value(
+            forFlag: .maxTotpApps,
+            defaultValue: 2,
+        )
+        return Int(value)
     }
 
     // MARK: - RingRTC
@@ -425,6 +477,15 @@ public class RemoteConfig {
 
     public var ringrtcNwPathMonitorTrial: Bool {
         return !isEnabled(.ringrtcNwPathMonitorTrialKillSwitch, defaultValue: false)
+    }
+
+    /// Value for the WebRTC field trial "WebRTC-Audio-NetEqSmartFlushing".
+    public var ringrtcSmartFlushing: String? {
+        return value(.ringrtcSmartFlushing)
+    }
+
+    public var ringrtcH265Enabled: Bool {
+        return isEnabled(.ringrtcH265Enabled, defaultValue: false)
     }
 
     public var ringrtcVp9Enabled: Bool {
@@ -718,9 +779,13 @@ private enum IsEnabledFlag: String, FlagType {
     case cardGiftDonationKillSwitch = "ios.cardGiftDonationKillSwitch"
     case cardMonthlyDonationKillSwitch = "ios.cardMonthlyDonationKillSwitch"
     case cardOneTimeDonationKillSwitch = "ios.cardOneTimeDonationKillSwitch"
-    case contactSharingV2 = "ios.contactSharingV2"
+    case clearNotificationsOnAppActivate = "ios.clearNotificationsOnAppActivate"
+    case contactSharingV2 = "ios.contactSharingV2.2"
     case enableAutoAPNSRotation = "ios.enableAutoAPNSRotation"
     case enableGifSearch = "global.gifSearch"
+    case enableScreenshotBlocking = "ios.enableScreenshotBlocking"
+    case groupDataDeletionSend = "ios.groupDeleteData.send"
+    case groupDataDeletionSkipCapabilityCheck = "ios.groupDeleteData.skipCapabilityCheck"
     case messageResendKillSwitch = "ios.messageResendKillSwitch"
     case paymentsResetKillSwitch = "ios.paymentsResetKillSwitch"
     case paypalGiftDonationKillSwitch = "ios.paypalGiftDonationKillSwitch"
@@ -728,6 +793,7 @@ private enum IsEnabledFlag: String, FlagType {
     case paypalOneTimeDonationKillSwitch = "ios.paypalOneTimeDonationKillSwitch"
     case ringrtcNwPathMonitorTrialKillSwitch = "ios.ringrtcNwPathMonitorTrialKillSwitch"
     case ringrtcSvcEnabled = "ios.ringrtcSvcEnabled"
+    case ringrtcH265Enabled = "ios.ringrtcH265Enabled"
     case ringrtcVp9Enabled = "ios.ringrtcVp9Enabled.2"
     case serviceExtensionFailureKillSwitch = "ios.serviceExtensionFailureKillSwitch"
     case wifiAwareDeviceTransferKillSwitch = "ios.wifiAwareDeviceTransferKillSwitch"
@@ -746,9 +812,13 @@ private enum IsEnabledFlag: String, FlagType {
         case .cardGiftDonationKillSwitch: false
         case .cardMonthlyDonationKillSwitch: false
         case .cardOneTimeDonationKillSwitch: false
+        case .clearNotificationsOnAppActivate: true
         case .contactSharingV2: false
         case .enableAutoAPNSRotation: false
         case .enableGifSearch: false
+        case .enableScreenshotBlocking: true
+        case .groupDataDeletionSend: true
+        case .groupDataDeletionSkipCapabilityCheck: true
         case .messageResendKillSwitch: false
         case .paymentsResetKillSwitch: false
         case .paypalGiftDonationKillSwitch: false
@@ -757,6 +827,7 @@ private enum IsEnabledFlag: String, FlagType {
         case .ringrtcNwPathMonitorTrialKillSwitch: true // cached during launch, so not hot-swapped in practice
         case .ringrtcSvcEnabled: false
         case .ringrtcVp9Enabled: true
+        case .ringrtcH265Enabled: true
         case .serviceExtensionFailureKillSwitch: true
         case .wifiAwareDeviceTransferKillSwitch: true
 #if TESTABLE_BUILD
@@ -777,19 +848,22 @@ private enum ValueFlag: String, FlagType {
     case backupAttachmentMaxEncryptedBytes = "ios.backupAttachments.maxBytes"
     case backupListMediaDefaultRefreshIntervalMs = "ios.backupListMediaDefaultRefreshIntervalMs"
     case backupListMediaOutOfQuotaRefreshIntervalMs = "ios.backupListMediaOutOfQuotaRefreshIntervalMs"
-    case callQualitySurveyPPM = "ios.callQualitySurveyPPM"
+    case callQualitySurveyPPM = "ios.callQualitySurveyPPM2"
     case cdsSyncInterval = "cds.syncInterval.seconds"
     case clientExpiration = "ios.clientExpiration"
     case creditAndDebitCardDisabledRegions = "global.donations.ccDisabledRegions"
     case idealEnabledRegions = "global.donations.idealEnabledRegions"
     case maxGroupCallRingSize = "global.calling.maxGroupCallRingSize"
+    case maxIncrementalMacsPerEnvelope = "global.maxIncrementalMacsPerEnvelope"
     case maxGroupSizeHardLimit = "global.groupsv2.groupSizeHardLimit"
     case maxGroupSizeRecommended = "global.groupsv2.maxGroupSize"
+    case maxMfaKeys = "global.maxMfaKeys"
     case maxNicknameLength = "global.nicknames.max"
     case maxPollOptionReceiveCount = "ios.polls.maxReceiveOptionCount"
     case maxPollOptionSendCount = "ios.polls.maxSendOptionCount"
     case maxSenderKeyAge = "ios.maxSenderKeyAge"
     case maxThumbnailFileSizeBytes = "global.backups.maxThumbnailFileSizeBytes"
+    case maxTotpApps = "global.maxTotpApps"
     case mediaTierFallbackCdnNumber = "global.backups.mediaTierFallbackCdnNumber"
     case messageQueueTimeInSeconds = "global.messageQueueTimeInSeconds"
     case messageSendLogEntryLifetime = "ios.messageSendLogEntryLifetime"
@@ -803,6 +877,7 @@ private enum ValueFlag: String, FlagType {
     case reactiveProfileKeyAttemptInterval = "ios.reactiveProfileKeyAttemptInterval"
     case replaceableInteractionExpiration = "ios.replaceableInteractionExpiration"
     case ringrtcDredDuration = "ios.ringrtcDredDuration"
+    case ringrtcSmartFlushing = "ios.ringrtcSmartFlushing"
     case ringrtcSvcMaxBitrateBps = "ios.ringrtcSvcMaxBitrateBps"
     case ringrtcSvcMode = "ios.ringrtcSvcMode"
     case ringrtcSvcModeForScreenshare = "ios.ringrtcSvcModeForScreenshare"
@@ -836,11 +911,14 @@ private enum ValueFlag: String, FlagType {
         case .maxGroupCallRingSize: true
         case .maxGroupSizeHardLimit: true
         case .maxGroupSizeRecommended: true
+        case .maxIncrementalMacsPerEnvelope: true
+        case .maxMfaKeys: true
         case .maxNicknameLength: false
         case .maxPollOptionReceiveCount: true
         case .maxPollOptionSendCount: true
         case .maxSenderKeyAge: true
         case .maxThumbnailFileSizeBytes: true
+        case .maxTotpApps: true
         case .mediaTierFallbackCdnNumber: true
         case .messageQueueTimeInSeconds: false
         case .messageSendLogEntryLifetime: false
@@ -854,6 +932,7 @@ private enum ValueFlag: String, FlagType {
         case .reactiveProfileKeyAttemptInterval: true
         case .replaceableInteractionExpiration: false
         case .ringrtcDredDuration: true
+        case .ringrtcSmartFlushing: false
         case .ringrtcSvcMaxBitrateBps: true
         case .ringrtcSvcMode: true
         case .ringrtcSvcModeForScreenshare: true

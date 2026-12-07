@@ -6,7 +6,7 @@
 import SignalServiceKit
 import SignalUI
 
-class BadgeGiftingThanksSheet: OWSTableViewController2 {
+class BadgeGiftingThanksSheet: NavTableSheetViewController {
     private let thread: TSContactThread
     private let badge: ProfileBadge
 
@@ -15,15 +15,9 @@ class BadgeGiftingThanksSheet: OWSTableViewController2 {
         self.badge = badge
 
         super.init()
-
-        self.defaultSpacingBetweenSections = 16
-
-        if let presentationController = sheetPresentationController {
-            presentationController.detents = [.medium()]
-            presentationController.prefersGrabberVisible = true
-            presentationController.preferredCornerRadius = 16
-        }
     }
+
+    override var prefersNavigationBarHidden: Bool { true }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -33,7 +27,7 @@ class BadgeGiftingThanksSheet: OWSTableViewController2 {
     private static func tableCell() -> UITableViewCell {
         let cell = OWSTableItem.newCell()
         cell.selectionStyle = .none
-        cell.layoutMargins = UIEdgeInsets(hMargin: 24, vMargin: 0)
+        cell.layoutMargins = UIEdgeInsets(hMargin: 24, vMargin: 8)
         cell.contentView.layoutMargins = .zero
         return cell
     }
@@ -105,7 +99,7 @@ class BadgeGiftingThanksSheet: OWSTableViewController2 {
             let cell = Self.tableCell()
 
             let dismissButton = UIButton(
-                configuration: .largePrimary(title: CommonStrings.okayButton),
+                configuration: .largePrimary(title: CommonStrings.okButton),
                 primaryAction: UIAction { [weak self] _ in
                     self?.dismiss(animated: true)
                 },

@@ -4,7 +4,7 @@
 //
 
 import GRDB
-public import LibSignalClient
+import LibSignalClient
 
 public enum BackupImportError: Error {
     case unsupportedVersion
@@ -12,7 +12,6 @@ public enum BackupImportError: Error {
 
 public class BackupArchiveManagerImpl: BackupArchiveManager {
     public enum Constants {
-        fileprivate static let keyValueStoreCollectionName = "MessageBackupManager"
         fileprivate static let keyValueStoreRestoreStateKey = "keyValueStoreRestoreStateKey"
         fileprivate static let keyValueStoreEstimatedSizeKey = "keyValueStoreEstimatedSizeKey"
         fileprivate static let keyValueStoreNeedForwardSecrecyTokenFetchKey = "keyValueStoreNeedForwardSecrecyTokenFetchKey"
@@ -38,9 +37,10 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
     private let backupNonceMetadataStore: BackupNonceMetadataStore
     private let backupRequestManager: BackupRequestManager
     private let backupSettingsStore: BackupSettingsStore
-    private let backupStickerPackDownloadStore: BackupStickerPackDownloadStore
+    private let backupStickerPackDownloadStore: StickerPackDownloadStore
     private let callLinkRecipientArchiver: BackupArchiveCallLinkRecipientArchiver
     private let chatArchiver: BackupArchiveChatArchiver
+    private let chatFolderArchiver: BackupArchiveChatFolderArchiver
     private let chatItemArchiver: BackupArchiveChatItemArchiver
     private let contactRecipientArchiver: BackupArchiveContactRecipientArchiver
     private let databaseChangeObserver: DatabaseChangeObserver
@@ -50,10 +50,13 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
     private let disappearingMessagesExpirationJob: DisappearingMessagesExpirationJob
     private let distributionListRecipientArchiver: BackupArchiveDistributionListRecipientArchiver
     private let encryptedProtoStreamProvider: BackupArchiveEncryptedProtoStreamProvider
+    private let favoriteStickerArchiver: BackupArchiveFavoriteStickerArchiver
     private let fullTextSearchIndexer: BackupArchiveFullTextSearchIndexer
     private let groupRecipientArchiver: BackupArchiveGroupRecipientArchiver
+    private let hiddenStickerPackArchiver: BackupArchiveHiddenStickerPackArchiver
+    private let installedStickerPackArchiver: BackupArchiveInstalledStickerPackArchiver
     private let jsonLinesStreamProvider: BackupArchiveJsonLinesStreamProvider
-    private let kvStore: KeyValueStore
+    private let kvStore: NewKeyValueStore
     private let libsignalNet: LibSignalClient.Net
     private let localStorage: AccountKeyStore
     private let localRecipientArchiver: BackupArchiveLocalRecipientArchiver
@@ -64,7 +67,6 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
     private let postFrameRestoreActionManager: BackupArchivePostFrameRestoreActionManager
     private let releaseNotesRecipientArchiver: BackupArchiveReleaseNotesRecipientArchiver
     private let remoteConfigManager: RemoteConfigManager
-    private let stickerPackArchiver: BackupArchiveStickerPackArchiver
     private let tsAccountManager: TSAccountManager
     private let localFileBackupManager: LocalFileBackupManager
 
@@ -81,9 +83,10 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         backupNonceMetadataStore: BackupNonceMetadataStore,
         backupRequestManager: BackupRequestManager,
         backupSettingsStore: BackupSettingsStore,
-        backupStickerPackDownloadStore: BackupStickerPackDownloadStore,
+        backupStickerPackDownloadStore: StickerPackDownloadStore,
         callLinkRecipientArchiver: BackupArchiveCallLinkRecipientArchiver,
         chatArchiver: BackupArchiveChatArchiver,
+        chatFolderArchiver: BackupArchiveChatFolderArchiver,
         chatItemArchiver: BackupArchiveChatItemArchiver,
         contactRecipientArchiver: BackupArchiveContactRecipientArchiver,
         databaseChangeObserver: DatabaseChangeObserver,
@@ -93,8 +96,11 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         disappearingMessagesExpirationJob: DisappearingMessagesExpirationJob,
         distributionListRecipientArchiver: BackupArchiveDistributionListRecipientArchiver,
         encryptedProtoStreamProvider: BackupArchiveEncryptedProtoStreamProvider,
+        favoriteStickerArchiver: BackupArchiveFavoriteStickerArchiver,
         fullTextSearchIndexer: BackupArchiveFullTextSearchIndexer,
         groupRecipientArchiver: BackupArchiveGroupRecipientArchiver,
+        hiddenStickerPackArchiver: BackupArchiveHiddenStickerPackArchiver,
+        installedStickerPackArchiver: BackupArchiveInstalledStickerPackArchiver,
         jsonLinesStreamProvider: BackupArchiveJsonLinesStreamProvider,
         libsignalNet: LibSignalClient.Net,
         localStorage: AccountKeyStore,
@@ -105,7 +111,6 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         postFrameRestoreActionManager: BackupArchivePostFrameRestoreActionManager,
         releaseNotesRecipientArchiver: BackupArchiveReleaseNotesRecipientArchiver,
         remoteConfigManager: RemoteConfigManager,
-        stickerPackArchiver: BackupArchiveStickerPackArchiver,
         tsAccountManager: TSAccountManager,
         localFileBackupManager: LocalFileBackupManager,
     ) {
@@ -123,6 +128,7 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         self.backupStickerPackDownloadStore = backupStickerPackDownloadStore
         self.callLinkRecipientArchiver = callLinkRecipientArchiver
         self.chatArchiver = chatArchiver
+        self.chatFolderArchiver = chatFolderArchiver
         self.chatItemArchiver = chatItemArchiver
         self.contactRecipientArchiver = contactRecipientArchiver
         self.databaseChangeObserver = databaseChangeObserver
@@ -132,10 +138,13 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         self.disappearingMessagesExpirationJob = disappearingMessagesExpirationJob
         self.distributionListRecipientArchiver = distributionListRecipientArchiver
         self.encryptedProtoStreamProvider = encryptedProtoStreamProvider
+        self.favoriteStickerArchiver = favoriteStickerArchiver
         self.fullTextSearchIndexer = fullTextSearchIndexer
         self.groupRecipientArchiver = groupRecipientArchiver
+        self.hiddenStickerPackArchiver = hiddenStickerPackArchiver
+        self.installedStickerPackArchiver = installedStickerPackArchiver
         self.jsonLinesStreamProvider = jsonLinesStreamProvider
-        self.kvStore = KeyValueStore(collection: Constants.keyValueStoreCollectionName)
+        self.kvStore = NewKeyValueStore(collection: "MessageBackupManager")
         self.libsignalNet = libsignalNet
         self.localStorage = localStorage
         self.localRecipientArchiver = localRecipientArchiver
@@ -146,7 +155,6 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         self.postFrameRestoreActionManager = postFrameRestoreActionManager
         self.releaseNotesRecipientArchiver = releaseNotesRecipientArchiver
         self.remoteConfigManager = remoteConfigManager
-        self.stickerPackArchiver = stickerPackArchiver
         self.adHocCallArchiver = adHocCallArchiver
         self.tsAccountManager = tsAccountManager
         self.localFileBackupManager = localFileBackupManager
@@ -155,7 +163,6 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
     // MARK: - Remote backups
 
     public func downloadEncryptedBackup(
-        backupKey: MessageRootBackupKey,
         backupAuth: BackupServiceAuth,
         progress: OWSProgressSink?,
         logger: PrefixedLogger,
@@ -175,7 +182,6 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
     }
 
     public func backupCdnInfo(
-        backupKey: MessageRootBackupKey,
         backupAuth: BackupServiceAuth,
         logger: PrefixedLogger,
     ) async throws -> BackupCdnInfo {
@@ -292,11 +298,11 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                     throw error
                 }
 
-                await db.awaitableWrite {
-                    kvStore.setBool(
+                await db.awaitableWrite { tx in
+                    kvStore.writeValue(
                         false,
-                        key: Constants.keyValueStoreNeedForwardSecrecyTokenFetchKey,
-                        transaction: $0,
+                        forKey: Constants.keyValueStoreNeedForwardSecrecyTokenFetchKey,
+                        tx: tx,
                     )
                 }
             }
@@ -317,10 +323,11 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
             nonceStore: backupNonceMetadataStore,
         )
 
-        let estimatedUncompressedSize = db.read {
-            kvStore.getUInt64(
-                Constants.keyValueStoreEstimatedSizeKey,
-                transaction: $0,
+        let estimatedUncompressedSize = db.read { tx in
+            return kvStore.fetchValue(
+                UInt64.self,
+                forKey: Constants.keyValueStoreEstimatedSizeKey,
+                tx: tx,
             )
         }
 
@@ -354,10 +361,10 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         )
 
         await db.awaitableWrite { tx in
-            kvStore.setUInt64(
+            kvStore.writeValue(
                 UInt64(safeCast: metadata.uncompressedDataLength),
-                key: Constants.keyValueStoreEstimatedSizeKey,
-                transaction: tx,
+                forKey: Constants.keyValueStoreEstimatedSizeKey,
+                tx: tx,
             )
         }
 
@@ -742,11 +749,11 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                 throw BackupError()
             }
 
-            let stickerPackArchiveResult = try stickerPackArchiver.archiveStickerPacks(
+            let installedStickerPackArchiveResult = try installedStickerPackArchiver.archiveStickerPacks(
                 stream: stream,
                 context: archivingContext,
             )
-            switch stickerPackArchiveResult {
+            switch installedStickerPackArchiveResult {
             case .success:
                 break
             case .partialSuccess(let partialFailures):
@@ -775,6 +782,48 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                 context: chatArchivingContext,
             )
             switch chatItemArchiveResult {
+            case .success:
+                break
+            case .partialSuccess(let partialFailures):
+                errors.append(contentsOf: partialFailures)
+            case .completeFailure(let error):
+                errors.append(error)
+                throw BackupError()
+            }
+
+            let favoriteStickerArchiveResult = try favoriteStickerArchiver.archiveFavoriteStickers(
+                stream: stream,
+                context: archivingContext,
+            )
+            switch favoriteStickerArchiveResult {
+            case .success:
+                break
+            case .partialSuccess(let partialFailures):
+                errors.append(contentsOf: partialFailures)
+            case .completeFailure(let error):
+                errors.append(error)
+                throw BackupError()
+            }
+
+            let chatFolderArchiveResult = try chatFolderArchiver.archiveChatFolders(
+                stream: stream,
+                context: recipientArchivingContext,
+            )
+            switch chatFolderArchiveResult {
+            case .success:
+                break
+            case .partialSuccess(let partialFailures):
+                errors.append(contentsOf: partialFailures)
+            case .completeFailure(let error):
+                errors.append(error)
+                throw BackupError()
+            }
+
+            let hiddenStickerPackArchiveResult = try hiddenStickerPackArchiver.archiveStickerPacks(
+                stream: stream,
+                context: archivingContext,
+            )
+            switch hiddenStickerPackArchiveResult {
             case .success:
                 break
             case .partialSuccess(let partialFailures):
@@ -816,11 +865,11 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
     // MARK: - Import
 
     public func backupRestoreState(tx: DBReadTransaction) -> BackupRestoreState {
-        let raw = kvStore.getInt(
-            Constants.keyValueStoreRestoreStateKey,
-            defaultValue: 0,
-            transaction: tx,
-        )
+        let raw = kvStore.fetchValue(
+            Int64.self,
+            forKey: Constants.keyValueStoreRestoreStateKey,
+            tx: tx,
+        ) ?? 0
         guard let value = BackupRestoreState(rawValue: raw) else {
             owsFailDebug("Unrecognized state!")
             return .none
@@ -888,7 +937,7 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
 
     /// Everything in this method MUST be idempotent, as partial progress can be made
     /// before app termination, which will result in this getting called again.
-    public func finalizeBackupImport(progress: OWSProgressSink?) async throws {
+    public func finalizeBackupImport(progress: OWSProgressSink?) async {
         let oversizedTextProgress: OWSProgressSink?
         if let progress {
             oversizedTextProgress = progress.addChild(
@@ -899,15 +948,15 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
             oversizedTextProgress = nil
         }
 
-        try await oversizeTextArchiver.finishRestoringOversizedTextAttachments(
+        await oversizeTextArchiver.finishRestoringOversizedTextAttachments(
             progress: oversizedTextProgress,
         )
 
         await db.awaitableWrite { tx in
-            kvStore.setInt(
+            kvStore.writeValue(
                 BackupRestoreState.finalized.rawValue,
-                key: Constants.keyValueStoreRestoreStateKey,
-                transaction: tx,
+                forKey: Constants.keyValueStoreRestoreStateKey,
+                tx: tx,
             )
         }
     }
@@ -992,7 +1041,7 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
             backupFirstAppVersion: backupInfo.firstAppVersion.nilIfEmpty,
         )
 
-        try await self.finalizeBackupImport(progress: finalizeProgress)
+        await self.finalizeBackupImport(progress: finalizeProgress)
     }
 
     private func _importBackup(
@@ -1074,10 +1123,13 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
             struct Contexts {
                 let accountData: BackupArchive.AccountDataRestoringContext
                 let chat: BackupArchive.ChatRestoringContext
+                let chatFolder: BackupArchiveChatFolderArchiver.RestoringContext
                 var chatItem: BackupArchive.ChatItemRestoringContext
                 let customChatColor: BackupArchive.CustomChatColorRestoringContext
+                let hiddenStickerPack: BackupArchive.RestoringContext
+                let installedStickerPack: BackupArchive.RestoringContext
                 let recipient: BackupArchive.RecipientRestoringContext
-                let stickerPack: BackupArchive.RestoringContext
+                let stickerFavorites: BackupArchive.RestoringContext
 
                 init(
                     localIdentifiers: LocalIdentifiers,
@@ -1114,6 +1166,7 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                         isPrimaryDevice: isPrimaryDevice,
                         tx: tx,
                     )
+                    chatFolder = BackupArchiveChatFolderArchiver.RestoringContext(recipientContext: recipient)
                     chat = BackupArchive.ChatRestoringContext(
                         customChatColorContext: customChatColor,
                         recipientContext: recipient,
@@ -1135,7 +1188,23 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                         isPrimaryDevice: isPrimaryDevice,
                         tx: tx,
                     )
-                    stickerPack = BackupArchive.RestoringContext(
+                    hiddenStickerPack = BackupArchive.RestoringContext(
+                        localIdentifiers: localIdentifiers,
+                        startDate: startDate,
+                        remoteConfig: remoteConfig,
+                        attachmentByteCounter: attachmentByteCounter,
+                        isPrimaryDevice: isPrimaryDevice,
+                        tx: tx,
+                    )
+                    installedStickerPack = BackupArchive.RestoringContext(
+                        localIdentifiers: localIdentifiers,
+                        startDate: startDate,
+                        remoteConfig: remoteConfig,
+                        attachmentByteCounter: attachmentByteCounter,
+                        isPrimaryDevice: isPrimaryDevice,
+                        tx: tx,
+                    )
+                    stickerFavorites = BackupArchive.RestoringContext(
                         localIdentifiers: localIdentifiers,
                         startDate: startDate,
                         remoteConfig: remoteConfig,
@@ -1297,10 +1366,10 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                                 // We always fail if we fail to import account data, even in prod.
                                 throw BackupError()
                             }
-                        case .stickerPack(let backupProtoStickerPack):
-                            let stickerPackResult = stickerPackArchiver.restore(
+                        case .installedStickerPack(let backupProtoStickerPack):
+                            let stickerPackResult = installedStickerPackArchiver.restore(
                                 backupProtoStickerPack,
-                                context: contexts.stickerPack,
+                                context: contexts.installedStickerPack,
                             )
                             switch stickerPackResult {
                             case .success:
@@ -1333,10 +1402,47 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                             // Notification profiles are unsupported on iOS and
                             // we do not even round trip them per spec.
                             break
-                        case .chatFolder:
-                            // Chat folders are unsupported on iOS and
-                            // we do not even round trip them per spec.
-                            break
+                        case .chatFolder(let proto):
+                            switch chatFolderArchiver.restore(proto, context: contexts.chatFolder) {
+                            case .success:
+                                break
+                            case .unrecognizedEnum(let error):
+                                frameErrors.append(error)
+                            case .partialRestore(let errors), .failure(let errors):
+                                frameErrors.append(contentsOf: errors)
+                            }
+                        case .hiddenStickerPack(let backupProtoStickerPack):
+                            let stickerPackResult = hiddenStickerPackArchiver.restore(
+                                backupProtoStickerPack,
+                                context: contexts.hiddenStickerPack,
+                            )
+                            switch stickerPackResult {
+                            case .success:
+                                return
+                            case .unrecognizedEnum(let error):
+                                frameErrors.append(error)
+                                return
+                            case .partialRestore(let errors):
+                                frameErrors.append(contentsOf: errors)
+                            case .failure(let errors):
+                                frameErrors.append(contentsOf: errors)
+                            }
+                        case .favoriteStickerList(let backupProtoFavoriteStickerList):
+                            let favoriteStickerResult = favoriteStickerArchiver.restore(
+                                backupProtoFavoriteStickerList,
+                                context: contexts.stickerFavorites,
+                            )
+                            switch favoriteStickerResult {
+                            case .success:
+                                return
+                            case .unrecognizedEnum(let error):
+                                frameErrors.append(error)
+                                return
+                            case .partialRestore(let errors):
+                                frameErrors.append(contentsOf: errors)
+                            case .failure(let errors):
+                                frameErrors.append(contentsOf: errors)
+                            }
                         }
                     }
                 }
@@ -1373,10 +1479,10 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
             try fullTextSearchIndexer.scheduleMessagesJob(tx: tx)
 
             // Record that we've restored a Backup!
-            kvStore.setInt(
+            kvStore.writeValue(
                 BackupRestoreState.unfinalized.rawValue,
-                key: Constants.keyValueStoreRestoreStateKey,
-                transaction: tx,
+                forKey: Constants.keyValueStoreRestoreStateKey,
+                tx: tx,
             )
 
             // Populate "last Backup" details, since otherwise they'll be blank
@@ -1399,12 +1505,10 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
                 }
 
                 Task {
-                    if BuildFlags.LocalFileBackups.restore {
-                        do {
-                            try await localFileBackupManager.restoreLocalFileBackupAttachments()
-                        } catch {
-                            logger.error("Error restoring attachments from local file backup: \(error)")
-                        }
+                    do {
+                        try await localFileBackupManager.restoreLocalFileBackupAttachments()
+                    } catch {
+                        logger.error("Error restoring attachments from local file backup: \(error)")
                     }
 
                     do {
@@ -1551,19 +1655,19 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
     // MARK: -
 
     public func scheduleRestoreFromSVRBBeforeNextExport(tx: DBWriteTransaction) {
-        kvStore.setBool(
+        kvStore.writeValue(
             true,
-            key: Constants.keyValueStoreNeedForwardSecrecyTokenFetchKey,
-            transaction: tx,
+            forKey: Constants.keyValueStoreNeedForwardSecrecyTokenFetchKey,
+            tx: tx,
         )
     }
 
     private func needsRestoreFromSVRBBeforeRemoteExport(tx: DBReadTransaction) -> Bool {
-        kvStore.getBool(
-            Constants.keyValueStoreNeedForwardSecrecyTokenFetchKey,
-            defaultValue: false,
-            transaction: tx,
-        )
+        return kvStore.fetchValue(
+            Bool.self,
+            forKey: Constants.keyValueStoreNeedForwardSecrecyTokenFetchKey,
+            tx: tx,
+        ) ?? false
     }
 
     private func fetchRemoteSVRBForwardSecrecyToken(
@@ -1581,7 +1685,6 @@ public class BackupArchiveManagerImpl: BackupArchiveManager {
         let metadataHeader: BackupNonce.MetadataHeader
         do {
             metadataHeader = try await backupCdnInfo(
-                backupKey: key,
                 backupAuth: backupServiceAuth,
                 logger: logger,
             ).metadataHeader

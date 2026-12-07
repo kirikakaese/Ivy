@@ -36,8 +36,10 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         applyContents(shouldReload: shouldReload)
     }
 
+    open var tableViewStyle: UITableView.Style { .insetGrouped }
+
     public lazy var tableView: UITableView = {
-        let tableView = OWSTableView(frame: .zero, style: .insetGrouped)
+        let tableView = OWSTableView(frame: .zero, style: tableViewStyle)
         tableView.tableViewDelegate = self
         return tableView
     }()
@@ -60,13 +62,6 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
     /// Alternatively, callers could wrap content using `OWSTableViewController2.buildHeaderFooterView(for:...)`
     open func bottomFooter() -> UIView? { nil }
 
-    public var forceDarkMode = false {
-        didSet {
-            guard isViewLoaded else { return }
-            applyTheme()
-        }
-    }
-
     /// Whether or not this table view should avoid being hidden behind the
     /// keyboard.
     public var shouldAvoidKeyboard = false {
@@ -83,17 +78,11 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
 
     public var selectionBehavior: SelectionBehavior = .actionWithAutoDeselect
 
-    public var defaultSpacingBetweenSections: CGFloat? = 20
-
-    private var defaultLastSectionFooter: CGFloat = 20
-
     public var defaultSeparatorInsetLeading: CGFloat = OWSTableViewController2.cellHInnerMargin
 
-    public var defaultCellHeight: CGFloat = 50
+    public var defaultSeparatorInsetTrailing: CGFloat = 0
 
-    private var isUsingPresentedStyle: Bool {
-        presentingViewController != nil || traitCollection.userInterfaceLevel == .elevated
-    }
+    public var defaultCellHeight: CGFloat = 50
 
     public var overrideCellBackgroundColor: UIColor?
 
@@ -112,9 +101,15 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
 
         tableView.delegate = self
         tableView.dataSource = self
-        tableView.tableFooterView = UIView()
         tableView.estimatedRowHeight = defaultCellHeight
+        tableView.estimatedSectionHeaderHeight = 44
+        tableView.estimatedSectionFooterHeight = 44
+        tableView.preservesSuperviewLayoutMargins = true
         tableView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.sectionIndexColor = .Signal.label
+        tableView.separatorColor = .clear
+        tableView.separatorInset = .zero
+        tableView.separatorStyle = .none
         view.addSubview(tableView)
 
         // Pin top edge of tableView.
@@ -122,8 +117,10 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
             // Set root view's background color to match table view's
             // because table view isn't going to extend to the top of the view.
             // We don't set background color by default because that'll interfere
-            // with glass background of OWSTableSheetViewController.
-            view.backgroundColor = .Signal.groupedBackground
+            // with backgrounds provided by a container, like a glass sheet.
+            if backgroundStyle != .none {
+                view.backgroundColor = .Signal.groupedBackground
+            }
 
             topHeaderView.preservesSuperviewLayoutMargins = true
             topHeaderView.translatesAutoresizingMaskIntoConstraints = false
@@ -161,8 +158,10 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
             // Set root view's background color to match table view's
             // because table view isn't going to extend to the bottom of the view.
             // We don't set background color by default because that'll interfere
-            // with glass background of OWSTableSheetViewController.
-            view.backgroundColor = .Signal.groupedBackground
+            // with backgrounds provided by a container, like a glass sheet.
+            if backgroundStyle != .none {
+                view.backgroundColor = .Signal.groupedBackground
+            }
 
             bottomFooterView.preservesSuperviewLayoutMargins = true
             bottomFooterView.translatesAutoresizingMaskIntoConstraints = false
@@ -183,6 +182,7 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         updateBottomEdgeConstraints()
 
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.cellIdentifier)
+        tableView.register(HostingHeaderFooterView.self, forHeaderFooterViewReuseIdentifier: HostingHeaderFooterView.reuseId)
 
         applyContents()
         applyTheme()
@@ -201,18 +201,6 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         tableView.verticalScrollIndicatorInsets.bottom = bottomInset
     }
 
-    /// Applies theme and reloads table contents.
-    ///
-    /// Does not reload header/footer views. Subclasses that use header/footer
-    /// views that need to update in response to theme changes should override
-    /// this method to do so manually.
-    override open func themeDidChange() {
-        super.themeDidChange()
-
-        applyTheme()
-        applyContents()
-    }
-
     public enum BackgroundStyle {
         case `default`
         case clear
@@ -225,32 +213,17 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
     /// point will remove the system dynamic background.
     public var backgroundStyle: BackgroundStyle = .default
 
-    public var tableBackgroundColor: UIColor {
-        AssertIsOnMainThread()
-
-        return Self.tableBackgroundColor(
-            isUsingPresentedStyle: isUsingPresentedStyle,
-            forceDarkMode: forceDarkMode,
-        )
-    }
-
     private func applyTheme() {
         switch backgroundStyle {
         case .default:
-            tableView.backgroundColor = self.tableBackgroundColor
+            tableView.backgroundColor = Self.tableBackgroundColor
         case .clear:
             tableView.backgroundColor = nil
         case .none:
             break
         }
 
-        tableView.sectionIndexColor = forceDarkMode ? Theme.darkThemePrimaryColor : Theme.primaryTextColor
-
         updateNavbarStyling()
-
-        tableView.separatorColor = .clear
-        tableView.separatorInset = .zero
-        tableView.separatorStyle = .none
     }
 
     private var bottomEdgeConstraints: [NSLayoutConstraint]?
@@ -307,26 +280,12 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
     // MARK: - OWSNavigationChildController
 
     private var usesSolidNavbarStyle: Bool {
-        return tableView.contentOffset.y <= (defaultSpacingBetweenSections ?? 0) - tableView.adjustedContentInset.top
+        tableView.contentOffset.y <= 20 - tableView.adjustedContentInset.top
     }
 
-    open var preferredNavigationBarStyle: OWSNavigationBarStyle {
-        return usesSolidNavbarStyle ? .solid : .blur
-    }
+    open var preferredNavigationBarStyle: OWSNavigationBarStyle { usesSolidNavbarStyle ? .solid : .blur }
 
-    open var navbarBackgroundColorOverride: UIColor? {
-        if usesSolidNavbarStyle {
-            tableBackgroundColor
-        } else if forceDarkMode {
-            Theme.darkThemeNavbarBackgroundColor
-        } else {
-            nil
-        }
-    }
-
-    open var navbarTintColorOverride: UIColor? {
-        forceDarkMode ? Theme.darkThemePrimaryColor : nil
-    }
+    open var navbarBackgroundColorOverride: UIColor? { usesSolidNavbarStyle ? Self.tableBackgroundColor : nil }
 
     // MARK: -
 
@@ -337,20 +296,10 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
 
         applyTheme()
 
-        tableView.tableFooterView = UIView()
-
         hasViewAppeared = true
     }
 
-    override open func viewIsAppearing(_ animated: Bool) {
-        super.viewIsAppearing(animated)
-        // Fixes iPads not having the proper width at first presentation
-        self.updateTableMargins()
-    }
-
     private func section(for index: Int) -> OWSTableSection? {
-        AssertIsOnMainThread()
-
         guard let section = contents.sections[safe: index] else {
             owsFailDebug("Missing section: \(index)")
             return nil
@@ -359,8 +308,6 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
     }
 
     private func item(for indexPath: IndexPath) -> OWSTableItem? {
-        AssertIsOnMainThread()
-
         guard let section = contents.sections[safe: indexPath.section] else {
             owsFailDebug("Missing section: \(indexPath.section)")
             return nil
@@ -374,18 +321,7 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
 
     public var shouldDeferInitialLoad = true
 
-    public func updateTableMargins() {
-        tableView.insetsLayoutMarginsFromSafeArea = false
-        let hMargin = Self.cellOuterInset(in: view)
-        tableView.directionalLayoutMargins.leading = hMargin + view.safeAreaInsets.leading
-        tableView.directionalLayoutMargins.trailing = hMargin + view.safeAreaInsets.trailing
-    }
-
     private func applyContents(shouldReload: Bool = true) {
-        AssertIsOnMainThread()
-
-        updateTableMargins()
-
         if let title = contents.title?.nilIfEmpty {
             self.title = title
         }
@@ -513,11 +449,11 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         let cellBackgroundColor: UIColor
         let cellSelectedBackgroundColor: UIColor
         if let customCell = cell as? CustomBackgroundColorCell {
-            cellBackgroundColor = customCell.customBackgroundColor(forceDarkMode: forceDarkMode)
-            cellSelectedBackgroundColor = customCell.customSelectedBackgroundColor(forceDarkMode: forceDarkMode)
+            cellBackgroundColor = customCell.customBackgroundColor
+            cellSelectedBackgroundColor = customCell.customSelectedBackgroundColor
         } else {
             cellBackgroundColor = self.cellBackgroundColor
-            cellSelectedBackgroundColor = self.cellSelectedBackgroundColor
+            cellSelectedBackgroundColor = Self.cellSelectedBackgroundColor
         }
 
         cell.backgroundView = buildCellBackgroundView(
@@ -540,6 +476,7 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         separatorLayer: CAShapeLayer,
         view: UIView,
         sectionSeparatorInsetLeading: CGFloat?,
+        sectionSeparatorInsetTrailing: CGFloat?,
         separatorColor: UIColor,
     ) {
         separatorLayer.frame = view.bounds
@@ -552,9 +489,10 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         separatorFrame.size.height = separatorThickness
 
         let separatorInsetLeading = sectionSeparatorInsetLeading ?? self.defaultSeparatorInsetLeading
+        let separatorInsetTrailing = sectionSeparatorInsetTrailing ?? self.defaultSeparatorInsetTrailing
 
         separatorFrame.x += separatorInsetLeading
-        separatorFrame.size.width -= separatorInsetLeading
+        separatorFrame.size.width -= separatorInsetLeading + separatorInsetTrailing
         separatorLayer.path = UIBezierPath(rect: separatorFrame).cgPath
     }
 
@@ -575,7 +513,8 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
                     separatorLayer: separatorLayer,
                     view: view,
                     sectionSeparatorInsetLeading: section.separatorInsetLeading,
-                    separatorColor: self.separatorColor,
+                    sectionSeparatorInsetTrailing: section.separatorInsetTrailing,
+                    separatorColor: Self.separatorColor,
                 )
             }
         }
@@ -608,53 +547,28 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
 
     /// Approximate cell corner rounding. Now that we use native inset grouped
     /// tables, this is only an approximation and its use should be avoided.
-    public static let cellRounding: CGFloat = if #available(iOS 26, *) {
-        22
-    } else {
-        10
-    }
-
-    public static var maximumInnerWidth: CGFloat { 496 }
+    public static let cellRounding: CGFloat = if #available(iOS 26, *) { 22 } else { 10 }
 
     public static var defaultHOuterMargin: CGFloat {
-        UIDevice.current.isPlusSizePhone ? 20 : 16
+        CurrentAppContext().isCurrentlyOnPlusSizeScreen ? 20 : 16
     }
-
-    // The distance from the edge of the view to the cell border.
-    public static func cellOuterInsets(in view: UIView) -> UIEdgeInsets {
-        UIEdgeInsets(hMargin: cellOuterInset(in: view), vMargin: 0)
-    }
-
-    public static func cellOuterInset(in view: UIView) -> CGFloat {
-        var inset = defaultHOuterMargin
-        let totalInnerWidth = view.width - (inset * 2) - view.safeAreaInsets.totalWidth
-        if totalInnerWidth > maximumInnerWidth {
-            inset += (totalInnerWidth - maximumInnerWidth) / 2
-        }
-        return inset
-    }
-
-    public var cellOuterInsets: UIEdgeInsets { Self.cellOuterInsets(in: view) }
 
     // The distance from the cell border to the cell content.
     public static var cellHInnerMargin: CGFloat {
-        UIDevice.current.isPlusSizePhone ? 20 : 16
+        CurrentAppContext().isCurrentlyOnPlusSizeScreen ? 20 : 16
     }
 
     // The distance from the cell border to the cell content.
-    public static var cellVInnerMargin: CGFloat {
-        13
-    }
+    public static var cellVInnerMargin: CGFloat { 13 }
 
-    private var automaticDimension: CGFloat {
-        UITableView.automaticDimension
+    public var tableViewContentWidth: CGFloat {
+        // Use `view` and not `tableView` because `tableView` might not have its final frame yet.
+        view.width - view.directionalLayoutMargins.totalWidth
     }
 
     public static var useNativeSectionTitleAppearance: Bool { if #available(iOS 26, *) { true } else { false } }
 
-    public static var defaultHeaderFont: UIFont {
-        .dynamicTypeHeadlineClamped
-    }
+    public static var defaultHeaderFont: UIFont { .dynamicTypeHeadlineClamped }
 
     public static var defaultHeaderTextColor: UIColor {
         useNativeSectionTitleAppearance ? .Signal.secondaryLabel : .Signal.label
@@ -667,16 +581,9 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         ])
     }
 
-    public static var defaultHeaderTextHorizontalInset: CGFloat {
-        let multiplier: CGFloat = Self.useNativeSectionTitleAppearance ? 1 : 0.5
-        return Self.cellHInnerMargin * multiplier
-    }
-
     public static var defaultFooterFont: UIFont { .dynamicTypeFootnoteClamped }
 
-    public static var defaultFooterTextColor: UIColor {
-        UIColor.Signal.secondaryLabel
-    }
+    public static var defaultFooterTextColor: UIColor { .Signal.secondaryLabel }
 
     public static var defaultFooterTextStyle: BonMot.StringStyle {
         BonMot.StringStyle([
@@ -685,45 +592,40 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         ])
     }
 
-    private func headerTextContainerInsets(for section: OWSTableSection) -> UIEdgeInsets {
-        headerTextContainerInsets(useDeepInsets: section.hasBackground)
+    public static var headerTextInsets: NSDirectionalEdgeInsets {
+        // On iOS 15-18 section header titles have a little different horizontal margins.
+        let hInset: CGFloat = Self.useNativeSectionTitleAppearance ? 0 : -Self.cellHInnerMargin / 2
+
+        // These are reverse engineered to reproduce appearance of standard UIKit
+        // section header displayed when using `tableView(_:titleForHeaderInSection:)`.
+        return NSDirectionalEdgeInsets(
+            top: 18,
+            leading: hInset,
+            bottom: 8,
+            trailing: hInset,
+        )
     }
 
-    private func headerTextContainerInsets(useDeepInsets: Bool) -> UIEdgeInsets {
-        var textContainerInset = UIEdgeInsets(
-            top: (defaultSpacingBetweenSections ?? 0) + 12,
+    public static var footerTextInsets: NSDirectionalEdgeInsets {
+        // These are reverse engineered to reproduce appearance of standard UIKit
+        // section header displayed when using `tableView(_:titleForFooterInSection:)`.
+        NSDirectionalEdgeInsets(
+            top: 8,
             leading: 0,
-            bottom: 10,
+            bottom: 8,
             trailing: 0,
         )
-
-        if useDeepInsets {
-            textContainerInset.leading += Self.defaultHeaderTextHorizontalInset
-            textContainerInset.trailing += Self.defaultHeaderTextHorizontalInset
-        }
-
-        return textContainerInset
     }
 
-    private func footerTextContainerInsets(for section: OWSTableSection) -> UIEdgeInsets {
-        footerTextContainerInsets(useDeepInsets: section.hasBackground)
+    public static var standaloneHeaderTextInsets: NSDirectionalEdgeInsets {
+        var insets = OWSTableViewController2.headerTextInsets
+        insets.leading += OWSTableViewController2.cellHInnerMargin
+        insets.trailing += OWSTableViewController2.cellHInnerMargin
+        return insets
     }
 
-    private func footerTextContainerInsets(useDeepInsets: Bool) -> UIEdgeInsets {
-        var textContainerInset = UIEdgeInsets.zero
-        textContainerInset.top = 12
-
-        if useDeepInsets {
-            textContainerInset.leading += Self.cellHInnerMargin
-            textContainerInset.trailing += Self.cellHInnerMargin
-        }
-
-        return textContainerInset
-    }
-
-    private func buildDefaultHeaderOrFooter(height: CGFloat) -> UIView {
+    private func buildEmptyHeaderFooterView(height: CGFloat) -> UIView {
         let view = UIView()
-        view.backgroundColor = .clear
         view.autoSetDimension(.height, toSize: height)
         return view
     }
@@ -732,7 +634,7 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         let textView = LinkingTextView()
         switch backgroundStyle {
         case .default:
-            textView.backgroundColor = self.tableBackgroundColor
+            textView.backgroundColor = Self.tableBackgroundColor
         case .clear:
             textView.backgroundColor = .clear
         case .none:
@@ -741,36 +643,71 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         return textView
     }
 
-    public func buildHeaderTextView(forSection section: OWSTableSection) -> UITextView {
-        let textView = buildHeaderTextView(withDeepInsets: section.hasBackground)
+    private func buildHeaderTextView(forSection section: OWSTableSection) -> UITextView? {
+        let textView: UITextView
+        if let text = section.headerTitle?.nilIfEmpty {
+            textView = buildHeaderTextView(text: text)
+        } else if let attributedText = section.headerAttributedTitle?.nilIfEmpty {
+            textView = buildHeaderTextView(attributedText: attributedText)
+        } else {
+            return nil
+        }
         textView.delegate = section.headerTextViewDelegate
         return textView
     }
 
-    public func buildHeaderTextView(withDeepInsets: Bool) -> UITextView {
-        let textView = buildHeaderOrFooterTextView()
-
-        textView.textColor = Self.defaultHeaderTextColor
-        textView.font = Self.defaultHeaderFont
-        textView.textContainerInset = headerTextContainerInsets(useDeepInsets: withDeepInsets)
-
+    public func buildHeaderTextView(text: String) -> UITextView {
+        let textView = buildHeaderTextView()
+        textView.text = text
         return textView
     }
 
-    public func buildFooterTextView(forSection section: OWSTableSection) -> UITextView {
-        let textView = buildFooterTextView(withDeepInsets: section.hasBackground)
+    public func buildHeaderTextView(attributedText: NSAttributedString) -> UITextView {
+        let textView = buildHeaderTextView()
+        textView.attributedText = attributedText
+        return textView
+    }
+
+    public func buildHeaderTextView() -> UITextView {
+        let textView = buildHeaderOrFooterTextView()
+        textView.textColor = Self.defaultHeaderTextColor
+        textView.font = Self.defaultHeaderFont
+        textView.textContainerInset = .zero // all insets controlled via `headerTextInsets`
+        textView.accessibilityTraits.insert(.header)
+        return textView
+    }
+
+    private func buildFooterTextView(forSection section: OWSTableSection) -> UITextView? {
+        let textView: UITextView
+        if let text = section.footerTitle?.nilIfEmpty {
+            textView = buildFooterTextView(text: text)
+        } else if let attributedText = section.footerAttributedTitle?.nilIfEmpty {
+            textView = buildFooterTextView(attributedText: attributedText)
+        } else {
+            return nil
+        }
         textView.delegate = section.footerTextViewDelegate
         return textView
     }
 
-    public func buildFooterTextView(withDeepInsets: Bool) -> UITextView {
-        let textView = buildHeaderOrFooterTextView()
+    public func buildFooterTextView(text: String) -> UITextView {
+        let textView = buildFooterTextView()
+        textView.text = text
+        return textView
+    }
 
+    public func buildFooterTextView(attributedText: NSAttributedString) -> UITextView {
+        let textView = buildFooterTextView()
+        textView.attributedText = attributedText
+        return textView
+    }
+
+    public func buildFooterTextView() -> UITextView {
+        let textView = buildHeaderOrFooterTextView()
         textView.textColor = Self.defaultFooterTextColor
         textView.font = Self.defaultFooterFont
         textView.linkTextAttributes = [.foregroundColor: UIColor.Signal.label]
-        textView.textContainerInset = footerTextContainerInsets(useDeepInsets: withDeepInsets)
-
+        textView.textContainerInset = .zero // all insets controlled via `footerTextInsets`
         return textView
     }
 
@@ -780,37 +717,45 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
             return nil
         }
 
-        if let customHeaderView = section.customHeaderView {
-            return customHeaderView
-        } else if
-            let headerTitle = section.headerTitle,
-            !headerTitle.isEmpty
-        {
-            let textView = buildHeaderTextView(forSection: section)
-            textView.text = headerTitle
-
-            return textView
-        } else if
-            let headerAttributedTitle = section.headerAttributedTitle,
-            !headerAttributedTitle.isEmpty
-        {
-            let textView = buildHeaderTextView(forSection: section)
-            textView.attributedText = headerAttributedTitle
-
-            return textView
-        } else if
-            let customHeaderHeight = section.customHeaderHeight,
-            customHeaderHeight > 0
-        {
-            return buildDefaultHeaderOrFooter(height: customHeaderHeight)
-        } else if
-            let defaultSpacingBetweenSections,
-            defaultSpacingBetweenSections > 0, !section.items.isEmpty
-        {
-            return buildDefaultHeaderOrFooter(height: defaultSpacingBetweenSections)
-        } else {
+        // Don't bother dequeueing a reusable header if we know there's nothing to display.
+        guard section.hasHeader else {
             return nil
         }
+
+        let hostedView: UIView
+        let insets: NSDirectionalEdgeInsets
+        if let customHeaderView = section.customHeaderView {
+            hostedView = customHeaderView
+            insets = .zero
+        } else if let textView = buildHeaderTextView(forSection: section) {
+            hostedView = textView
+            insets = Self.headerTextInsets
+        } else {
+            // `section.hasHeader` check above should make this branch unreachable.
+            owsFailDebug("Invalid section configuration.")
+            return nil
+        }
+
+        // Do not embed `UITableViewHeaderFooterView` in another `UITableViewHeaderFooterView`.
+        if hostedView is UITableViewHeaderFooterView {
+            return hostedView
+        }
+
+        guard
+            let headerView = tableView.dequeueReusableHeaderFooterView(
+                withIdentifier: HostingHeaderFooterView.reuseId,
+            ) as? HostingHeaderFooterView
+        else {
+            owsFailDebug("Could not dequeue header view.")
+            return nil
+        }
+        headerView.host(
+            hostedView,
+            insets: insets,
+            edgesRespectingLayoutMargins: section.headerViewEdgesRespectingLayoutMargins,
+        )
+
+        return headerView
     }
 
     public func tableView(_ tableView: UITableView, viewForFooterInSection sectionIndex: Int) -> UIView? {
@@ -819,41 +764,45 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
             return nil
         }
 
-        if let customFooterView = section.customFooterView {
-            return customFooterView
-        } else if
-            let footerTitle = section.footerTitle,
-            !footerTitle.isEmpty
-        {
-            let textView = buildFooterTextView(forSection: section)
-            textView.text = footerTitle
-
-            return textView
-        } else if
-            let footerAttributedTitle = section.footerAttributedTitle,
-            !footerAttributedTitle.isEmpty
-        {
-            let textView = buildFooterTextView(forSection: section)
-            textView.attributedText = footerAttributedTitle
-
-            return textView
-        } else if
-            let customFooterHeight = section.customFooterHeight,
-            customFooterHeight > 0
-        {
-            return buildDefaultHeaderOrFooter(height: customFooterHeight)
-        } else if
-            isLastSection(tableView, sectionIndex: sectionIndex),
-            defaultLastSectionFooter > 0
-        {
-            return buildDefaultHeaderOrFooter(height: defaultLastSectionFooter)
-        } else {
+        // Don't bother dequeueing a reusable footer if we know there's nothing to display.
+        guard section.hasFooter else {
             return nil
         }
-    }
 
-    private func isLastSection(_ tableView: UITableView, sectionIndex: Int) -> Bool {
-        sectionIndex == numberOfSections(in: tableView) - 1
+        let hostedView: UIView
+        let insets: NSDirectionalEdgeInsets
+        if let customFooterView = section.customFooterView {
+            hostedView = customFooterView
+            insets = .zero
+        } else if let textView = buildFooterTextView(forSection: section) {
+            hostedView = textView
+            insets = Self.footerTextInsets
+        } else {
+            // `section.hasFooter` check above should make this branch unreachable.
+            owsFailDebug("Invalid section configuration.")
+            return nil
+        }
+
+        // Do not embed `UITableViewHeaderFooterView` in another `UITableViewHeaderFooterView`.
+        if hostedView is UITableViewHeaderFooterView {
+            return hostedView
+        }
+
+        guard
+            let footerView = tableView.dequeueReusableHeaderFooterView(
+                withIdentifier: HostingHeaderFooterView.reuseId,
+            ) as? HostingHeaderFooterView
+        else {
+            owsFailDebug("Could not dequeue footer view.")
+            return nil
+        }
+        footerView.host(
+            hostedView,
+            insets: insets,
+            edgesRespectingLayoutMargins: section.footerViewEdgesRespectingLayoutMargins,
+        )
+
+        return footerView
     }
 
     public func tableView(_ tableView: UITableView, heightForHeaderInSection sectionIndex: Int) -> CGFloat {
@@ -862,49 +811,24 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
             return 0
         }
 
+        // Pre-defined section header height.
         if let customHeaderHeight = section.customHeaderHeight {
-            owsAssertDebug(customHeaderHeight > 0 || customHeaderHeight == automaticDimension)
+            owsAssertDebug(customHeaderHeight > 0)
+            owsAssertDebug(!section.hasHeader)
             return customHeaderHeight
-        } else if let headerTitle = section.headerTitle, !headerTitle.isEmpty {
-            // Get around a bug sizing UITextView in iOS 16 by manually sizing instead
-            // of relying on UITableView.automaticDimension
-            let insets = headerTextContainerInsets(for: section)
-            // Reuse sizing code for CVText even though we aren't using a CVText here.
-            let height = CVText.measureLabel(
-                config: CVLabelConfig.unstyledText(
-                    headerTitle,
-                    font: Self.defaultHeaderFont,
-                    textColor: .black, // doesn't matter for sizing
-                    numberOfLines: 0,
-                    lineBreakMode: .byWordWrapping,
-                    textAlignment: .natural,
-                ),
-                maxWidth: tableView.frame.width - tableView.layoutMargins.totalWidth - insets.totalWidth,
-            ).height
-            return height + insets.totalHeight
-        } else if let headerTitle = section.headerAttributedTitle, !headerTitle.isEmpty {
-            // Get around a bug sizing UITextView in iOS 16 by manually sizing instead
-            // of relying on UITableView.automaticDimension
-            let insets = headerTextContainerInsets(for: section)
-            // Reuse sizing code for CVText even though we aren't using a CVText here.
-            let height = CVText.measureLabel(
-                config: CVLabelConfig(
-                    text: .attributedText(headerTitle),
-                    displayConfig: .forMeasurement(font: Self.defaultHeaderFont),
-                    font: Self.defaultHeaderFont,
-                    textColor: .black, // doesn't matter for sizing
-                    numberOfLines: 0,
-                    lineBreakMode: .byWordWrapping,
-                    textAlignment: .natural,
-                ),
-                maxWidth: tableView.frame.width - tableView.layoutMargins.totalWidth - insets.totalWidth,
-            ).height
-            return height + insets.totalHeight
-        } else if nil != self.tableView(tableView, viewForHeaderInSection: sectionIndex) {
-            return automaticDimension
-        } else {
-            return 0
         }
+
+        // For sections without background or without rows we don't want
+        // standard empty header spacing.
+        if section.hasHeader == false, (section.items.isEmpty || section.hasBackground == false) {
+            return .leastNonzeroMagnitude
+        }
+
+        // Self-sizing header.
+        // This works even if `tableView(:viewForHeaderInSection:)` returns `nil`.
+        // It is critical that we don't call `tableView(:viewForHeaderInSection:)`
+        // to check if there's a section header or not because doing so breaks things.
+        return UITableView.automaticDimension
     }
 
     public func tableView(_ tableView: UITableView, heightForFooterInSection sectionIndex: Int) -> CGFloat {
@@ -913,49 +837,24 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
             return 0
         }
 
+        // Pre-defined section footer height.
         if let customFooterHeight = section.customFooterHeight {
-            owsAssertDebug(customFooterHeight > 0 || customFooterHeight == automaticDimension)
+            owsAssertDebug(customFooterHeight > 0)
+            owsAssertDebug(!section.hasFooter)
             return customFooterHeight
-        } else if let footerTitle = section.footerTitle, !footerTitle.isEmpty {
-            // Get around a bug sizing UITextView in iOS 16 by manually sizing instead
-            // of relying on UITableView.automaticDimension
-            let insets = footerTextContainerInsets(for: section)
-            // Reuse sizing code for CVText even though we aren't using a CVText here.
-            let height = CVText.measureLabel(
-                config: CVLabelConfig.unstyledText(
-                    footerTitle,
-                    font: Self.defaultFooterFont,
-                    textColor: .black, // doesn't matter for sizing
-                    numberOfLines: 0,
-                    lineBreakMode: .byWordWrapping,
-                    textAlignment: .natural,
-                ),
-                maxWidth: tableView.frame.width - tableView.layoutMargins.totalWidth - insets.totalWidth,
-            ).height
-            return height + insets.totalHeight
-        } else if let footerTitle = section.footerAttributedTitle, !footerTitle.isEmpty {
-            // Get around a bug sizing UITextView in iOS 16 by manually sizing instead
-            // of relying on UITableView.automaticDimension
-            let insets = footerTextContainerInsets(for: section)
-            // Reuse sizing code for CVText even though we aren't using a CVText here.
-            let height = CVText.measureLabel(
-                config: CVLabelConfig(
-                    text: .attributedText(footerTitle),
-                    displayConfig: .forMeasurement(font: Self.defaultFooterFont),
-                    font: Self.defaultFooterFont,
-                    textColor: .black, // doesn't matter for sizing
-                    numberOfLines: 0,
-                    lineBreakMode: .byWordWrapping,
-                    textAlignment: .natural,
-                ),
-                maxWidth: tableView.frame.width - tableView.layoutMargins.totalWidth - insets.totalWidth,
-            ).height
-            return height + insets.totalHeight
-        } else if nil != self.tableView(tableView, viewForFooterInSection: sectionIndex) {
-            return automaticDimension
-        } else {
-            return 0
         }
+
+        // For sections without background or without rows we don't want
+        // standard empty footer spacing.
+        if section.hasFooter == false, (section.items.isEmpty || section.hasBackground == false) {
+            return .leastNonzeroMagnitude
+        }
+
+        // Self-sizing footer.
+        // This works even if `tableView(:viewForFooterInSection:)` returns `nil`.
+        // It is critical that we don't call `tableView(:viewForFooterInSection:)`
+        // to check if there's a section footer or not because doing so breaks things.
+        return UITableView.automaticDimension
     }
 
     // Called before the user changes the selection. Return a new indexPath, or nil, to change the proposed selection.
@@ -1041,71 +940,37 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         delegate?.tableViewWillBeginDragging(tableView)
     }
 
-    // MARK: - Theme
+    // MARK: - Colors
 
-    public static func tableBackgroundColor(
-        isUsingPresentedStyle: Bool,
-        forceDarkMode: Bool = false,
-    ) -> UIColor {
-        AssertIsOnMainThread()
-
-        if isUsingPresentedStyle {
-            return forceDarkMode
-                ? Theme.darkThemeTableView2PresentedBackgroundColor
-                : Theme.tableView2PresentedBackgroundColor
-        } else {
-            return forceDarkMode
-                ? Theme.darkThemeTableView2BackgroundColor
-                : Theme.tableView2BackgroundColor
-        }
+    public static var tableBackgroundColor: UIColor {
+        .Signal.groupedBackground
     }
 
     public var cellBackgroundColor: UIColor {
-        overrideCellBackgroundColor ??
-            Self.cellBackgroundColor(
-                isUsingPresentedStyle: isUsingPresentedStyle,
-                forceDarkMode: forceDarkMode,
-            )
-    }
-
-    public static func cellBackgroundColor(
-        isUsingPresentedStyle: Bool,
-        forceDarkMode: Bool = false,
-    ) -> UIColor {
-        if isUsingPresentedStyle {
-            return forceDarkMode
-                ? Theme.darkThemeTableCell2PresentedBackgroundColor
-                : Theme.tableCell2PresentedBackgroundColor
-        } else {
-            return forceDarkMode
-                ? Theme.darkThemeTableCell2BackgroundColor
-                : Theme.tableCell2BackgroundColor
+        if let overrideCellBackgroundColor {
+            return overrideCellBackgroundColor
         }
+        return Self.defaultCellBackgroundColor
     }
 
-    public var cellSelectedBackgroundColor: UIColor {
-        Self.cellSelectedBackgroundColor(forceDarkMode: forceDarkMode)
+    public static var defaultCellBackgroundColor: UIColor {
+        UIColor.Signal.secondaryGroupedBackground
     }
 
-    public static func cellSelectedBackgroundColor(forceDarkMode: Bool = false) -> UIColor {
-        if forceDarkMode {
-            return Theme.tableCell2SelectedBackgroundColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
-        }
-        return Theme.tableCell2SelectedBackgroundColor
+    public static var cellSelectedBackgroundColor: UIColor {
+        UIColor(
+            light: UIColor(rgbHex: 0xD4D4D6),
+            lightHighContrast: UIColor(rgbHex: 0xC6C6CA),
+            dark: UIColor(rgbHex: 0x3A3A3D),
+            darkHighContrast: UIColor(rgbHex: 0x525257),
+        )
     }
 
-    public var separatorColor: UIColor {
-        if isUsingPresentedStyle {
-            return forceDarkMode
-                ? Theme.darkThemeTableView2PresentedSeparatorColor
-                : Theme.tableView2PresentedSeparatorColor
-        } else {
-            return forceDarkMode
-                ? Theme.darkThemeTableView2SeparatorColor
-                : Theme.tableView2SeparatorColor
-        }
+    public static var separatorColor: UIColor {
+        .Signal.opaqueSeparator
     }
 
+    @available(iOS, deprecated: 26, message: "No longer needed")
     public static func removeBackButtonText(viewController: UIViewController) {
         if #available(iOS 26, *) { return }
         // We never want to show titles on back buttons, so we replace it with
@@ -1165,11 +1030,6 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
         }
     }
 
-    override open func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        updateTableMargins()
-    }
-
     public func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
         if
             let item = self.item(for: indexPath),
@@ -1214,6 +1074,27 @@ private class OWSTableView: UITableView {
                 tableViewDelegate?.tableViewDidChangeWidth()
             }
         }
+    }
+
+    private var lastHorizontalLayoutMargins: (leading: CGFloat, trailing: CGFloat)?
+
+    override func layoutMarginsDidChange() {
+        super.layoutMarginsDidChange()
+
+        // Only horizontal margins affect cell layout. Vertical margins
+        // change with things like the keyboard showing, and reloading
+        // then would rebuild every cell mid-animation (making them slide in)
+        let margins = directionalLayoutMargins
+        if
+            let lastHorizontalLayoutMargins,
+            lastHorizontalLayoutMargins.leading == margins.leading,
+            lastHorizontalLayoutMargins.trailing == margins.trailing
+        {
+            return
+        }
+
+        lastHorizontalLayoutMargins = (margins.leading, margins.trailing)
+        tableViewDelegate?.tableViewDidChangeWidth()
     }
 }
 
@@ -1294,6 +1175,116 @@ extension TextViewWithPlaceholderDelegate where Self: OWSTableViewController2 {
 
     public func textViewDidUpdateText(_ textView: TextViewWithPlaceholder) {
         _textViewDidUpdateText(textView)
+    }
+}
+
+private extension AppContext {
+
+    var isCurrentlyOnPlusSizeScreen: Bool {
+        guard let mainWindow, let screen = mainWindow.windowScene?.screen else { return false }
+
+        guard mainWindow.traitCollection.userInterfaceIdiom == .phone else { return false }
+
+        switch screen.nativeBounds.height {
+        case 960:
+            //  iPad in iPhone compatibility mode (using old iPhone 4 screen size)
+            return false
+        case 1136:
+            // iPhone SE (1st Gen), iPod Touch 7th GenCan you
+            return false
+        case 1334:
+            // iPhone 6/6S/7/8
+            return false
+        case 1792:
+            // iPhone XR
+            return true
+        case 1920, 2208:
+            // iPhone 6+/6S+/7+/8+//
+            return true
+        case 2034:
+            // iPhone Duo outer
+            return true
+        case 2340:
+            // iPhone 12 Mini
+            return false
+        case 2436:
+            // iPhone X, iPhone XS
+            return false
+        case 2532:
+            // iPhone 12 Pro
+            return false
+        case 2556:
+            // iPhone 14 Pro
+            // iPhone 16
+            return false
+        case 2622:
+            // iPhone 16 Pro
+            // iPhone 17/Pro
+            return false
+        case 2688:
+            // iPhone X Max
+            return true
+        case 2736:
+            // iPhone Air
+            return true
+        case 2778:
+            // iPhone 12 Pro Max
+            return true
+        case 2796:
+            // iPhone 14 Pro Max
+            // iPhone 16 Plus
+            return true
+        case 2670, 2853:
+            // iPhone Duo inner
+            return true
+        case 2868:
+            // iPhone 16/17 Pro Max
+            return true
+        default:
+            // Verify all our IOS_DEVICE_CONSTANT tags make sense when adding a new device size.
+            owsFailDebug("Unknown device. Screen size is [\(screen.nativeBounds.size)]")
+            return false
+        }
+    }
+}
+
+public class HostingHeaderFooterView: UITableViewHeaderFooterView {
+    static let reuseId = "HostingHeaderFooterView"
+    private weak var hostedView: UIView?
+
+    override public func prepareForReuse() {
+        super.prepareForReuse()
+
+        // Only remove it if it's still ours: another container may have taken it already.
+        if let hostedView, hostedView.superview === contentView {
+            hostedView.removeFromSuperview()
+        }
+        hostedView = nil
+    }
+
+    public func host(
+        _ view: UIView,
+        insets: NSDirectionalEdgeInsets = .zero,
+        edgesRespectingLayoutMargins edges: NSDirectionalRectEdge = [.leading, .trailing],
+    ) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(view)
+
+        let topAnchor = edges.contains(.top) ? contentView.layoutMarginsGuide.topAnchor : contentView.topAnchor
+        let leadingAnchor = edges.contains(.leading) ? contentView.layoutMarginsGuide.leadingAnchor : contentView.leadingAnchor
+        let trailingAnchor = edges.contains(.trailing) ? contentView.layoutMarginsGuide.trailingAnchor : contentView.trailingAnchor
+        let bottomAnchor = edges.contains(.bottom) ? contentView.layoutMarginsGuide.bottomAnchor : contentView.bottomAnchor
+
+        let bottomConstraint = view.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -insets.bottom)
+        bottomConstraint.priority = .required - 10
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: topAnchor, constant: insets.top),
+            view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: insets.leading),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -insets.trailing),
+            bottomConstraint,
+        ])
+
+        hostedView = view
     }
 }
 

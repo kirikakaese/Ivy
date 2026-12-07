@@ -312,7 +312,7 @@ extension BackupArchive {
             case ChatItem_Poll
             case ChatItem_AdminDeletedMessage
 
-            case StickerPack
+            case InstalledStickerPack
 
             case AdHocCall
 
@@ -320,20 +320,28 @@ extension BackupArchive {
 
             case ChatFolder
 
+            case HiddenStickerPack
+
+            case FavoriteStickerList
+
             init?(frame: BackupProto_Frame) {
                 switch frame.item {
                 case .account:
                     self = .AccountData
                 case .chat:
                     self = .Chat
-                case .stickerPack:
-                    self = .StickerPack
+                case .installedStickerPack:
+                    self = .InstalledStickerPack
                 case .adHocCall:
                     self = .AdHocCall
                 case .notificationProfile:
                     self = .NotificationProfile
                 case .chatFolder:
                     self = .ChatFolder
+                case .hiddenStickerPack:
+                    self = .HiddenStickerPack
+                case .favoriteStickerList:
+                    self = .FavoriteStickerList
                 case nil:
                     return nil
                 case .recipient(let recipient):

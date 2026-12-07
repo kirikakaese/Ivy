@@ -136,6 +136,7 @@ class MessageDetailViewController: OWSTableViewController2 {
     override func themeDidChange() {
         super.themeDidChange()
 
+        // TODO: chat snippet is the only thing that doesn't supoprt dynamic colors.
         refreshContent()
     }
 
@@ -169,10 +170,15 @@ class MessageDetailViewController: OWSTableViewController2 {
         refreshContent()
     }
 
-    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
-        super.viewWillTransition(to: size, with: coordinator)
-        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-            self?.refreshContent()
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+
+        // Calculate current width for conversation snippet view and reload table view
+        // if that width doesn't match the width that was used during previous render cycle.
+        let newWidth = conversationSnippetViewWidth()
+        if newWidth != currentConversationSnippetViewWidth {
+            currentConversationSnippetViewWidth = newWidth
+            refreshContent()
         }
     }
 
@@ -208,6 +214,12 @@ class MessageDetailViewController: OWSTableViewController2 {
         self.contents = contents
     }
 
+    private lazy var currentConversationSnippetViewWidth = conversationSnippetViewWidth()
+
+    private func conversationSnippetViewWidth() -> CGFloat {
+        tableViewContentWidth - Self.cellHInnerMargin * 2 // conversation snippet is inset within table view cell
+    }
+
     private func buildRenderItem(
         message interaction: TSMessage,
         spoilerState: SpoilerRenderState,
@@ -223,10 +235,11 @@ class MessageDetailViewController: OWSTableViewController2 {
             return nil
         }
 
+        let width = currentConversationSnippetViewWidth
         let conversationStyle = ConversationStyle(
             type: .messageDetails,
             thread: thread,
-            viewWidth: view.width - (cellOuterInsets.totalWidth + (Self.cellHInnerMargin * 2)),
+            viewWidth: width,
             hasWallpaper: false,
             shouldDimWallpaperInDarkMode: false,
             chatColor: DependenciesBridge.shared.chatColorSettingStore.resolvedChatColor(
@@ -257,21 +270,23 @@ class MessageDetailViewController: OWSTableViewController2 {
         messageStack.axis = .vertical
 
         cellView.reset()
-
         cellView.configure(renderItem: renderItem, componentDelegate: self)
         cellView.isCellVisible = true
-        cellView.autoSetDimension(.height, toSize: renderItem.cellSize.height)
+        cellView.translatesAutoresizingMaskIntoConstraints = false
 
         let cellContainer = UIView()
-        cellContainer.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 0)
-
+        cellContainer.directionalLayoutMargins = .init(top: 0, leading: 0, bottom: 20, trailing: 0)
         cellContainer.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(didTapCell)))
-
         cellContainer.addSubview(cellView)
-        cellView.autoPinHeightToSuperviewMargins()
 
-        cellView.autoPinEdge(toSuperviewEdge: .leading)
-        cellView.autoPinEdge(toSuperviewEdge: .trailing)
+        NSLayoutConstraint.activate([
+            cellView.heightAnchor.constraint(equalToConstant: renderItem.cellSize.height),
+
+            cellView.topAnchor.constraint(equalTo: cellContainer.layoutMarginsGuide.topAnchor),
+            cellView.bottomAnchor.constraint(equalTo: cellContainer.layoutMarginsGuide.bottomAnchor),
+            cellView.leadingAnchor.constraint(equalTo: cellContainer.leadingAnchor),
+            cellView.trailingAnchor.constraint(equalTo: cellContainer.trailingAnchor),
+        ])
 
         messageStack.addArrangedSubview(cellContainer)
 
@@ -318,7 +333,9 @@ class MessageDetailViewController: OWSTableViewController2 {
 
             if
                 let formattedByteCount = byteCountFormatter.string(
-                    for: attachment.attachment.asStream()?.unencryptedByteCount ?? attachment.attachment.anyPointerFullsizeUnencryptedByteCount,
+                    for: attachment.attachment.asStream()?.unencryptedByteCount
+                        ?? attachment.attachment.mediaTierInfo?.unencryptedByteCount
+                        ?? attachment.attachment.latestTransitTierInfo?.unencryptedByteCount,
                 )
             {
                 messageStack.addArrangedSubview(Self.buildValueLabel(
@@ -425,8 +442,8 @@ class MessageDetailViewController: OWSTableViewController2 {
                     database: SSKEnvironment.shared.databaseStorageRef,
                     databaseChangeObserver: DependenciesBridge.shared.databaseChangeObserver,
                 )
-                sheet.delegate = self.detailDelegate
-                self.present(sheet, animated: true)
+                sheet.editHistoryDelegate = self.detailDelegate
+                self.present(sheet.wrappedInSheet(), animated: true)
             },
         ))
         return section
@@ -462,33 +479,24 @@ class MessageDetailViewController: OWSTableViewController2 {
 
             let sectionTitle = sectionTitle(for: statusGroup)
             if let iconName = sectionIconName(for: statusGroup) {
-                let headerView = UIView()
-                headerView.layoutMargins = .init(
-                    top: (defaultSpacingBetweenSections ?? 0) + 12,
-                    left: OWSTableViewController2.defaultHeaderTextHorizontalInset,
-                    bottom: 10,
-                    right: Self.cellHInnerMargin,
-                )
-
                 let label = UILabel()
                 label.textColor = OWSTableViewController2.defaultHeaderTextColor
                 label.font = OWSTableViewController2.defaultHeaderFont
                 label.text = sectionTitle
 
-                headerView.addSubview(label)
-                label.autoPinHeightToSuperviewMargins()
-                label.autoPinEdge(toSuperviewMargin: .leading)
-
                 let iconView = UIImageView(image: UIImage(named: iconName))
                 iconView.contentMode = .scaleAspectFit
                 iconView.tintColor = OWSTableViewController2.defaultHeaderTextColor
-                headerView.addSubview(iconView)
-                iconView.autoAlignAxis(.horizontal, toSameAxisOf: label)
-                iconView.autoPinEdge(.leading, to: .trailing, of: label)
-                iconView.autoPinEdge(toSuperviewMargin: .trailing)
                 iconView.autoSetDimension(.height, toSize: 12)
 
+                let headerView = UIStackView(arrangedSubviews: [label, .hStretchingSpacer(), iconView])
+                headerView.alignment = .center
+                headerView.isLayoutMarginsRelativeArrangement = true
+                headerView.directionalLayoutMargins = OWSTableViewController2.headerTextInsets
+                headerView.directionalLayoutMargins.trailing += 8 // move status icon a bit inward
+
                 section.customHeaderView = headerView
+                section.headerViewEdgesRespectingLayoutMargins = [.leading]
             } else {
                 section.headerTitle = sectionTitle
             }
@@ -598,7 +606,7 @@ class MessageDetailViewController: OWSTableViewController2 {
 
     private static func buildValueLabel(name: String, value: String) -> UILabel {
         let label = UILabel()
-        label.textColor = Theme.primaryTextColor
+        label.textColor = .Signal.label
         label.font = .dynamicTypeFootnoteClamped
         label.attributedText = valueLabelAttributedText(name: name, value: value)
         return label
@@ -917,8 +925,6 @@ extension MessageDetailViewController: DatabaseChangeDelegate {
     }
 
     private func refreshContent() {
-        AssertIsOnMainThread()
-
         guard !wasDeleted else {
             // Item was deleted in the tile view gallery.
             // Don't bother re-rendering, it will fail and we'll soon be dismissed.
@@ -1407,6 +1413,19 @@ private class AnimationController: NSObject, UIViewControllerAnimatedTransitioni
         else {
             owsFailDebug("Missing view controllers.")
             return transitionContext.completeTransition(false)
+        }
+
+        // Because `popViewController` is being called with an animation, the
+        // split view controller registers its own layout work to run in an
+        // `animate(alongsideTransition:completion:)` which is meant to run
+        // alongside the next animation in `animateTransition(using:)` function,
+        // but when `toView` is added below, some `UIButton` is updating its
+        // `configuration` which automatically opens a `UIView.animate`,
+        // capturing the split view's layout block. That causes `toView` to lay
+        // out while Auto Layout is mid-update, leaving subview offset. This
+        // line forces capture of that layout before the views are added.
+        if #available(iOS 26, *) {
+            UIView.animate(withDuration: 0, animations: {})
         }
 
         let containerView = transitionContext.containerView

@@ -13,32 +13,35 @@ class BackupArchivePostFrameRestoreActionManager {
 
     private let avatarFetcher: BackupArchiveAvatarFetcher
     private let dateProvider: DateProvider
+    private let groupMemberStore: GroupMemberStore
     private let interactionStore: BackupArchiveInteractionStore
     private let lastVisibleInteractionStore: LastVisibleInteractionStore
     private let pinnedThreadManager: any PinnedThreadManager
     private let preferences: BackupArchive.Shims.Preferences
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let sskPreferences: BackupArchive.Shims.SSKPreferences
     private let threadStore: BackupArchiveThreadStore
 
     init(
         avatarFetcher: BackupArchiveAvatarFetcher,
         dateProvider: @escaping DateProvider,
+        groupMemberStore: GroupMemberStore,
         interactionStore: BackupArchiveInteractionStore,
         lastVisibleInteractionStore: LastVisibleInteractionStore,
         pinnedThreadManager: any PinnedThreadManager,
         preferences: BackupArchive.Shims.Preferences,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         sskPreferences: BackupArchive.Shims.SSKPreferences,
         threadStore: BackupArchiveThreadStore,
     ) {
         self.avatarFetcher = avatarFetcher
         self.dateProvider = dateProvider
+        self.groupMemberStore = groupMemberStore
         self.interactionStore = interactionStore
         self.lastVisibleInteractionStore = lastVisibleInteractionStore
         self.pinnedThreadManager = pinnedThreadManager
         self.preferences = preferences
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.sskPreferences = sskPreferences
         self.threadStore = threadStore
     }
@@ -233,13 +236,18 @@ class BackupArchivePostFrameRestoreActionManager {
             guard let latestTimestamp = actions.groupMemberLastInteractionTimestamp[memberAci] else {
                 continue
             }
-            let groupMember = try TSGroupMember.groupMember(
-                for: memberAci,
-                in: groupThread,
-                tx: context.tx,
-            )
+            guard
+                var groupMember = groupMemberStore.fetchFullGroupMember(
+                    aci: memberAci,
+                    groupThreadId: groupThread.uniqueId,
+                    tx: context.tx,
+                )
+            else {
+                continue
+            }
 
-            try groupMember?.updateWith(
+            groupMemberStore.update(
+                fullGroupMember: &groupMember,
                 lastInteractionTimestamp: latestTimestamp,
                 tx: context.tx,
             )

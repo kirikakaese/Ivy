@@ -29,6 +29,7 @@ public struct RegistrationCoordinatorDependencies {
     public let messageProcessor: RegistrationCoordinatorImpl.Shims.MessageProcessor
     let networkManager: any NetworkManagerProtocol
     public let ows2FAManager: RegistrationCoordinatorImpl.Shims.OWS2FAManager
+    public let passwordManager: PasswordManagerManager
     public let phoneNumberDiscoverabilityManager: PhoneNumberDiscoverabilityManager
     public let preKeyManager: any PreKeyManager
     public let profileManager: RegistrationCoordinatorImpl.Shims.ProfileManager
@@ -36,6 +37,7 @@ public struct RegistrationCoordinatorDependencies {
     let quickRestoreManager: QuickRestoreManager
     public let receiptManager: RegistrationCoordinatorImpl.Shims.ReceiptManager
     public let registrationBackupErrorPresenter: RegistrationCoordinatorBackupErrorPresenter
+    let registrationIdentityManager: RegistrationIdentityManager
     public let registrationStateChangeManager: RegistrationStateChangeManager
     let registrationWebSocketManager: any RegistrationWebSocketManager
     public let remoteConfigManager: any RemoteConfigManager
@@ -44,6 +46,7 @@ public struct RegistrationCoordinatorDependencies {
     public let sessionManager: RegistrationSessionManager
     public let signalService: OWSSignalServiceProtocol
     public let storageServiceManager: RegistrationCoordinatorImpl.Shims.StorageServiceManager
+    let supportKeyValueStore: SupportKeyValueStore
     public let svr: SecureValueRecovery
     public let svrLocalStorage: SVRLocalStorage
     public let svrAuthCredentialManager: SVRAuthCredentialManager
@@ -75,6 +78,7 @@ public struct RegistrationCoordinatorDependencies {
             messageProcessor: RegistrationCoordinatorImpl.Wrappers.MessageProcessor(SSKEnvironment.shared.messageProcessorRef),
             networkManager: SSKEnvironment.shared.networkManagerRef,
             ows2FAManager: RegistrationCoordinatorImpl.Wrappers.OWS2FAManager(SSKEnvironment.shared.ows2FAManagerRef),
+            passwordManager: AppEnvironment.shared.passwordManagerManager,
             phoneNumberDiscoverabilityManager: DependenciesBridge.shared.phoneNumberDiscoverabilityManager,
             preKeyManager: DependenciesBridge.shared.preKeyManager,
             profileManager: RegistrationCoordinatorImpl.Wrappers.ProfileManager(SSKEnvironment.shared.profileManagerRef),
@@ -82,6 +86,11 @@ public struct RegistrationCoordinatorDependencies {
             quickRestoreManager: AppEnvironment.shared.quickRestoreManager,
             receiptManager: RegistrationCoordinatorImpl.Wrappers.ReceiptManager(SSKEnvironment.shared.receiptManagerRef),
             registrationBackupErrorPresenter: RegistrationCoordinatorBackupErrorPresenterImpl(),
+            registrationIdentityManager: RegistrationIdentityManager(
+                identityManager: DependenciesBridge.shared.identityManager,
+                preKeyManager: DependenciesBridge.shared.preKeyManager,
+                tsAccountManager: DependenciesBridge.shared.tsAccountManager,
+            ),
             registrationStateChangeManager: DependenciesBridge.shared.registrationStateChangeManager,
             registrationWebSocketManager: RegistrationWebSocketManagerImpl(
                 chatConnectionManager: DependenciesBridge.shared.chatConnectionManager,
@@ -94,6 +103,7 @@ public struct RegistrationCoordinatorDependencies {
             sessionManager: DependenciesBridge.shared.registrationSessionManager,
             signalService: SSKEnvironment.shared.signalServiceRef,
             storageServiceManager: RegistrationCoordinatorImpl.Wrappers.StorageServiceManager(SSKEnvironment.shared.storageServiceManagerRef),
+            supportKeyValueStore: SupportKeyValueStore(),
             svr: DependenciesBridge.shared.svr,
             svrLocalStorage: DependenciesBridge.shared.svrLocalStorage,
             svrAuthCredentialManager: DependenciesBridge.shared.svrAuthCredentialManager,

@@ -136,6 +136,7 @@ public class NotificationActionHandler {
                 let incomingMessage = notificationMessage.interaction as? TSIncomingMessage,
                 let draftQuotedReplyModel = DependenciesBridge.shared.quotedReplyManager.buildDraftQuotedReply(
                     originalMessage: incomingMessage,
+                    privateReplyGroupId: nil,
                     loadNormalizedImage: NormalizedImage.loadImage(imageSource:maxPixelSize:),
                     tx: transaction,
                 )
@@ -229,7 +230,7 @@ public class NotificationActionHandler {
 #endif
         SignalApp.shared.presentConversationForThread(
             threadUniqueId: threadId,
-            focusMessageId: userInfo.messageId,
+            focusMessage: userInfo.messageId.map { ConversationFocusMessage(messageId: $0, shouldHighlight: false) },
             animated: CurrentAppContext().isMainAppAndActiveIsolated,
         )
     }

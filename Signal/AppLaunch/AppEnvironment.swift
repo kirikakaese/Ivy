@@ -137,7 +137,9 @@ public class AppEnvironment: NSObject {
         self.callService = callService
         self.callLinkProfileKeySharingManager = CallLinkProfileKeySharingManager(
             db: DependenciesBridge.shared.db,
-            accountManager: DependenciesBridge.shared.tsAccountManager,
+            messageSenderJobQueue: SSKEnvironment.shared.messageSenderJobQueueRef,
+            profileManager: SSKEnvironment.shared.profileManagerRef,
+            tsAccountManager: DependenciesBridge.shared.tsAccountManager,
         )
 
         self.clockSkewMonitoringManager = ClockSkewMonitoringManager(
@@ -226,6 +228,7 @@ public class AppEnvironment: NSObject {
         self.screenshotBlockingManager = ScreenshotBlockingManager(
             dateProvider: Date.provider,
             db: DependenciesBridge.shared.db,
+            remoteConfigProvider: SSKEnvironment.shared.remoteConfigManagerRef,
             windowManager: windowManagerRef,
         )
 

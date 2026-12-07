@@ -23,9 +23,10 @@ extension Attachment.StreamInfo {
             encryptionKey: encryptionKey.combinedKey,
             encryptedByteCount: encryptedByteCount,
             unencryptedByteCount: unencryptedByteCount,
-            cachedMediaSizePixels: nil,
-            cachedVideoDuration: nil,
-            cachedVideoStillFrameRelativeFilePath: nil,
+            mediaSizePixels: nil,
+            videoDuration: nil,
+            videoStillFrameRelativeFilePath: nil,
+            videoIsFastStartMp4: false,
             ciphertextDigest: ciphertextDigest,
             localRelativeFilePath: localRelativeFilePath,
         )
@@ -39,7 +40,7 @@ extension Attachment.TransitTierInfo {
         uploadTimestamp: UInt64? = nil,
         encryptionKey: Data? = nil,
         unencryptedByteCount: UInt32? = nil,
-        integrityCheck: AttachmentIntegrityCheck? = nil,
+        ciphertextDigest: Data? = nil,
         incrementalMacInfo: Attachment.IncrementalMacInfo? = nil,
         lastDownloadAttemptTimestamp: UInt64? = nil,
     ) -> Attachment.TransitTierInfo {
@@ -49,7 +50,7 @@ extension Attachment.TransitTierInfo {
             uploadTimestamp: uploadTimestamp ?? Date().ows_millisecondsSince1970,
             encryptionKey: encryptionKey ?? Randomness.generateRandomBytes(64),
             unencryptedByteCount: unencryptedByteCount ?? UInt32.random(in: 0..<95_000_000),
-            integrityCheck: integrityCheck ?? .ciphertextDigest(Randomness.generateRandomBytes(32)),
+            ciphertextDigest: ciphertextDigest ?? Randomness.generateRandomBytes(32),
             incrementalMacInfo: incrementalMacInfo,
             lastDownloadAttemptTimestamp: lastDownloadAttemptTimestamp,
         )
@@ -60,7 +61,6 @@ extension Attachment.MediaTierInfo {
     public static func mock(
         cdnNumber: UInt32? = nil,
         unencryptedByteCount: UInt32? = nil,
-        plaintextHash: Data? = nil,
         incrementalMacInfo: Attachment.IncrementalMacInfo? = nil,
         uploadEra: String? = nil,
         lastDownloadAttemptTimestamp: UInt64? = nil,
@@ -68,7 +68,6 @@ extension Attachment.MediaTierInfo {
         return Attachment.MediaTierInfo(
             cdnNumber: cdnNumber ?? 3,
             unencryptedByteCount: unencryptedByteCount ?? 16,
-            plaintextHash: plaintextHash ?? Randomness.generateRandomBytes(32),
             incrementalMacInfo: incrementalMacInfo,
             uploadEra: uploadEra ?? "1",
             lastDownloadAttemptTimestamp: lastDownloadAttemptTimestamp,
@@ -159,7 +158,7 @@ extension Attachment {
             streamInfo: streamInfo,
             audioDetails: audioDetails,
             latestTransitTierInfo: transitTierInfo,
-            originalTransitTierInfo: transitTierInfo?.encryptionKey == encryptionKey ? transitTierInfo : nil,
+            originalTransitTierInfo: nil,
             mediaTierInfo: mediaTierInfo,
             thumbnailMediaTierInfo: thumbnailInfo,
             originalAttachmentIdForQuotedReply: originalAttachmentIdForQuotedReply,

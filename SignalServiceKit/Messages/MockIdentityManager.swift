@@ -8,6 +8,8 @@
 import Foundation
 public import LibSignalClient
 
+extension MockIdentityManager: RecipientMergeApplier {}
+
 open class MockIdentityManager: OWSIdentityManager {
     private let recipientIdFinder: RecipientIdFinder
     public var generatedKeyPairs = [ECKeyPair]()
@@ -42,7 +44,12 @@ open class MockIdentityManager: OWSIdentityManager {
         sessionSwitchoverMessages.append((recipient, phoneNumber))
     }
 
-    open func mergeRecipient(_ recipient: SignalRecipient, into targetRecipient: SignalRecipient, tx: DBWriteTransaction) {
+    open func mergeRecipient(
+        _ recipient: SignalRecipient,
+        into targetRecipient: inout SignalRecipient,
+        shouldUpdateStorageService: Bool,
+        tx: DBWriteTransaction,
+    ) {
         guard let fromValue = recipientIdentities[recipient.uniqueId] else {
             return
         }
@@ -75,10 +82,6 @@ open class MockIdentityManager: OWSIdentityManager {
 
     open func setIdentityKeyPair(_ keyPair: ECKeyPair?, for identity: OWSIdentity, tx: DBWriteTransaction) {
         identityKeyPairs[identity] = keyPair
-    }
-
-    open func wipeIdentityKeysFromFailedProvisioning(tx: DBWriteTransaction) {
-        identityKeyPairs = [:]
     }
 
     open func identityKey(for address: SignalServiceAddress, tx: DBReadTransaction) -> Data? { fatalError() }

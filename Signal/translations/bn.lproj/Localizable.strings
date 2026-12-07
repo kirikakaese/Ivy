@@ -10,6 +10,12 @@
 /* Label for forward button in media control panel */
 "ACCESSIBILITY_FORWARD_BUTTON_LABEL" = "ফরওয়ার্ড";
 
+/* AX hint letting a user know this button sends a sticker */
+"ACCESSIBILITY_HINT_STICKER" = "এই স্টিকারটি পাঠায়";
+
+/* Accessibility label for a custom featured sticker of an analog clock. */
+"ACCESSIBILITY_LABEL_ANALOG_CLOCK_STICKER" = "অ্যানালগ ঘড়ির স্টিকার";
+
 /* Accessibility label for attachment. */
 "ACCESSIBILITY_LABEL_ATTACHMENT" = "সংযুক্তি";
 
@@ -21,6 +27,9 @@
 
 /* Accessibility label for contact. Embeds: {{ the contact name }}. */
 "ACCESSIBILITY_LABEL_CONTACT_FORMAT" = "%1$@-এর জন্য কন্ট্যাক্ট";
+
+/* Accessibility label for a custom featured sticker of a digital clock. */
+"ACCESSIBILITY_LABEL_DIGITAL_CLOCK_STICKER" = "ডিজিটাল ঘড়ির স্টিকার";
 
 /* Accessibility label for media. */
 "ACCESSIBILITY_LABEL_MEDIA" = "মিডিয়া";
@@ -418,6 +427,9 @@
 /* Attachment error message for attachments without any data */
 "ATTACHMENT_ERROR_MISSING_DATA" = "সংযুক্তি খালি।";
 
+/* Attachment error message for video attachments that are too long to send. Embeds {{ the maximum duration, e.g. '15 minutes' }}. */
+"ATTACHMENT_ERROR_VIDEO_TOO_LONG_FORMAT" = "এই ভিডিওটি আকারে অনেক বড় এবং পাঠানোর জন্য অনুপযোগী। এটি কেটে-ছেঁটে %1$@ বা তার কম দৈর্ঘ্যের করুন।";
+
 /* Accessibility hint describing what you can do with the attachment button */
 "ATTACHMENT_HINT" = "পাঠানোর জন্য মিডিয়া বাছুন";
 
@@ -508,8 +520,14 @@
 /* Accessibility label for the 'high/standard quality' dialog. */
 "ATTACHMENT_TOOL_BUTTON_MEDIA_QUALITY_ACCESSIBILITY_LABEL" = "মিডিয়ার মান";
 
+/* Accessibility label for the button that mutes a video being sent. */
+"ATTACHMENT_TOOL_BUTTON_MUTE_ACCESSIBILITY_LABEL" = "ভিডিও মিউট করুন";
+
 /* Accessibility label for the 'pen' dialog. */
 "ATTACHMENT_TOOL_BUTTON_PEN_ACCESSIBILITY_LABEL" = "মিডিয়াতে আঁকুন বা টেক্সট যোগ করুন";
+
+/* Accessibility label for the button that unmutes a video being sent. */
+"ATTACHMENT_TOOL_BUTTON_UNMUTE_ACCESSIBILITY_LABEL" = "ভিডিও আনমিউট করুন";
 
 /* Accessibility label for the 'view one' dialog. */
 "ATTACHMENT_TOOL_BUTTON_VIEW_ONE_ACCESSIBILITY_LABEL" = "একবার দেখুন";
@@ -546,6 +564,57 @@
 
 /* Title for sheet shown when tapping a voice message that has expired and is unavailable for download */
 "AUDIO_UNAVAILABLE_SHEET_TITLE" = "ভয়েস মেসেজ নেই";
+
+/* Accessibility label for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_FIELD_LABEL" = "অথেন্টিকেটর অ্যাপ কোড";
+
+/* Instructions for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_FOOTER" = "আপনার অথেন্টিকেটর অ্যাপ থেকে ৬-সংখ্যার কোডটি লিখুন।";
+
+/* Message for the error sheet shown when the TOTP code is wrong. */
+"AUTHENTICATOR_APP_CODE_INCORRECT_MESSAGE" = "আপনার Signal অ্যাকাউন্টের জন্য বর্তমান কোডটি সঠিকভাবে লিখেছেন কিনা তা যাচাই করুন এবং আবার চেষ্টা করুন।";
+
+/* Title of the error sheet shown when the TOTP code is wrong. */
+"AUTHENTICATOR_APP_CODE_INCORRECT_TITLE" = "ভুল কোড";
+
+/* Title for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_TITLE" = "আপনার কোড লিখুন";
+
+/* Explains why the user should name an authenticator app for two-factor authentication. */
+"AUTHENTICATOR_APP_NAME_FOOTER" = "পরবর্তীতে এটি শনাক্ত করতে সাহায্য করার জন্য এই অথেন্টিকেটর অ্যাপটির জন্য একটি ইউনিক নাম বেছে নিন।";
+
+/* Title for the screen where the user names an authenticator app for two-factor authentication. */
+"AUTHENTICATOR_APP_NAME_TITLE" = "একটি নাম চয়ন করুন";
+
+/* Description for step 2 of authenticator app setup */
+"AUTHENTICATOR_APP_SETUP_COPY_KEY_DESCRIPTION" = "অথবা আপনি এই কী-টি কপি করে ম্যানুয়ালি সেট আপ করতে পারেন।";
+
+/* Body for the screen that explains how to setup an authenticator app. */
+"AUTHENTICATOR_APP_SETUP_DESCRIPTION" = "আপনার অথেন্টিকেটর অ্যাপ সেট আপ করতে এই ধাপগুলো অনুসরণ করুন।";
+
+/* Button in step 2 of setup that opens authenticator app */
+"AUTHENTICATOR_APP_SETUP_OPEN_BUTTON" = "খুলুন";
+
+/* Shown when the user taps to open the authenticator, but no installed app can handle it. */
+"AUTHENTICATOR_APP_SETUP_OPEN_FAILED" = "কোনো অথেনটিকেটর অ্যাপ পাওয়া যায়নি। একটি অ্যাপ ইনস্টল করুন, অথবা সেটআপ 'কি'-টি কপি করে আপনার অথেনটিকেটর অ্যাপে যোগ করুন।";
+
+/* Instructions for step 1 of authenticator setup. Embeds {{AUTHENTICATOR_APP_SETUP_STEP_1_LINK}}, which links to a list of authenticator apps. */
+"AUTHENTICATOR_APP_SETUP_STEP_1_BODY_FORMAT" = "আপনার ডিভাইসে একটি নির্ভরযোগ্য %1$@ ইনস্টল করুন।";
+
+/* Linked text in step 1 of authenticator setup, embedded in AUTHENTICATOR_APP_SETUP_STEP_1_BODY_FORMAT. */
+"AUTHENTICATOR_APP_SETUP_STEP_1_LINK" = "অথেন্টিকেটর অ্যাপ";
+
+/* Instructions for step 2 of authenticator app setup. */
+"AUTHENTICATOR_APP_SETUP_STEP_2_BODY" = "আপনার Signal অ্যাকাউন্ট যোগ করতে নিচের বাটনটি ট্যাপ করে আপনার অথেন্টিকেটর অ্যাপটি খুলুন।";
+
+/* Instructions for step 3 of authenticator app setup. */
+"AUTHENTICATOR_APP_SETUP_STEP_3_BODY" = "অথেন্টিকেটর অ্যাপে তৈরি হওয়া 6 অঙ্কের কোডটি কপি করুন এবং পরবর্তী ধাপের জন্য এখানে ফিরে আসুন।";
+
+/* Title for each step of authenticator app setup. Embeds {{step number}}. */
+"AUTHENTICATOR_APP_SETUP_STEP_TITLE_FORMAT" = "ধাপ %1$@";
+
+/* Title for the screen that explains how to setup an authenticator app. */
+"AUTHENTICATOR_APP_SETUP_TITLE" = "অথেন্টিকেটর অ্যাপ";
 
 /* Text prompting the user to choose a color when editing their avatar */
 "AVATAR_EDIT_VIEW_CHOOSE_A_COLOR" = "একটি রং বেছে নিন";
@@ -1498,9 +1567,6 @@
 /* Label for the 'not now' button. */
 "BUTTON_NOT_NOW" = "এখন নয়";
 
-/* Label for the 'okay' button. */
-"BUTTON_OKAY" = "ঠিক আছে";
-
 /* Label for the 'previous' button. */
 "BUTTON_PREVIOUS" = "পূর্ববর্তী";
 
@@ -2062,6 +2128,135 @@
 /* Tooltip highlighting the auto chat color option. */
 "CHAT_COLORS_AUTO_TOOLTIP" = "ওয়ালপেপারের রং স্বয়ংক্রিয়ভাবে ম্যাচ করে";
 
+/* Button to choose chats to include in a chat folder. */
+"CHAT_FOLDERS_ADD_CHATS" = "চ্যাট যোগ করুন";
+
+/* Chat context menu action that opens the folder selection submenu. */
+"CHAT_FOLDERS_ADD_TO_FOLDER" = "ফোল্ডারে যোগ করুন";
+
+/* Toast shown after adding a chat to a folder. Embeds {{ folder name }}. */
+"CHAT_FOLDERS_ADDED_TO_FOLDER_TOAST_FORMAT" = "\"%1$@\"-এ যোগ করা হয়েছে";
+
+/* Name of the default chat folder, which shows every chat. */
+"CHAT_FOLDERS_ALL_CHATS" = "সকল চ্যাট";
+
+/* A type of chat a chat folder can include: every group chat. */
+"CHAT_FOLDERS_CHAT_TYPE_GROUPS" = "গ্রুপ";
+
+/* A type of chat a chat folder can include: every 1:1 chat. */
+"CHAT_FOLDERS_CHAT_TYPE_INDIVIDUAL" = "1:1 চ্যাট";
+
+/* Header for the chat types that can be included in a chat folder. */
+"CHAT_FOLDERS_CHAT_TYPES_HEADER" = "চ্যাটের ধরন";
+
+/* Header of the chat context submenu for choosing a folder. */
+"CHAT_FOLDERS_CHOOSE_FOLDER" = "ফোল্ডার চয়ন করুন";
+
+/* Title for the screen that creates a new chat folder. */
+"CHAT_FOLDERS_CREATE_FOLDER_TITLE" = "একটি ফোল্ডার তৈরি করুন";
+
+/* Action that deletes a chat folder. */
+"CHAT_FOLDERS_DELETE_FOLDER" = "ফোল্ডার মুছে ফেলুন";
+
+/* Title of the confirmation shown before deleting a chat folder. */
+"CHAT_FOLDERS_DELETE_FOLDER_CONFIRMATION_TITLE" = "এই চ্যাট ফোল্ডারটি মুছে ফেলবেন?";
+
+/* Action that edits a chat folder. */
+"CHAT_FOLDERS_EDIT_FOLDER" = "ফোল্ডার এডিট করুন";
+
+/* Title for the screen that edits an existing chat folder. */
+"CHAT_FOLDERS_EDIT_FOLDER_TITLE" = "ফোল্ডার এডিট করুন";
+
+/* Button to choose chats to exclude from a chat folder. */
+"CHAT_FOLDERS_EXCLUDE_CHATS" = "চ্যাট বাদ দিন";
+
+/* Footer for the list of chats excluded from a chat folder. */
+"CHAT_FOLDERS_EXCLUDED_CHATS_FOOTER" = "এই ফোল্ডার থেকে বাদ দেওয়ার জন্য চ্যাট যোগ করুন।";
+
+/* Header for the list of chats excluded from a chat folder, and the title of the screen that chooses them. */
+"CHAT_FOLDERS_EXCLUDED_CHATS_HEADER" = "প্রত্যাশা";
+
+/* Header for the name field when creating or editing a chat folder. */
+"CHAT_FOLDERS_FOLDER_NAME_HEADER" = "ফোল্ডারের নাম";
+
+/* Placeholder for the name field when creating or editing a chat folder. */
+"CHAT_FOLDERS_FOLDER_NAME_PLACEHOLDER" = "ফোল্ডারের নাম";
+
+/* All Chats context menu action to open chat folder settings. */
+"CHAT_FOLDERS_FOLDER_SETTINGS" = "ফোল্ডার সেটিংস";
+
+/* Chat folder setting that shows muted chats in the folder. */
+"CHAT_FOLDERS_INCLUDE_MUTED" = "মিউট করা চ্যাট অন্তর্ভুক্ত করুন";
+
+/* Footer for the list of chats included in a chat folder. */
+"CHAT_FOLDERS_INCLUDED_CHATS_FOOTER" = "এই ফোল্ডারে অন্তর্ভুক্ত করার জন্য চ্যাট বা বিভিন্ন ধরনের চ্যাট যোগ করুন।";
+
+/* Header for the list of chats included in a chat folder, and the title of the screen that chooses them. */
+"CHAT_FOLDERS_INCLUDED_CHATS_HEADER" = "চ্যাট অন্তর্ভুক্ত";
+
+/* Chat folder context menu action to mark every chat in the folder as read. */
+"CHAT_FOLDERS_MARK_ALL_READ" = "সমস্ত পড়া হয়েছে চিহ্নিত করুন";
+
+/* Header for additional chat folder settings. */
+"CHAT_FOLDERS_MORE_OPTIONS_HEADER" = "আরো অপশন";
+
+/* Chat folder context menu action to mute every chat in the folder. */
+"CHAT_FOLDERS_MUTE_ALL" = "সব মিউট করুন";
+
+/* Chat folder setting that hides chats without unread messages. */
+"CHAT_FOLDERS_ONLY_UNREAD" = "শুধুমাত্র অপঠিত চ্যাট দেখান";
+
+/* Footer for the chat folder setting that hides chats without unread messages. */
+"CHAT_FOLDERS_ONLY_UNREAD_FOOTER" = "এই ফোল্ডারে শুধুমাত্র অপঠিত মেসেজ সহ চ্যাট দেখানো হবে।";
+
+/* Button in chat folder settings to add a suggested chat folder. */
+"CHAT_FOLDERS_SETTINGS_ADD_SUGGESTED_FOLDER" = "যোগ করুন";
+
+/* Action in chat folder settings and the chat context menu to create a new chat folder. */
+"CHAT_FOLDERS_SETTINGS_CREATE_FOLDER" = "একটি ফোল্ডার তৈরি করুন";
+
+/* Description at the top of the chat folders settings screen. */
+"CHAT_FOLDERS_SETTINGS_DESCRIPTION" = "ফোল্ডারগুলোতে আপনার চ্যাট সাজান এবং আপনার চ্যাট তালিকায় দ্রুত সেগুলোর মধ্যে সুইচ করুন।";
+
+/* Toast shown after adding a suggested chat folder. Embeds {{ folder name }}. */
+"CHAT_FOLDERS_SETTINGS_FOLDER_ADDED_TOAST_FORMAT" = "%1$@ ফোল্ডার যোগ করা হয়েছে";
+
+/* Header for the list of chat folders in chat folder settings. */
+"CHAT_FOLDERS_SETTINGS_FOLDERS_HEADER" = "ফোল্ডার";
+
+/* Header for the list of suggested chat folders in chat folder settings. */
+"CHAT_FOLDERS_SETTINGS_SUGGESTED_HEADER" = "সুপারিশৃত ফোল্ডারসমূহ";
+
+/* Title for the chat folders settings screen. */
+"CHAT_FOLDERS_SETTINGS_TITLE" = "চ্যাট ফোল্ডার";
+
+/* Describes the suggested chat folder that shows group chats. */
+"CHAT_FOLDERS_SUGGESTED_GROUPS_DESCRIPTION" = "শুধুমাত্র গ্রুপ চ্যাট থেকে আসা মেসেজ";
+
+/* Name of the suggested chat folder that shows group chats. */
+"CHAT_FOLDERS_SUGGESTED_GROUPS_NAME" = "গ্রুপ";
+
+/* Describes the suggested chat folder that shows 1:1 chats. */
+"CHAT_FOLDERS_SUGGESTED_INDIVIDUAL_CHATS_DESCRIPTION" = "শুধুমাত্র সরাসরি চ্যাট থেকে আসা মেসেজ";
+
+/* Name of the suggested chat folder that shows 1:1 chats. */
+"CHAT_FOLDERS_SUGGESTED_INDIVIDUAL_CHATS_NAME" = "1:1 চ্যাট";
+
+/* Describes the suggested chat folder that shows unread chats. */
+"CHAT_FOLDERS_SUGGESTED_UNREAD_DESCRIPTION" = "সকল চ্যাট থেকে অপঠিত মেসেজ";
+
+/* Name of the suggested chat folder that shows unread chats. */
+"CHAT_FOLDERS_SUGGESTED_UNREAD_NAME" = "অপঠিত করুন";
+
+/* Chat folder context menu action to unmute every chat in the folder. */
+"CHAT_FOLDERS_UNMUTE_ALL" = "সব আনমিউট করুন";
+
+/* Name shown for a chat folder whose name is empty. */
+"CHAT_FOLDERS_UNNAMED_FOLDER" = "অনামিত ফোল্ডার";
+
+/* Unread count shown on a chat folder tab when it has more than 99 unread messages or chats. */
+"CHAT_FOLDERS_UNREAD_BADGE_OVERFLOW" = "99+";
+
 /* Message shown in an action sheet when the user tries to cancel a backup. */
 "CHAT_LIST_BACKUP_PROGRESS_VIEW_BACKUP_CANCEL_CONFIRMATION_MESSAGE" = "আপনার ব্যাকআপ বাতিল করলেও আপনার ব্যাকআপ মুছে যাবে না। আপনি ব্যাকআপ সেটিংস থেকে যেকোনো সময় আপনার ব্যাকআপ পুনরায় শুরু করতে পারেন।";
 
@@ -2581,6 +2776,9 @@
 /* Context menu button title */
 "CONTEXT_MENU_REPLY" = "প্রত্যুত্তর";
 
+/* Message menu action that opens a 1:1 chat with the author to reply to their group message. */
+"CONTEXT_MENU_REPLY_PRIVATELY" = "Reply Privately";
+
 /* Context menu button title */
 "CONTEXT_MENU_SAVE_MEDIA" = "সংরক্ষ";
 
@@ -2731,18 +2929,6 @@
 /* Label for 'member label' action in conversation settings view. */
 "CONVERSATION_SETTINGS_MEMBER_TAG" = "সদস্য লেবেল";
 
-/* label for 'always' option for mention notifications in conversation settings */
-"CONVERSATION_SETTINGS_MENTION_MODE_AlWAYS" = "সবসময় জানান";
-
-/* label for 'never' option for mention notifications in conversation settings */
-"CONVERSATION_SETTINGS_MENTION_MODE_NEVER" = "মিউট করা থাকলে জানাবেন না";
-
-/* Title of the 'mention notification mode' action sheet. */
-"CONVERSATION_SETTINGS_MENTION_NOTIFICATION_MODE_ACTION_SHEET_TITLE" = "মিউট করা চ্যাটে আপনাকে উল্লেখ করা হলে নোটিফিকেশন পেতে চান?";
-
-/* label for 'mentions' cell in conversation settings */
-"CONVERSATION_SETTINGS_MENTIONS_LABEL" = "উল্লেখ";
-
 /* Button to message the chat */
 "CONVERSATION_SETTINGS_MESSAGE_BUTTON" = "মেসেজ পাঠান";
 
@@ -2800,8 +2986,29 @@
 /* Label for 'permissions' action in conversation settings view. */
 "CONVERSATION_SETTINGS_PERMISSIONS" = "অনুমতি";
 
+/* Button that removes a member from a group and deletes the group's messages from their device. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_BUTTON" = "Remove and Delete Messages";
+
+/* Description in the confirmation alert shown before removing a member from a group and deleting the group's messages from their device. Embeds {{ group name }}. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_DESCRIPTION_FORMAT" = "This will delete all messages, call logs, stories, and the member list from “%1$@” on their device. The group name and who removed them will remain.";
+
+/* Title for the confirmation alert shown before removing a member from a group and deleting the group's messages from their device. Embeds {{ member name }}. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_TITLE_FORMAT" = "Remove “%1$@” and delete group messages from their device?";
+
+/* Shown when a group admin tries to remove a member and delete the group's messages from their device, but the member's devices don't support it. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_UNAVAILABLE" = "Delete messages is not available for this user.";
+
+/* Button that removes a member from a group without deleting the group's messages from their device, shown when their devices don't support deleting them. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_UNAVAILABLE_REMOVE_BUTTON" = "Remove Anyway";
+
 /* Label for 'remove from group' button in conversation settings view. */
 "CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_BUTTON" = "গ্রুপ থেকে সরিয়ে ফেলুন";
+
+/* Description in the 'remove from group' confirmation alert. */
+"CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_DESCRIPTION" = "They will be notified that you removed them from the group.";
+
+/* Button in the 'remove from group' confirmation alert that removes the member without deleting their group messages. */
+"CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_REMOVE_BUTTON" = "Remove";
 
 /* Format for title for 'remove from group' confirmation alert. Embeds {user to remove from the group}. */
 "CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_TITLE_FORMAT" = "%1$@-কে গ্রুপ থেকে সরিয়ে ফেলবেন?";
@@ -3112,6 +3319,15 @@
 /* Toast message confirming the system contact was deleted. Embeds {{The name of the user who was deleted.}}. */
 "DELETE_CONTACT_CONFIRMATION_TOAST" = "%1$@-কে আপনার কন্টাক্ট থেকে মুছে ফেলা হয়েছে এবং সরানো হয়েছে।";
 
+/* Message for a sheet confirming that the user, as a group admin, wants to delete messages for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_ADMIN_MESSAGE" = "গ্রুপের সদস্যরা দেখতে পাবেন যে আপনি এই মেসেজগুলো মুছে ফেলেছেন।";
+
+/* Message for a sheet confirming that the user wants to delete their message for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_MESSAGE" = "এই মেসেজটি এই চ্যাটে থাকা সকলের জন্য মুছে ফেলা হবে। তারা দেখতে পাবেন যে আপনি একটি মেসেজ মুছে ফেলেছেন।";
+
+/* Title for a sheet confirming that the user wants to delete messages for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_TITLE" = "সবার জন্য মুছে ফেলবেন?";
+
 /* Title for an action sheet button explaining that a message will be deleted. */
 "DELETE_FOR_ME_NOTE_TO_SELF_ACTION_SHEET_BUTTON_TITLE" = "মুছে ফেলুন";
 
@@ -3124,6 +3340,12 @@
 /* Text indicating the message was remotely deleted by an admin. Embeds {{admin display name}} */
 "DELETED_BY_ADMIN" = "অ্যাডমিন %1$@ এই মেসেজটি মুছে ফেলেছেন";
 
+/* Title for a button in a toast shown after the user deletes messages for themselves only. */
+"DELETED_FOR_ME_TOAST_DELETE_FOR_EVERYONE_BUTTON_TITLE" = "সবার জন্য মুছে ফেলুন";
+
+/* Text for a toast shown after the user deletes messages for themselves only. */
+"DELETED_FOR_ME_TOAST_TEXT" = "আমার জন্য মুছে ফেলা হয়েছে।";
+
 /* Text indicating the message was remotely deleted by its author. Embeds {{ author name }} */
 "DELETED_THIS_MESSAGE" = "%1$@ এই মেসেজটি মুছে ফেলেছেন";
 
@@ -3132,12 +3354,6 @@
 
 /* Notification warning the user that they have been de-registered. */
 "DEREGISTRATION_NOTIFICATION" = "আপনি এই ডিভাইসে Signal থেকে লগ আউট হয়ে গিয়েছেন।";
-
-/* Button that lets users re-register using the same phone number. */
-"DEREGISTRATION_REREGISTER_BUTTON" = "পূনঃ নিবন্ধন করুন";
-
-/* Title for prompt that lets users re-register using the same phone number. */
-"DEREGISTRATION_REREGISTER_PROMPT_TITLE" = "এই ফোন নম্বর পূনরায় রেজিস্ট্রেশন করবেন?";
 
 /* Label warning the user that they have been de-registered. */
 "DEREGISTRATION_WARNING" = "এই ডিভাইসটি আর নিবন্ধিত নয়। এটি হওয়ার সম্ভাব্য কারণ হলো, আপনি হয়তো একটি ভিন্ন ডিভাইসে Signal-এর সাথে আপনার ফোন নম্বর নিবন্ধন করেছেন।";
@@ -3202,18 +3418,6 @@
 /* The title for the device transfer 'choice' view 'transfer' option when linking a device */
 "DEVICE_TRANSFER_CHOICE_TRANSFER_LINKED_TITLE" = "অন্য iPad থেকে স্থানান্তর করুন";
 
-/* An error indicating that the other device closed signal mid-transfer and it could not complete */
-"DEVICE_TRANSFER_ERROR_BACKGROUNDED" = "ট্রান্সফারটি সফল হয়নি। নিশ্চিত করুন যে উভয় ডিভাইসেই Signal খোলা আছে এবং আবার চেষ্টা করুন।";
-
-/* An error indicating that something went wrong with the transfer and it could not complete */
-"DEVICE_TRANSFER_ERROR_GENERIC" = "ট্রান্সফারটি সফল হয়নি। নিশ্চিত করুন যে আপনার ডিভাইসগুলো একে অপরের কাছাকাছি আছে এবং আবার চেষ্টা করুন।";
-
-/* An error indicating that the user does not have enough free space on their device to complete the transfer */
-"DEVICE_TRANSFER_ERROR_NOT_ENOUGH_SPACE" = "স্থানান্তর সম্পূর্ণ করার জন্য পর্যাপ্ত ফাঁকা জায়গা নেই";
-
-/* An error indicating the user must update their device before trying to transfer. */
-"DEVICE_TRANSFER_ERROR_UNSUPPORTED_VERSION" = "Signal-এর সর্বশেষতম সংস্করণে আপডেট করুন এবং আবার চেষ্টা করুন";
-
 /* Body of the device transfer screen for pairing a new device, from the new device */
 "DEVICE_TRANSFER_PAIR_NEW_DEVICE_MESSAGE" = "আপনার অ্যাকাউন্ট ট্রান্সফার করতে, এই ডিভাইসটিকে আপনার পুরোনো ডিভাইসের সাথে পেয়ার করুন";
 
@@ -3225,12 +3429,6 @@
 
 /* Title of the device transfer screen for pairing a new device, from the old device */
 "DEVICE_TRANSFER_PAIR_OLD_DEVICE_TITLE" = "আপনার পুরোনো ডিভাইসের সাথে পেয়ার করুন";
-
-/* The explanation on the view that shows receiving progress */
-"DEVICE_TRANSFER_RECEIVING_EXPLANATION" = "উভয় ডিভাইসই একে অপরের কাছে রাখুন। কোনও ডিভাইস বন্ধ করবেন না এবং Signal খোলা রাখবেন। স্থানান্তরগুলি এক প্রান্ত থেকে অপর প্রান্ত পর্যন্ত এনক্রিপ্ট করা হয়।";
-
-/* The title on the view that shows receiving progress */
-"DEVICE_TRANSFER_RECEIVING_TITLE" = "ডেটা গ্রহণ করা হচ্ছে";
 
 /* Description in the progress view displayed during device transfer finalization. */
 "DEVICE_TRANSFER_STATUS_DEVICE_FINISHING" = "ট্রান্সফার করার প্রক্রিয়া সম্পন্ন করা হচ্ছে…";
@@ -3850,6 +4048,24 @@
 /* Description for error sheet that says the user can no longer take this action because the group has ended. */
 "END_GROUP_ACTION_ERROR" = "গ্রুপটি বন্ধ করার কারণে এই কার্যক্রমটি করা সম্ভব নয়।";
 
+/* Button that ends a group and deletes its messages for all members. */
+"END_GROUP_AND_DELETE_MESSAGES_BUTTON" = "End Group and Delete Messages";
+
+/* Description in the confirmation before ending a group and deleting its messages for all members. */
+"END_GROUP_AND_DELETE_MESSAGES_DESCRIPTION" = "This will remove the group’s messages, call logs, stories, and member list for all members. The group name and who ended the group will remain.";
+
+/* Title of the confirmation before ending a group and deleting its messages for all members. Embeds {{ group name }}. */
+"END_GROUP_AND_DELETE_MESSAGES_TITLE_FORMAT" = "End “%1$@” and delete the group messages for everybody?";
+
+/* Button that ends a group and deletes its messages for the members whose devices support it. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_CONTINUE_BUTTON" = "Delete Messages Anyway";
+
+/* Description in the sheet listing group members whose devices can't delete the group's messages. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_DESCRIPTION" = "Delete messages is not available for some group members. Delete messages for everybody else?";
+
+/* Title of the sheet listing group members whose devices can't delete the group's messages. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_TITLE" = "Some members cannot delete messages";
+
 /* Label for a banner in group settings indicating that the group has been ended */
 "END_GROUP_BANNER_LABEL" = "গ্ৰুপটি বন্ধ হয়ে গিয়েছে।";
 
@@ -3870,6 +4086,9 @@
 
 /* End group confirmation title for a specific group. Embeds {{ group name }} */
 "END_GROUP_LABEL_SPECIFIC" = "\"%1$@\" বন্ধ করবেন?";
+
+/* Description in the sheet that offers to end a group, with or without deleting its messages. */
+"END_GROUP_WITH_DELETE_OPTION_DESCRIPTION" = "Members will no longer be able to send messages or start calls in the group. They will be notified that you ended the group.";
 
 /* Label explaining that an entered 'Recovery Key' is incorrect. */
 "ENTER_ACCOUNT_ENTROPY_POOL_VIEW_INCORRECT_AEP_LABEL" = "ভুল পুনরুদ্ধার 'কি'";
@@ -4624,6 +4843,9 @@
 /* Message indicating that the local user was removed from the group by an unknown user. */
 "GROUP_LOCAL_USER_REMOVED_BY_UNKNOWN_USER" = "আপনাকে গ্রুপ থেকে সরানো হয়েছে।";
 
+/* Message indicating that the local user was removed from the group by another user, who also deleted the group's messages from the local user's device. Embeds {{remote user name}}. */
+"GROUP_LOCAL_USER_REMOVED_WITH_DATA_DELETION_BY_REMOTE_USER_FORMAT" = "%1$@ আপনাকে সরিয়ে দিয়েছেন এবং আপনার ডিভাইস থেকে গ্রুপের মেসেজগুলো মুছে ফেলেছেন।";
+
 /* Message indicating that the local user's request to join the group was approved. */
 "GROUP_LOCAL_USER_REQUEST_APPROVED" = "গ্রুপে যোগ দেয়ার জন্য আপনার অনুরোধ অনুমোদন করা হয়েছে।";
 
@@ -4711,6 +4933,9 @@
 /* Title for the group name view. */
 "GROUP_NAME_VIEW_TITLE" = "গ্রুপের নাম";
 
+/* Bottom bar label for group chats the local user is not a member of */
+"GROUP_NOT_MEMBER_BOTTOM_PANEL_LABEL" = "আপনি এই গ্রুপে মেসেজ পাঠাতে পারবেন না, কারণ আপনি এই গ্রুপটির সদস্য নন।";
+
 /* Message indicating that a remote user has accepted their invite. Embeds {{remote user name}}. */
 "GROUP_REMOTE_USER_ACCEPTED_INVITE_FORMAT" = "%1$@ গ্রুপে একটি আমন্ত্রণ স্বীকার করেছেন।";
 
@@ -4771,6 +4996,12 @@
 /* Message indicating that the remote user was removed from the group. Embeds {{ %1$@ user who removed the user, %2$@ user who was removed}}. */
 "GROUP_REMOTE_USER_REMOVED_FROM_GROUP_BY_REMOTE_USER_FORMAT" = "%1$@ %2$@-কে সরিয়ে দিয়েছেন।";
 
+/* Message shown to group admins indicating that the local user removed a remote user from the group and deleted the group's messages from that user's device. Embeds {{remote user name}}. */
+"GROUP_REMOTE_USER_REMOVED_WITH_DATA_DELETION_BY_LOCAL_USER_FORMAT" = "You removed %1$@ and erased the group messages on their device.";
+
+/* Message shown to group admins indicating that a remote user removed another remote user from the group and deleted the group's messages from that user's device. Embeds {{ %1$@ user who removed the user, %2$@ user who was removed}}. */
+"GROUP_REMOTE_USER_REMOVED_WITH_DATA_DELETION_BY_REMOTE_USER_FORMAT" = "%1$@ removed %2$@ and erased the group messages on their device.";
+
 /* Message indicating that a remote user's request to join the group was approved by the local user. Embeds {{requesting user name}}. */
 "GROUP_REMOTE_USER_REQUEST_APPROVED_BY_LOCAL_USER_FORMAT" = "আপনি গ্রুপটিতে যোগদান করার জন্য %1$@-এর অনুরোধ অনুমোদন করেছেন।";
 
@@ -4813,6 +5044,9 @@
 /* The title for the 'group requests and invites' view. */
 "GROUP_REQUESTS_AND_INVITES_VIEW_TITLE" = "অনুরোধ ও আমন্ত্রণ";
 
+/* Label for a banner in group settings shown when the local user is not a member of the group */
+"GROUP_SETTINGS_NOT_MEMBER_BANNER_LABEL" = "আপনি এই গ্রুপটির সদস্য নন";
+
 /* Name for a group story on the stories list. Embeds {author's name}, {group name} */
 "GROUP_STORY_NAME_FORMAT" = "%1$@ থেকে %2$@";
 
@@ -4845,6 +5079,12 @@
 
 /* Error indicating a send failure due to the group being terminated. */
 "GROUP_TERMINATED_MESSAGE_SEND_ERROR" = "আপনি এই গ্রুপে মেসেজ পাঠাতে পারবেন না, কারণ গ্রুপটি বন্ধ হয়ে গিয়েছে।";
+
+/* Message indicating that the group was terminated by the local user, who also deleted the group's messages. */
+"GROUP_TERMINATED_WITH_DATA_DELETION_BY_LOCAL_USER" = "You ended the group and deleted the group messages.";
+
+/* Message indicating that the group was terminated by a remote user, who also deleted the group's messages from the local user's device. Embeds {{ user who terminated the group }}. */
+"GROUP_TERMINATED_WITH_DATA_DELETION_BY_OTHER_USER" = "%1$@ ended the group and deleted the group messages.";
 
 /* Info message indicating that the group was updated by an unknown user. */
 "GROUP_UPDATED" = "গ্রুপ আপডেট হয়েছে।";
@@ -5008,6 +5248,15 @@
 /* An explanation of why the user cannot be removed on a linked device. */
 "HIDE_RECIPIENT_IMPOSSIBLE_BECAUSE_SYSTEM_CONTACT_ACTION_SHEET_EXPLANATION" = "এই ব্যক্তির তথ্য আপনার ফোনের কন্টাক্টে সংরক্ষিত আছে। আপনার ফোনে আপনার কন্টাক্ট থেকে সেগুলো মুছুন এবং আবার চেষ্টা করুন।";
 
+/* Displayed on Calls tab when the screen is large (eg iPad) and is split into two columns and nothing is selected. */
+"HOME_CALLS_TAB_PLACEHOLDER" = "নতুন ভয়েস বা ভিডিও কল শুরু করতে %1$@-এ ট্যাপ করুন।";
+
+/* Displayed on Chats tab when the screen is large (eg iPad) and is split into two columns and no chat is selected. */
+"HOME_CHATS_TAB_PLACEHOLDER" = "একটি চ্যাট বেছে নিন অথবা মেসেজিং শুরু করতে %1$@-এ ট্যাপ করুন।";
+
+/* Displayed on Stories tab when screen is large (eg iPad) and is split into two columns. */
+"HOME_STORIES_TAB_PLACEHOLDER" = "স্টোরি দেখতে ট্যাপ করুন।";
+
 /* Label for 'archived conversations' button. */
 "HOME_VIEW_ARCHIVED_CONVERSATIONS" = "আর্কাইভকৃত চ্যাট";
 
@@ -5052,6 +5301,9 @@
 
 /* Title for the conversation list's backup subscription not found locally context menu action. */
 "HOME_VIEW_TITLE_BACKUP_SUBSCRIPTION_NOT_FOUND_LOCALLY" = "ব্যাকআপ সাবস্ক্রিপশন পাওয়া যায়নি";
+
+/* Title for the 'donate' action in the context menu of the settings button on home view tabs. */
+"HOME_VIEW_TITLE_DONATE" = "ডোনেট করুন";
 
 /* Title for the conversation list's failed to backup context menu action. */
 "HOME_VIEW_TITLE_FAILED_TO_BACKUP" = "ব্যাকআপ সফল হয়নি";
@@ -5534,7 +5786,10 @@
 "LINKED_DEVICES_TITLE" = "সংযুক্ত ডিভাইসগুলি";
 
 /* Alert Title */
-"LINKING_DEVICE_FAILED_TITLE" = "ডিভাইস সংযুক্তি ব্যর্থ";
+"LINKING_DEVICE_FAILED_TITLE" = "ডিভাইস লিংক করা যায়নি";
+
+/* Shown when trying to link a device to an account but that device is out of date and must first update its version of Signal. */
+"LINKING_DEVICE_OUT_OF_DATE" = "আপনার অন্য ডিভাইসটিতে Signal-এর একটি পুরনো সংস্করণ চলছে। ডিভাইসটি লিংক করার আগে আপনাকে সেটিতে Signal অ্যাপটি আপডেট করতে হবে।";
 
 /* Progress label when the message loading has nearly completed during the device linking process */
 "LINKING_SYNCING_FINALIZING" = "মেসেজ ট্রান্সফার চূড়ান্ত করা হচ্ছে…";
@@ -5770,6 +6025,9 @@
 /* Accessibility prefix for member labels. */
 "MEMBER_LABEL_AX_PREFIX" = "সদস্য লেবেল: ";
 
+/* Accessibility label for the button that clears the member label text and emoji. */
+"MEMBER_LABEL_CLEAR_BUTTON_ACCESSIBILITY_LABEL" = "লেবেল মুছুন";
+
 /* Button label on action sheet when attempting to change the group attributes access to 'administrator' and then continue */
 "MEMBER_LABEL_CLEAR_CHANGE_PERMISSION_CONTINUE" = "অনুমতি পরিবর্তন করুন";
 
@@ -5781,6 +6039,9 @@
 
 /* Text for a button to set a member label */
 "MEMBER_LABEL_EDIT" = "আপনার লেবেল এডিট করুন";
+
+/* Accessibility label for the button that chooses an emoji for a member label. */
+"MEMBER_LABEL_EMOJI_BUTTON_ACCESSIBILITY_LABEL" = "ইমোজি বেছে নিন";
 
 /* Error indicating member label could not save. */
 "MEMBER_LABEL_FAIL_TO_SAVE" = "সদস্য লেবেল সেভ করা যায়নি";
@@ -5821,17 +6082,11 @@
 /* Title for a view where users can edit and preview their member label. */
 "MEMBER_LABEL_VIEW_TITLE" = "সদস্য লেবেল";
 
-/* A one-time confirmation that you, as an admin, want to delete for everyone */
-"MESSAGE_ACTION_ADMIN_DELETE_FOR_EVERYONE_CONFIRMATION" = "Signal-এর সর্বশেষ সংস্করণের গ্রুপ সদস্যরা দেখতে পাবেন যে আপনি এই মেসেজ মুছে ফেলেছেন।";
-
 /* Action sheet button title */
 "MESSAGE_ACTION_COPY_TEXT" = "বার্তার লেখা অনুলিপি করুন";
 
 /* The title for the action that deletes a message for all users in the conversation. */
 "MESSAGE_ACTION_DELETE_FOR_EVERYONE" = "সবার জন্য মুছে ফেলুন";
-
-/* A one-time confirmation that you want to delete for everyone */
-"MESSAGE_ACTION_DELETE_FOR_EVERYONE_CONFIRMATION" = "এই ম্যাসেজটি চ্যাটে থাকা সকলের জন্য মুছে যাবে, যদি তারা Signal-এর সর্বশেষ সংস্করণটি ব্যবহার করেন। আপনি যে একটি ম্যাসেজ মুছে ফেলেছেন তা তারা দেখতে পাবেন।";
 
 /* The title for the action sheet asking who the user wants to delete the message for. */
 "MESSAGE_ACTION_DELETE_FOR_TITLE" = "আপনি কার জন্য বার্তাটি মুছে ফেলতে চান?";
@@ -6739,6 +6994,33 @@
 /* Title of the 'onboarding splash' view. */
 "ONBOARDING_SPLASH_TITLE" = "আপনার গোপনীয়তা বজায় রাখুন।\nপ্রতিটি বার্তায় নিজস্ব থাকুন।";
 
+/* Description for the screen asking the user to enter the 6-digit code from their authenticator app during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_AUTHENTICATOR_CODE_BODY" = "চালিয়ে যেতে আপনার অথেনটিকেটর অ্যাপ থেকে 6-সংখ্যার কোডটি লিখুন।";
+
+/* Accessibility label for the field where the user enters the code from their authenticator app */
+"ONBOARDING_TWO_FACTOR_AUTH_AUTHENTICATOR_CODE_FIELD_LABEL" = "অথেন্টিকেটর অ্যাপ কোড";
+
+/* Subtitle for action to verify with an authenticator as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_AUTHENTICATOR_APP_BODY" = "আপনার অথেনটিকেটর অ্যাপ দ্বারা তৈরি একটি ওয়ান-টাইম কোড দিন।";
+
+/* Title for action to verify with an authenticator as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_AUTHENTICATOR_APP_TITLE" = "অথেন্টিকেটর অ্যাপ";
+
+/* Description for the 2fa screens shown during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_BODY" = "আপনার অ্যাকাউন্ট যাচাই করতে নিচের পদ্ধতিগুলো থেকে একটি বেছে নিন।";
+
+/* Subtitle for action to verify with a passkey as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_PASSKEY_BODY" = "আপনার সংরক্ষিত বায়োমেট্রিক বা FIDO2 পাস-কি ব্যবহার করতে ট্যাপ করুন";
+
+/* Title for action to verify with a passkey as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_PASSKEY_TITLE" = "পাস-কি";
+
+/* Description for the screen asking the user to verify their account with a passkey during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_PASSKEY_BODY" = "চালিয়ে যেতে, আপনার পাস-কি দিয়ে অ্যাকাউন্টটি যাচাই করুন।";
+
+/* Title for the 2fa screens shown during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_TITLE" = "দুই-স্তর বিশিষ্ট অথেন্টিকেটর";
+
 /* Label for the link that lets users change their phone number in the onboarding views. */
 "ONBOARDING_VERIFICATION_BACK_LINK" = "ভুল নাম্বার?";
 
@@ -6823,17 +7105,29 @@
 /* Title of prompt notifying registration without restore completed on the new device. */
 "OUTGOING_DEVICE_REGISTRATION_COMPLETE_TITLE" = "রেজিস্ট্রেশন সম্পন্ন হয়েছে";
 
-/* Body of prompt notifying restore failed. */
-"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_BODY" = "পুনর্বহালের জন্য অন্য ডিভাইস থেকে আসা মেসেজে অকার্যকর বা মেয়াদোত্তীর্ণ ডেটা রয়েছে।  অনুগ্রহ করে আবার চেষ্টা করুন।";
+/* Body of prompt notifying connection failure during restore. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_CONNECTION_BODY" = "Signal couldn’t connect to your other device. Check your connection and try again.";
 
-/* Title of prompt notifying restore failed. */
-"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_TITLE" = "পুনর্বহাল সফল হয়নি";
+/* Title of prompt notifying connection failure during restore. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_CONNECTION_TITLE" = "Couldn’t Connect";
+
+/* Body of prompt notifying restore failed. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_BODY" = "Your Signal account couldn’t be transferred.";
+
+/* Title of prompt notifying transfer failed. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_TRANSFER_TITLE" = "Couldn’t Transfer";
 
 /* Body of prompt notifying restore failed for unknown reasons. */
 "OUTGOING_DEVICE_REGISTRATION_UNKNOWN_ERROR_BODY" = "অজানা ত্রুটি, অনুগ্রহ করে আবার চেষ্টা করুন।";
 
 /* Title of prompt notifying restore failed for unknown reasons. */
 "OUTGOING_DEVICE_REGISTRATION_UNKNOWN_ERROR_TITLE" = "অজানা ত্রুটি";
+
+/* Body of prompt notifying that Signal is out of date on the other device. */
+"OUTGOING_DEVICE_REGISTRATION_UPDATE_OTHER_DEVICE" = "Your other device is running an old version of Signal. You need to update Signal on that device before you can transfer.";
+
+/* Body of prompt notifying that Signal is out of date on this device. */
+"OUTGOING_DEVICE_REGISTRATION_UPDATE_THIS_DEVICE" = "This device is running an old version of Signal. You need to update Signal on this device before you can transfer.";
 
 /* Action button to backup before continuing. */
 "OUTGOING_DEVICE_RESTORE_BACKUP_PROMPT_BACKUP_ACTION" = "এখনি ব্যাকআপ করুন";
@@ -6915,6 +7209,27 @@
 
 /* Title for sheet shown when tapping oversized text that has expired and is unavailable for download */
 "OVERSIZE_TEXT_UNAVAILABLE_SHEET_TITLE" = "সম্পূর্ণ মেসেজটি আর নেই";
+
+/* Description introducing passkeys. Followed by a 'Learn more' link. */
+"PASSKEY_EDUCATION_BODY" = "পাস-কি'র মাধ্যমে আপনি সহজেই আপনার অ্যাকাউন্টে একটি নিরাপদ দ্বিতীয় অথেন্টিকেশন পদ্ধতি যোগ করতে পারেন। পাস-কি আপনার ডিভাইসের বায়োমেট্রিক্স অথবা একটি সামঞ্জস্যপূর্ণ FIDO2 নিরাপত্তা 'কি' ব্যবহার করতে পারে।";
+
+/* Bullet point explaining that passkeys can be added or removed. */
+"PASSKEY_EDUCATION_BULLET_MANAGE" = "যেকোনো সময় পাস-কি যোগ করুন বা মুছুন।";
+
+/* Bullet point explaining that a passkey can be given a name. */
+"PASSKEY_EDUCATION_BULLET_NAME" = "আপনার পাস-কি শনাক্ত করার জন্য এটিকে একটি সহজবোধ্য নাম দিন";
+
+/* Bullet point explaining where a passkey is stored. */
+"PASSKEY_EDUCATION_BULLET_STORAGE" = "আপনার পাস-কি সংরক্ষণ করতে আপনার ডিভাইসের বায়োমেট্রিক্স অথবা একটি FIDO2 নিরাপত্তা 'কি' ব্যবহার করুন";
+
+/* Link at the end of the view introducing passkeys. */
+"PASSKEY_EDUCATION_LEARN_MORE" = "আরো জানুন";
+
+/* Button on a view introducing passkeys that starts setting up a passkey. */
+"PASSKEY_EDUCATION_SET_UP_BUTTON" = "পাস-কি সেট আপ করুন";
+
+/* Title for a view introducing passkeys. */
+"PASSKEY_EDUCATION_TITLE" = "পাস-কি";
 
 /* The name of the Signal app, used as the title for an entry in a user's password manager for their Signal Recovery Key. Should be localized with the same value as the app's name in the iOS App Store. */
 "PASSWORD_MANAGER_SIGNAL_APP_NAME" = "Signal - প্রাইভেট মেসেঞ্জার";
@@ -7702,6 +8017,9 @@
 /* Button that lets user mark another user's identity as verified. */
 "PRIVACY_VERIFY_BUTTON" = "যাচাইকৃত হিসাবে চিহ্নিত করুন";
 
+/* Toast shown in a group chat when the author of a message does not support receiving private replies. */
+"PRIVATE_REPLY_RECIPIENT_UNSUPPORTED" = "This person is on a version of Signal that does not support private replies";
+
 /* Button to add a new viewer on the 'private story settings' view */
 "PRIVATE_STORY_SETTINGS_ADD_VIEWER_BUTTON" = "দর্শক যোগ করুন";
 
@@ -7873,17 +8191,20 @@
 /* Message for an action sheet telling users how to use quick restore, when trying to open an external quick restore URL. */
 "QUICK_RESTORE_URL_OPENED_ACTION_SHEET_EXTERNAL_URL_MESSAGE" = "এই অ্যাকাউন্টটি একটি নতুন ডিভাইসে ট্রান্সফার করতে, \"চালিয়ে যান\"-এ ট্যাপ করুন এবং Signal ক্যামেরা দিয়ে QR কোডটি স্ক্যান করুন। নিশ্চিত করুন যে আপনি কেবল Signal থেকে সরাসরি আসা QR কোডগুলো স্ক্যান করছেন।";
 
-/* Label to show above a sticker used to reply to a message */
-"QUOTE_REPLY_STICKER" = "প্রত্যুত্তর";
-
 /* Accessibility label stating the author of the message to which you are replying. Embeds: {{ the author of the message to which you are replying }} {{ original message }}. */
 "QUOTED_REPLY_ACCESSIBILITY_LABEL_FORMAT" = "%1$@-কে উত্তর দেওয়া হচ্ছে। %2$@";
+
+/* Header of a quoted message in a private reply, a 1:1 reply to a message from a group. Embeds {{ %1$@ the quoted message's author name, or 'You' }} and {{ %2$@ the name of the group the quoted message is from }}. */
+"QUOTED_REPLY_AUTHOR_AND_GROUP_FORMAT" = "%1$@ · %2$@";
 
 /* Indicates the author of a quoted message. Embeds {{the author's name or phone number}}. */
 "QUOTED_REPLY_AUTHOR_INDICATOR_FORMAT" = "%1$@";
 
 /* Footer label that appears below quoted messages when the quoted content was not derived locally. When the local user doesn't have a copy of the message being quoted, e.g. if it had since been deleted, we instead show the content specified by the sender. */
 "QUOTED_REPLY_CONTENT_FROM_REMOTE_SOURCE" = "মূল বার্তাটি পাওয়া যায়নি";
+
+/* Footer label below a quoted message in a private reply (a 1:1 reply to a message from a group), and toast shown when tapping it, when neither the original message nor its group is on this device. */
+"QUOTED_REPLY_ORIGINAL_MESSAGE_AND_GROUP_NOT_FOUND" = "Original message and group not found.";
 
 /* Toast alert text shown when tapping on a quoted message which we cannot scroll to because the local copy of the message was since deleted. */
 "QUOTED_REPLY_ORIGINAL_MESSAGE_DELETED" = "মূল বার্তাটি আর পাওয়া যাচ্ছে না";
@@ -8284,6 +8605,15 @@
 /* Description for the 'Signal Login' screen. */
 "REGISTRATION_SIGNAL_LOGIN_BODY" = "আপনার অ্যাকাউন্ট পুনরুদ্ধার করতে প্রথমে আপনার অ্যাকাউন্ট আইডি এবং তারপরে আপনার রিকভারি 'কি' লিখুন।";
 
+/* Message for prompt asking to confirm saved Signal Login information. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_MESSAGE" = "You will be prompted to sign in with your Signal Login next. Make sure you’ve saved or copied these details. Signal will not be able to help you recover your account.";
+
+/* Action on Signal Login confirmation prompt asking to display login info again. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_SHOW_AGAIN_ACTION" = "Show login info again";
+
+/* Title of prompt asking to confirm saved Signal Login information. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_TITLE" = "Confirm your login info is saved";
+
 /* Label above the partially hidden account ID on the 'Signal Login details' screen. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_ACCOUNT_LABEL" = "অ্যাকাউন্ট";
 
@@ -8302,8 +8632,32 @@
 /* Button on the 'Signal Login details' screen to save the Signal Login to a password manager. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_BUTTON" = "পাসওয়ার্ড ম্যানেজারে সেভ করুন";
 
+/* Message for prompt confirming the user wants to save their Signal Login to a password manager. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_MESSAGE" = "Only store your Signal Login in a password manager that you trust is secure. Signal does not make a recommendation on which password manager is right for you.";
+
+/* Title for prompt confirming the user wants to save their Signal Login to a password manager. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_TITLE" = "Save to Password Manager?";
+
+/* Title for error prompt when saved password wasn't found or failed to save. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_MESSAGE" = "Your login info could not be saved. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password wasn't found or failed to save. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_TITLE" = "Error Saving Signal Login";
+
 /* Title text for the 'Signal Login details' screen shown after purchasing a Signal Login. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_TITLE" = "আপনার Signal Login";
+
+/* Message for error prompt when saved password flow is cancelled. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_MESSAGE" = "Cancelled saving Signal Login information. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password flow is cancelled. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_TITLE" = "Cancelled Saving Signal Login";
+
+/* Message for error prompt when saved password doesn't match the one being saved. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_MESSAGE" = "Your login info could not be confirmed. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password doesn't match the one being saved. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_TITLE" = "Error Confirming Signal Login";
 
 /* Button on the Signal Login card on the 'Signal Login details' screen to show the full account ID and recovery key. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_VIEW_DETAILS_BUTTON" = "বিস্তারিত দেখুন";
@@ -8334,6 +8688,12 @@
 
 /* Button on the 'Signal Login' details sheet to save the login details as a PDF. */
 "REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_AS_PDF_BUTTON" = "PDF হিসাবে সেভ করুন";
+
+/* Message above the recovery key on the 'Save Signal Login' details sheet. */
+"REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_LOGIN_MESSAGE" = "Store your Signal Login somewhere safe and secure. Never share your login info with anyone.";
+
+/* Title above the recovery key on the 'Save Signal Login' details sheet. */
+"REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_LOGIN_TITLE" = "Save Your Signal Login";
 
 /* Title for the sheet showing the accountID and recovery key of a Signal Login. */
 "REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_TITLE" = "Signal Login";
@@ -8457,6 +8817,9 @@
 
 /* A message that displays when you joined a call on two devices and mute one from the other. */
 "REMOTE_MUTE_TOAST_YOU_MUTED_YOURSELF" = "আপনি অন্য একটি ডিভাইস থেকে নিজেকে মিউট করে রেখেছেন।";
+
+/* Description of how and why Signal iOS uses Touch ID/Face ID/Phone Passcode to remove a two-factor authentication method. */
+"REMOVE_MFA_AUTHENTICATION_REASON" = "Authenticate to remove two-factor authentication method";
 
 /* Accessibility label for a button that removes the preview from a drafted message. */
 "REMOVE_PREVIEW" = "প্রিভিউ সরান";
@@ -8754,6 +9117,57 @@
 
 /* Label for button on lock screen that lets users unlock Signal. */
 "SCREEN_LOCK_UNLOCK_SIGNAL" = "Signal আনলক করুন";
+
+/* Title for a button in a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_BLOCKED_TOAST_OPTIONS_BUTTON_TITLE" = "অপশন";
+
+/* Text for a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_BLOCKED_TOAST_TEXT" = "\"Siri AI ব্লক করুন\" সেটিংসের কারণে স্ক্রিনশট নেওয়া যাচ্ছে না";
+
+/* Title for a button in a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_ALLOW_BUTTON_TITLE" = "Siri AI-কে অনুমতি দিন";
+
+/* Message for a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_MESSAGE" = "অনুমতি দেওয়া হলে, Siri AI স্বয়ংক্রিয়ভাবে Signal-এর কন্টেন্ট স্ক্যান করতে পারবে এবং এমন সব ফিচারের জন্য তা ব্যবহার করতে পারবে, যা হয়তো ব্যক্তিগত বা গোপনীয় নয়।";
+
+/* Title for a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_TITLE" = "Siri AI-কে অনুমতি দেবেন?";
+
+/* Text for a toast shown after disabling screenshot blocking for ten minutes. */
+"SCREENSHOT_BLOCKING_DISABLED_TEN_MINUTES_TOAST_TEXT" = "\"Siri AI ব্লক করুন\" 10 মিনিটের জন্য বন্ধ করা হয়েছে";
+
+/* Text for a toast shown after disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLED_TOAST_TEXT" = "\"Siri AI ব্লক করুন\" বন্ধ করা হয়েছে";
+
+/* Title for a button that disables screenshot blocking, in a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_DISABLE_BUTTON_TITLE" = "\"Siri AI ব্লক করুন\" বন্ধ করুন";
+
+/* Title for a button that temporarily disables screenshot blocking, in a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_DISABLE_TEN_MINUTES_BUTTON_TITLE" = "10 মিনিটের জন্য বন্ধ করুন";
+
+/* Message for a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_MESSAGE" = "এটি Siri AI-কে স্বয়ংক্রিয়ভাবে Signal-এর কন্টেন্ট স্ক্যান করা থেকে বিরত রাখে। এটি আপনাকে অ্যাপের ভেতর এবং অ্যাপ সুইচার-এ স্ক্রিনশট নেওয়া থেকেও বিরত রাখে।";
+
+/* Title for a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_TITLE" = "\"Siri AI ব্লক করুন\" চালু আছে";
+
+/* Option disabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_DISABLED_OPTION" = "বন্ধ";
+
+/* Option temporarily disabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_DISABLED_TEN_MINUTES_OPTION" = "10 মিনিটের জন্য বন্ধ";
+
+/* Option enabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_ENABLED_OPTION" = "চালু";
+
+/* Title for the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_TITLE" = "Siri AI ব্লক করুন";
+
+/* Label for the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_TITLE" = "Siri AI ব্লক করুন";
+
+/* Footer for the screenshot blocking section of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_SECTION_FOOTER" = "Signal-এর কন্টেন্ট স্ক্যান করা থেকে Siri AI-কে বিরত রাখুন। এটি আপনাকে অ্যাপের ভেতর এবং 'অ্যাপ সুইচার'-এ স্ক্রিনশট নেওয়া থেকেও বিরত রাখবে।";
 
 /* Placeholder text indicating the user can search for contacts by name, username, or phone number. */
 "SEARCH_BY_NAME_OR_USERNAME_OR_NUMBER_PLACEHOLDER_TEXT" = "নাম, ইউজারনেম বা নম্বর";
@@ -9064,12 +9478,6 @@
 /* The title for the app icon section in the appearance settings. */
 "SETTINGS_APPEARANCE_APP_ICON" = "অ্যাপ আইকন";
 
-/* Footer for avatar section in appearance settings */
-"SETTINGS_APPEARANCE_AVATAR_FOOTER" = "যদি থাকে তবে ফোনের কন্টাক্টের ছবি প্রদর্শন করুন।";
-
-/* Title for switch to toggle preference between contact and profile avatars */
-"SETTINGS_APPEARANCE_AVATAR_PREFERENCE_LABEL" = "ফোনের কন্টাক্টের ছবি ব্যবহার করুন";
-
 /* The title for the theme section in the appearance settings. */
 "SETTINGS_APPEARANCE_THEME_TITLE" = "থীম";
 
@@ -9078,6 +9486,12 @@
 
 /* Format string for the default 'Note' sound. Embeds the system {{sound name}}. */
 "SETTINGS_AUDIO_DEFAULT_TONE_LABEL_FORMAT" = "%1$@(ডিফল্ট)";
+
+/* Setting for enabling & disabling sticker and gif autoplay. */
+"SETTINGS_AUTOPLAY_STICKERS_GIFS" = "Autoplay Stickers and GIFs";
+
+/* Footer for setting for enabling & disabling sticker and gif autoplay. */
+"SETTINGS_AUTOPLAY_STICKERS_GIFS_FOOTER" = "When turned on, stickers and GIFs will play automatically.";
 
 /* Label for the 'backups' section of app settings. */
 "SETTINGS_BACKUPS" = "ব্যাকআপ সমূহ";
@@ -9142,6 +9556,9 @@
 /* Title for the 'chats' link in settings. */
 "SETTINGS_CHATS" = "চ্যাট";
 
+/* Footer for the chat folders row in chats settings. */
+"SETTINGS_CHATS_CHAT_FOLDERS_FOOTER" = "বিভিন্ন চ্যাটের সেটের জন্য আলাদা ফোল্ডার তৈরি করুন এবং সেগুলোর মধ্যে দ্রুত স্যুইচ করুন।";
+
 /* Title for a button in Chats settings that starts exporting the user's chat history. */
 "SETTINGS_CHATS_EXPORT_BUTTON" = "চ্যাট এক্সপোর্ট করুন";
 
@@ -9180,6 +9597,15 @@
 
 /* Title for a progress modal shown while the user's chat history is being exported. */
 "SETTINGS_CHATS_EXPORT_PROGRESS_TITLE" = "চ্যাট এক্সপোর্ট করা হচ্ছে…";
+<<<<<<< HEAD
+=======
+
+/* Footer below the switch in Chats settings that chooses between contact photos from the phone's address book and Signal profile photos. */
+"SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_FOOTER" = "আপনার অ্যাড্রেস বুকে কন্টাক্ট ছবি থাকলে, সেগুলো ব্যবহার করার অগ্রাধিকার দিন।";
+
+/* Label for the switch in Chats settings that, when on, shows contact photos from the phone's address book instead of Signal profile photos. */
+"SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_LABEL" = "অ্যাড্রেস বুকের ছবিকে অগ্রাধিকার দিন";
+>>>>>>> upstream/8.40.0.2047
 
 /* No comment provided by engineer. */
 "SETTINGS_CLEAR_HISTORY" = "চ্যাটের ইতিহাস মুছুন";
@@ -9454,8 +9880,7 @@
 /* Explanation for the button that resets all notification settings. */
 "SETTINGS_NOTIFICATIONS_RESET_FOOTER" = "আপনার চ্যাটের কাস্টম সেটিংস সহ নোটিফিকেশন সেটিংস ডিফল্টে রিসেট করুন।";
 
-/* Label for the switch controlling whether reminders about unread messages are shown.
-   Label for the switch controlling whether reminders about unread messages in muted chats are shown. */
+/* Label for the switch controlling whether reminders about unread messages in muted chats are shown */
 "SETTINGS_NOTIFICATIONS_UNREAD_REMINDERS" = "পড়া হয়নি এমন রিমাইন্ডার";
 
 /* Explanation for the switch controlling whether reminders about unread messages are shown in this chat while it is muted. */
@@ -10064,6 +10489,15 @@
 /* No comment provided by engineer. */
 "SETTINGS_SCREEN_SECURITY" = "অ্যাপ স্যুইচার-এ স্ক্রিন লুকান";
 
+/* Message for a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_MESSAGE" = "আপনার গোপনীয়তা রক্ষার জন্য, \"Siri AI ব্লক করুন\" চালু থাকা অবস্থায় অ্যাপ সুইচার-এ আপনার স্ক্রিন সবসময় গোপন থাকে। \"Siri AI ব্লক করুন\" বন্ধ করলে এই সেটিংসটি আনলক হয়ে যাবে।";
+
+/* Title for a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_TITLE" = "\"Siri AI ব্লক করুন\" চালু আছে";
+
+/* Title for a button in a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_VIEW_SETTING_BUTTON_TITLE" = "সেটিংস দেখুন";
+
 /* Footer for table section */
 "SETTINGS_SECTION_FOOTER_CALLING" = "iOS ফোন অ্যাপের “সাম্প্রতিক” তালিকায় থাকা কলগুলি দেখান।";
 
@@ -10103,8 +10537,122 @@
 /* Footer for setting for enabling & disabling contact and notification sharing with iOS. */
 "SETTINGS_SHARING_SUGGESTIONS_NOTIFICATIONS_FOOTER" = "পরামর্শ ও নোটিফিকেশন শেয়ার করার মতো ফিচারের জন্য iOS-কে Signal কন্টাক্ট এবং চ্যাটে অ্যাক্সেসের অনুমতি দিন।";
 
+/* Label for the row in the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_ACCOUNT_AND_RECOVERY" = "অ্যাকাউন্ট ও পুনরুদ্ধার";
+
+/* Footer for the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_FOOTER" = "আপনার অ্যাকাউন্ট পুনরুদ্ধার এবং পুনর্বহাল করতে আপনার SIgnal Login ব্যবহার করা হয়। আপনার লগইন তথ্যটি কোনো নির্ভরযোগ্য পাসওয়ার্ড ম্যানেজারে নিরাপদে সংরক্ষণ করে রাখুন।";
+
+/* Title for toast confirming the Signal Login was saved successfully */
+"SETTINGS_SIGNAL_LOGIN_SAVED_SUCCESSFULLY_TITLE" = "Saved Signal Login";
+
+/* Title for the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_TITLE" = "Signal Login";
+
+/* Error shown in the two-factor authentication table when it fails to load. */
+"SETTINGS_TWO_FACTOR_AUTH_LOADING_ERROR_MESSAGE" = "Couldn’t load your two-factor authentication methods. Check your connection and try again.";
+
 /* Label for the 'enable registration lock' switch of the privacy settings. */
 "SETTINGS_TWO_FACTOR_AUTH_SWITCH_LABEL" = "রেজিস্ট্রেশন লক";
+
+/* Title for an error when attempting to add an authenticator app. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_TOTP_TITLE" = "Couldn’t Add Authenticator App";
+
+/* Title for an error when attempting to add an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_UNKNOWN_MFA_TITLE" = "Couldn’t Add Two-Factor Authentication";
+
+/* Title for an error when attempting to add a passkey. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_WEBAUTHN_TITLE" = "Couldn’t Add Passkey";
+
+/* Title for an error when attempting to remove an authenticator app. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_TOTP_TITLE" = "Couldn’t Remove Authenticator App";
+
+/* Title for an error when attempting to remove an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_UNKNOWN_MFA_TITLE" = "Couldn’t Remove Two-Factor Authentication";
+
+/* Title for an error when attempting to remove a passkey. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_WEBAUTHN_TITLE" = "Couldn’t Remove Passkey";
+
+/* Title for an error when attempting to rename a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_RENAME_MFA_METHOD_TITLE" = "Couldn’t Save Name";
+
+/* Message for an error when attempting a two-factor authentication method operation (add/remove/rename). */
+"SETTINGS_TWO_FACTOR_ERROR_MFA_OPERATION_FAILED_MESSAGE" = "Check your internet connection and try again.";
+
+/* Title for an error when the limit of two-factor authentication methods has been reached. */
+"SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_MFA_TITLE" = "Can’t Set Up Two-Factor Authentication";
+
+/* Title for an error when the max number of authenticator apps has been reached. */
+"SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_TOTP_TITLE" = "Can’t Set Up Authenticator App";
+
+/* Shows when a two-factor authentication method was added. Embeds {{date}}. */
+"SETTINGS_TWO_FACTOR_METHODS_ADDED_FORMAT" = "\"%1$@\" যুক্ত হয়েছে";
+
+/* Menu option to set up an authenticator app for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP" = "অথেন্টিকেটর অ্যাপ";
+
+/* Subtitle for the menu option to set up an authenticator app for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP_SUBTITLE" = "এককালীন যাচাইকরণ কোড";
+
+/* Footer for the 'Two-Factor Authentication' section of the account settings. */
+"SETTINGS_TWO_FACTOR_METHODS_FOOTER" = "নতুন কোনো ডিভাইসে আপনার Signal লগইন ব্যবহার করার সময় আপনার অ্যাকাউন্ট সুরক্ষিত রাখতে অথেন্টিকেটরের দ্বিতীয় একটি পদ্ধতি ব্যবহার করুন।";
+
+/* Describes a two-factor authentication method that is an authenticator app. */
+"SETTINGS_TWO_FACTOR_METHODS_KIND_AUTHENTICATOR_APP" = "অথেন্টিকেটর অ্যাপ";
+
+/* Describes a webauthn two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_KIND_WEBAUTHN" = "পাস-কি";
+
+/* Accessibility label for the button for renaming a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_MORE_OPTIONS" = "আরো অপশন";
+
+/* Placeholder for the field where the user names a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_NAME_PLACEHOLDER" = "নাম";
+
+/* Menu option to remove a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE" = "সরিয়ে ফেলুন";
+
+/* Message for the sheet confirming removal of a authenticator app two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_MESSAGE" = "You won't be able to use this authenticator app with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed an authenticator app. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_SUCCESS_TOAST" = "Authenticator App Removed";
+
+/* Title for the sheet confirming removal of a authenticator app two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_TITLE" = "Remove Authenticator App?";
+
+/* Message for the sheet confirming removal of a passkey two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_MESSAGE" = "You won't be able to use this passkey with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed a passkey. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_SUCCESS_TOAST" = "Passkey Removed";
+
+/* Title for the sheet confirming removal of a passkey two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_TITLE" = "Remove Passkey?";
+
+/* Message for the sheet confirming removal of an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_MESSAGE" = "You won't be able to use this method with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed a unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_SUCCESS_TOAST" = "Removed Two-Factor Authentication Method";
+
+/* Title for the sheet confirming removal of an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_TITLE" = "Remove Two-Factor Authentication Method?";
+
+/* Menu option to rename a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_RENAME" = "রিনেম করুন";
+
+/* Row Label for the 'Two-Factor Authentication' section that adds a new two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_SET_UP" = "সেট আপ করুন";
+
+/* Title for the 'Two-Factor Authentication' section of the account settings. */
+"SETTINGS_TWO_FACTOR_METHODS_TITLE" = "দুই-স্তর বিশিষ্ট অথেন্টিকেটর";
+
+/* Menu option to set up webauthn for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN" = "পাস-কি";
+
+/* Subtitle for the menu option to set up webauthn for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN_SUBTITLE" = "ডিভাইস বায়োমেট্রিক্স অথবা FIDO2 সিকিউরিটি 'কি'";
 
 /* Footer for the 'two factor auth' section of the privacy settings when Signal PINs are available. */
 "SETTINGS_TWO_FACTOR_PINS_AUTH_FOOTER" = "Signal-এ আবার আপনার ফোন নম্বর রেজিস্টার করতে আপনার Signal পিনের প্রয়োজন।";
@@ -10259,23 +10807,77 @@
 /* Text for a toast confirming that the speakerphone has been turned on for a call. */
 "SPEAKERPHONE_ON_CONFIRMATION_TOAST_LABEL" = "স্পিকার চালু";
 
+/* Text shown in a toast confirming a sticker was added to favorites */
+"STICKER_ADDED_TO_FAVORITES_TOAST" = "স্টিকারটি ফেভারিটস-এ যোগ করা হয়েছে";
+
+/* Label for button to add sticker to favorites */
+"STICKER_BUTTON_ADD_FAVORITES" = "'ফেভারিটস'-এ যোগ করুন";
+
+/* Label for button to remove sticker from favorites */
+"STICKER_BUTTON_REMOVE_FAVORITES" = "'ফেভারিটস' থেকে মুছে ফেলুন";
+
+/* Title for a button to remove a sticker from recents */
+"STICKER_BUTTON_REMOVE_FROM_RECENTS" = "সাম্প্রতিক লিস্ট থেকে সরান";
+
 /* Title for a button to view a sticker pack */
 "STICKER_BUTTON_VIEW_PACK" = "প্যাক দেখুন";
 
 /* The name for the sticker category 'Featured' */
 "STICKER_CATEGORY_FEATURED_NAME" = "ফিচারকৃত";
 
-/* Subtitle of the helper text displayed when Recent stickers are empty. */
-"STICKER_CATEGORY_RECENTS_EMPTY_SUBTITLE" = "একটি স্টিকার পাঠান এবং এটি এখানে প্রদর্শিত হবে";
-
-/* Title of the helper text displayed when Recent stickers are empty. */
-"STICKER_CATEGORY_RECENTS_EMPTY_TITLE" = "কোনো সাম্প্রতিক স্টিকার নেই";
-
 /* The name for the sticker category 'Recents' */
 "STICKER_CATEGORY_RECENTS_NAME" = "সাম্প্রতিক";
 
+/* Button to confirm a user wants to remove a sticker */
+"STICKER_CONFIRM_REMOVE_BUTTON" = "সরিয়ে ফেলুন";
+
+/* Label for the button to clear all sticker recents */
+"STICKER_KEYBOARD_BUTTON_CLEAR_RECENTS" = "সাম্প্রতিক তালিকা মুছুন";
+
+/* Accessibility label for the button in the sticker keyboard that opens the screen for managing sticker packs. */
+"STICKER_KEYBOARD_MANAGE_BUTTON_ACCESSIBILITY_LABEL" = "স্টিকার ম্যানেজ করুন";
+
+/* Toast shown when user tries to tap Favorites in sticker keyboard but has none */
+"STICKER_KEYBOARD_NO_FAVORITES_TOAST" = "ফেভারিটস-এ যোগ করতে কোনো স্টিকার ট্যাপ করে ধরে রাখুন";
+
+/* Text displayed in the sticker keyboard when no sticker packs are installed. */
+"STICKER_KEYBOARD_NO_PACKS" = "কোনো স্টিকার প্যাক নেই।\nবন্ধুদের পাঠানোর জন্য স্টিকার যোগ করুন।";
+
+/* Button in the sticker keyboard, shown when no sticker packs are installed, that opens the sticker pack manager. */
+"STICKER_KEYBOARD_NO_PACKS_ADD_BUTTON" = "স্টিকার যোগ করুন";
+
+/* Toast shown when user tries to tap Recents in sticker keyboard but has none */
+"STICKER_KEYBOARD_NO_RECENTS_TOAST" = "কোনো সাম্প্রতিক স্টিকার নেই";
+
+/* Placeholder text for search bar for the sticker keyboard. */
+"STICKER_KEYBOARD_SEARCHBAR_PLACEHOLDER" = "Search by name or emoji";
+
+/* Section header for favorites in the sticker keyboard */
+"STICKER_KEYBOARD_SECTION_HEADER_LABEL_FAVORITES" = "ফেভারিটস";
+
+/* Section header for recents in the sticker keyboard */
+"STICKER_KEYBOARD_SECTION_HEADER_LABEL_RECENTS" = "সম্প্রতি ব্যাবহৃত হয়েছে";
+
 /* Preview text shown in notifications and conversation list for sticker messages. */
 "STICKER_MESSAGE_PREVIEW" = "স্টিকার বার্তা";
+
+/* Button to confirm a user wants to clear recent stickers */
+"STICKER_PACK_CLEAR_RECENTS_BUTTON" = "মুছে ফেলুন";
+
+/* Message for a sheet asking the user to confirm they want to clear recently used stickers */
+"STICKER_PACK_CONFIRM_CLEAR_RECENTS_MESSAGE" = "সম্প্রতি ব্যবহার করা স্টিকারগুলো মুছে ফেলবেন?";
+
+/* Confirmation message shown when hiding a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_AVAILABLE_MESSAGE" = "This will hide the sticker pack from your available packs. You can't add it again without a link or sticker message.";
+
+/* Button to confirm a user wants to hide a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_BUTTON" = "Hide";
+
+/* Confirmation message shown when hiding an installed sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_INSTALLED_MESSAGE" = "This will remove the sticker pack and hide it from your available packs. You can't add it again without a link or sticker message.";
+
+/* Confirmation title when hiding a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_TITLE" = "Hide Sticker Pack?";
 
 /* Button to confirm a user wants to remove a sticker pack */
 "STICKER_PACK_CONFIRM_REMOVE_BUTTON" = "সরিয়ে ফেলুন";
@@ -10285,6 +10887,12 @@
 
 /* Title for a sheet asking the user to confirm they want to remove a sticker pack */
 "STICKER_PACK_CONFIRM_REMOVE_TITLE" = "স্টিকার প্যাক মুছে ফেলবেন?";
+
+/* Toast for when a pack has been hidden. */
+"STICKER_PACK_HIDE_TOAST" = "Sticker pack hidden";
+
+/* Button in the toast shown after hiding a sticker pack that undoes the hide. */
+"STICKER_PACK_HIDE_TOAST_UNDO" = "Undo";
 
 /* Label for a button to copy the link of a sticker pack */
 "STICKER_PACK_LINK" = "লিংক";
@@ -10304,6 +10912,18 @@
 /* Label for a button on a sticker-pack share sheet that sends the pack in Signal. */
 "STICKER_PACK_SHARE_SHEET_SEND_IN_SIGNAL" = "Signal-এ পাঠান";
 
+/* Message for an action sheet asking the user to confirm if they want to remove a sticker from favorites */
+"STICKER_REMOVE_FROM_FAVORITES_CONFIRM_MESSAGE" = "আপনার কাছে যদি প্যাকটি ইনস্টল করা না থাকে, অথবা কোনো লিংক বা স্টিকার মেসেজ না থাকে, তবে আপনি এটি পুনরায় পাঠাতে বা ফেভারিটস-এ যোগ করতে পারবেন না";
+
+/* Title for an action sheet asking the user to confirm if they want to remove a sticker from favorites */
+"STICKER_REMOVE_FROM_FAVORITES_CONFIRM_TITLE" = "'ফেভারিটস' থেকে মুছে ফেলবেন?";
+
+/* Title for a button to remove a sticker pack */
+"STICKER_REMOVE_PACK_BUTTON" = "সরিয়ে ফেলুন";
+
+/* Text shown in a toast confirming a sticker was removed from favorites */
+"STICKER_REMOVED_FROM_FAVORITES_TOAST" = "ফেভারিটস থেকে স্টিকার সরানো হয়েছে";
+
 /* Message when trying to show a sticker that has expired and is unavailable for download */
 "STICKER_UNAVAILABLE_MESSAGE_LABEL" = "স্টিকার নেই";
 
@@ -10313,32 +10933,80 @@
 /* Label for the 'install sticker pack' button. */
 "STICKERS_INSTALL_BUTTON" = "স্টিকার যোগ করুন";
 
+/* Button used to deselect all selected sticker packs in selection mode */
+"STICKERS_MANAGE_DESELECT_ALL" = "সবগুলো নির্বাচন বাদ দিন";
+
+/* Enables selection mode for sticker pack */
+"STICKERS_MANAGE_EDIT" = "এডিট করুন";
+
+/* Label for a button to uninstall all selected sticker packs */
+"STICKERS_MANAGE_REMOVE" = "সরিয়ে ফেলুন";
+
+/* Placeholder text for the search bar in the sticker pack management. */
+"STICKERS_MANAGE_SEARCH_BAR_PLACEHOLDER" = "স্টিকারগুলি খুঁজুন";
+
+/* Label for a view explaining that no search results were found. Embeds {{ the search term }}. */
+"STICKERS_MANAGE_SEARCH_NO_RESULTS" = "'%1$@' এর জন্য কোনও ফলাফল পাওয়া যায়নি";
+
+/* Button used to select all sticker packs in selection mode */
+"STICKERS_MANAGE_SELECT_ALL" = "সবগুলো নির্বাচন";
+
+/* Title for the selection mode of sticker packs. */
+"STICKERS_MANAGE_SELECT_ITEMS" = "আইটেম বেছে নিন";
+
 /* Title for the 'available built-in stickers' section of the 'manage stickers' view. */
 "STICKERS_MANAGE_VIEW_AVAILABLE_BUILT_IN_PACKS_SECTION_TITLE" = "Signal  শিল্পী সিরিজ";
 
+/* Subtitle for the section of known stickers in the manage stickers view */
+"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_SUBTITLE" = "যখন আপনি কারো কাছ থেকে স্টিকার পাবেন, তখন স্টিকার প্যাকটি এখানে দেখা যাবে।";
+
 /* Title for the 'available known stickers' section of the 'manage stickers' view. */
-"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_TITLE" = "আপনার প্রাপ্ত স্টিকার";
+"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_TITLE" = "আপনার সাথে শেয়ার করা হয়েছে";
+
+/* The title for a context menu item that installs a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_ADD" = "যোগ করুন";
+
+/* The title for a context menu item that copies the sticker pack link. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_COPY" = "লিংক কপি করুন";
+
+/* The title for a context menu item to hide a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_HIDE" = "Hide";
+
+/* The title for a context menu item that uninstalls a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_REMOVE" = "সরিয়ে ফেলুন";
+
+/* The title for a context menu item that selects a sticker pack for selection mode. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_SELECT" = "নির্বাচন";
+
+/* The title for a context menu item that sends the sticker pack link to someone else. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_SEND" = "পাঠান";
 
 /* Label indicating that one or more known sticker packs failed to load. */
 "STICKERS_MANAGE_VIEW_FAILED_KNOWN_PACKS" = "স্টিকার প্যাক লোড করতে ব্যর্থ হয়েছে";
 
-/* Title for the 'installed stickers' section of the 'manage stickers' view. */
-"STICKERS_MANAGE_VIEW_INSTALLED_PACKS_SECTION_TITLE" = "ইনস্টল স্টিকার";
+/* An option in the sticker management screen allowing the user to select the filter option 'all'; i.e., 'unfiltered'. */
+"STICKERS_MANAGE_VIEW_FILTER_TAB_ALL" = "সকল";
+
+/* An option in the sticker management screen allowing the user to select the filter option 'my stickers'; i.e., their installed packs. */
+"STICKERS_MANAGE_VIEW_FILTER_TAB_MY_STICKERS" = "আমার স্টিকার";
 
 /* Label indicating that one or more known sticker packs is loading. */
 "STICKERS_MANAGE_VIEW_LOADING_KNOWN_PACKS" = "লোড হচ্ছে…";
 
 /* Label indicating that the user has no installed sticker packs. */
-"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS" = "কোনো স্টিকার ইনস্টল করা নেই";
+"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS" = "কোনো স্টিকার প্যাক নেই।\nবন্ধুদের পাঠানোর জন্য স্টিকার যোগ করুন।";
 
-/* Label indicating that the user has no known sticker packs. */
-"STICKERS_MANAGE_VIEW_NO_KNOWN_PACKS" = "আগত বার্তাগুলির স্টিকারসমূহ এখানে উপস্থিত হবে";
+/* Button to redirect back to the manage sticker 'all' section */
+"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS_BUTTON" = "স্টিকার যোগ করুন";
 
 /* Title for the 'manage stickers' view. */
 "STICKERS_MANAGE_VIEW_TITLE" = "স্টিকারসমূহ";
 
+/* Default author for sticker packs. */
+"STICKERS_PACK_DEFAULT_AUTHOR" = "অজানা লেখক";
+
 /* Default title for sticker packs. */
-"STICKERS_PACK_DEFAULT_TITLE" = "স্টিকার প্যাক";
+"STICKERS_PACK_DEFAULT_TITLE" = "অজানা শিরোনাম";
 
 /* The default title for the 'sticker pack' view. */
 "STICKERS_PACK_VIEW_DEFAULT_TITLE" = "স্টিকার প্যাক";
@@ -10874,9 +11542,6 @@
 /* Description of how and why Signal iOS uses Touch ID/Face ID/Phone Passcode to transfer your account to a new device. */
 "TRANSFER_ACCOUNT_AUTHENTICATION_REASON" = "আপনার অ্যাকাউন্ট ট্রান্সফার করতে অথেন্টিকেট করুন";
 
-/* Button for bottom sheet shown when device transfer completes on the receiving device. Tapping will terminate the Signal app and trigger a notification to relaunch. */
-"TRANSFER_COMPLETE_SHEET_BUTTON" = "Signal বন্ধ করুন";
-
 /* Subtitle for bottom sheet shown when device transfer completes on the receiving device. */
 "TRANSFER_COMPLETE_SHEET_SUBTITLE" = "এই ডিভাইসে আপনার অ্যাকাউন্ট ব্যবহার করা শুরু করতে, Signal বন্ধ করুন এবং আবার চালু করুন।";
 
@@ -10910,7 +11575,7 @@
 /* Message shown in conversation view that offers to block an unknown user. */
 "UNKNOWN_CONTACT_BLOCK_OFFER" = "ইউজার আপনার কন্টাক্ট লিস্টে নেই। আপনি কি এই ইউজারকে ব্লক করতে চান?";
 
-/* Title shown for a group when it's name isn't known. Visible for blocked groups whose name isn't known. */
+/* Title shown for a group when its name isn't known. Visible for blocked groups whose name isn't known, and in the header of a private reply quoting a message from a group that isn't on this device. */
 "UNKNOWN_GROUP" = "অচেনা গ্রুপ";
 
 /* Info message recorded in conversation history when local user receives an unknown message from a linked device and needs to upgrade. */

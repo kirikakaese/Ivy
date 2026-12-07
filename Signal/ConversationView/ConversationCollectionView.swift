@@ -4,9 +4,9 @@
 //
 
 import SignalServiceKit
-public import SignalUI
+import SignalUI
 
-public protocol ConversationCollectionViewDelegate: AnyObject {
+protocol ConversationCollectionViewDelegate: AnyObject {
 
     func collectionViewWillChangeSize(from oldSize: CGSize, to size: CGSize)
     func collectionViewDidChangeSize(from oldSize: CGSize, to size: CGSize)
@@ -14,11 +14,11 @@ public protocol ConversationCollectionViewDelegate: AnyObject {
     func collectionViewShouldRecognizeSimultaneously(with otherGestureRecognizer: UIGestureRecognizer) -> Bool
 }
 
-public class ConversationCollectionView: UICollectionView {
+class ConversationCollectionView: UICollectionView {
 
     weak var layoutDelegate: ConversationCollectionViewDelegate?
 
-    override public var frame: CGRect {
+    override var frame: CGRect {
         get { super.frame }
         set {
             AssertIsOnMainThread()
@@ -46,7 +46,7 @@ public class ConversationCollectionView: UICollectionView {
         }
     }
 
-    override public var bounds: CGRect {
+    override var bounds: CGRect {
         get { super.bounds }
         set {
             AssertIsOnMainThread()
@@ -74,7 +74,7 @@ public class ConversationCollectionView: UICollectionView {
         }
     }
 
-    override public func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
         AssertIsOnMainThread()
         if animated {
             layoutDelegate?.collectionViewWillAnimate()
@@ -82,7 +82,7 @@ public class ConversationCollectionView: UICollectionView {
         super.setContentOffset(contentOffset, animated: animated)
     }
 
-    override public var contentOffset: CGPoint {
+    override var contentOffset: CGPoint {
         get { super.contentOffset }
         set {
             AssertIsOnMainThread()
@@ -107,7 +107,7 @@ public class ConversationCollectionView: UICollectionView {
         }
     }
 
-    override public func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
         if animated {
             layoutDelegate?.collectionViewWillAnimate()
         }
@@ -168,20 +168,9 @@ public class ConversationCollectionView: UICollectionView {
         if animated {
             updateBlock()
         } else {
-            // HACK: We use `UIView.animateWithDuration:0` rather than `UIView.performWithAnimation` to work around a
-            // UIKit Crash like:
-            //
-            //     *** Assertion failure in -[ConversationViewLayout prepareForCollectionViewUpdates:],
-            //     /BuildRoot/Library/Caches/com.apple.xbs/Sources/UIKit_Sim/UIKit-3600.7.47/UICollectionViewLayout.m:760
-            //     *** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'While
-            //     preparing update a visible view at <NSIndexPath: 0xc000000011c00016> {length = 2, path = 0 - 142}
-            //     wasn't found in the current data model and was not in an update animation. This is an internal
-            //     error.'
-            //
-            // I'm unclear if this is a bug in UIKit, or if we're doing something crazy in
-            // ConversationViewLayout#prepareLayout. To reproduce, rapidily insert and delete items into the
-            // conversation. See `DebugUIMessages#thrashCellsInThread:`
-            UIView.animate(withDuration: 0, animations: updateBlock)
+            // Don't wrap in a zero-duration animation: that makes UIKit
+            // recreate visible cells rather than reuse them.
+            UIView.performWithoutAnimation(updateBlock)
         }
     }
 }

@@ -44,7 +44,6 @@ public protocol IdentityKeyMismatchManager {
 
 class IdentityKeyMismatchManagerImpl: IdentityKeyMismatchManager {
     private enum Constants {
-        static let collection = "LinkedDevicePniKeyManagerImpl"
         static let hasRecordedSuspectedIssueKey = "hasSuspectedIssue"
     }
 
@@ -52,27 +51,27 @@ class IdentityKeyMismatchManagerImpl: IdentityKeyMismatchManager {
 
     private let db: any DB
     private let identityKeyChecker: IdentityKeyChecker
-    private let kvStore: KeyValueStore
+    private let kvStore: NewKeyValueStore
     private let messageProcessor: Shims.MessageProcessor
     private let registrationStateChangeManager: RegistrationStateChangeManager
+    private let serviceProvider: any ServiceProvider
     private let tsAccountManager: TSAccountManager
-    private let whoAmIManager: any WhoAmIManager
 
     init(
         db: any DB,
         identityKeyChecker: IdentityKeyChecker,
         messageProcessor: Shims.MessageProcessor,
         registrationStateChangeManager: RegistrationStateChangeManager,
+        serviceProvider: any ServiceProvider,
         tsAccountManager: TSAccountManager,
-        whoAmIManager: any WhoAmIManager,
     ) {
         self.db = db
         self.identityKeyChecker = identityKeyChecker
-        self.kvStore = KeyValueStore(collection: Constants.collection)
+        self.kvStore = NewKeyValueStore(collection: "LinkedDevicePniKeyManagerImpl")
         self.messageProcessor = messageProcessor
         self.registrationStateChangeManager = registrationStateChangeManager
+        self.serviceProvider = serviceProvider
         self.tsAccountManager = tsAccountManager
-        self.whoAmIManager = whoAmIManager
     }
 
     func recordSuspectedIssueWithPniIdentityKey(tx: DBWriteTransaction) {
@@ -80,10 +79,10 @@ class IdentityKeyMismatchManagerImpl: IdentityKeyMismatchManager {
             return
         }
 
-        kvStore.setBool(
+        kvStore.writeValue(
             true,
-            key: Constants.hasRecordedSuspectedIssueKey,
-            transaction: tx,
+            forKey: Constants.hasRecordedSuspectedIssueKey,
+            tx: tx,
         )
     }
 
@@ -99,11 +98,11 @@ class IdentityKeyMismatchManagerImpl: IdentityKeyMismatchManager {
         try await self.messageProcessor.waitForFetchingAndProcessing()
 
         let hasSuspectedIssue = self.db.read { tx in
-            return self.kvStore.getBool(
-                Constants.hasRecordedSuspectedIssueKey,
-                defaultValue: false,
-                transaction: tx,
-            )
+            return self.kvStore.fetchValue(
+                Bool.self,
+                forKey: Constants.hasRecordedSuspectedIssueKey,
+                tx: tx,
+            ) ?? false
         }
         guard hasSuspectedIssue else {
             return
@@ -150,8 +149,10 @@ class IdentityKeyMismatchManagerImpl: IdentityKeyMismatchManager {
             case .pni:
                 // Our PNI might change, and if it does, we might get errors when trying to
                 // fetch the identity key for the old one. Check for that here.
-                let remotePni = try await whoAmIManager.makeWhoAmIRequest().localIdentifiers.pni
-                guard let remotePni, try loadLocalIdentifiers().pni == remotePni else {
+                let accountIdentity = try await serviceProvider.withAuthService(.accounts) {
+                    return try await $0.getAccountIdentity()
+                }
+                guard let remotePni = accountIdentity.pni, try loadLocalIdentifiers().pni == remotePni else {
                     logger.warn("The PNI identity key isn't valid because the PNI isn't valid.")
                     return false
                 }
@@ -165,7 +166,7 @@ class IdentityKeyMismatchManagerImpl: IdentityKeyMismatchManager {
     private func clearPniMessageDecryptionError(tx: DBWriteTransaction) {
         kvStore.removeValue(
             forKey: Constants.hasRecordedSuspectedIssueKey,
-            transaction: tx,
+            tx: tx,
         )
     }
 }

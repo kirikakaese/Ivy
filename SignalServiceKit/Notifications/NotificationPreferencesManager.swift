@@ -247,15 +247,6 @@ public struct NotificationPreferencesManager {
         thread.shouldNotifyForMentionsWhenMuted ?? globalNotifyForMentionsWhenMuted(tx: tx)
     }
 
-    public func setNotifyForMentionsWhenMutedFromLegacyUI(
-        _ value: Bool,
-        thread: TSThread,
-        tx: DBWriteTransaction,
-    ) {
-        setNotifyForMentionsWhenMuted(value, thread: thread, updateStorageService: false, tx: tx)
-        setNotifyForRepliesWhenMuted(value, thread: thread, updateStorageService: true, tx: tx)
-    }
-
     /// `nil` inherits the global setting
     public func setNotifyForMentionsWhenMuted(
         _ value: Bool?,
@@ -357,6 +348,11 @@ public struct NotificationPreferencesManager {
     public static let whileMutedRepliesTitle = OWSLocalizedString(
         "SETTINGS_WHILE_MUTED_REPLIES",
         comment: "Label for the switch controlling whether replies to your messages notify in muted chats.",
+    )
+
+    public static let unreadRemindersTitle = OWSLocalizedString(
+        "SETTINGS_NOTIFICATIONS_UNREAD_REMINDERS",
+        comment: "Label for the switch controlling whether reminders about unread messages in muted chats are shown",
     )
 
     public func whileMutedEnabledString(thread: TSThread? = nil, tx: DBReadTransaction) -> String {

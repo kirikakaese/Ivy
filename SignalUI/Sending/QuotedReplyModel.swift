@@ -21,6 +21,13 @@ public class QuotedReplyModel {
 
     public let isOriginalMessageAuthorLocalUser: Bool
 
+    public struct PrivateReplyGroup: Equatable {
+        public let groupId: Data?
+        public let groupName: String?
+    }
+
+    public let privateReplyGroup: PrivateReplyGroup?
+
     /// IFF the original's content was a story message, the emoji used
     /// _on the reply body_ to that story message.
     /// Ignored for other original content types.
@@ -154,6 +161,11 @@ public class QuotedReplyModel {
     /// In plain english: did we have the original message (NOT its attachment,
     /// the TSMessage itself) locally when we created the TSQuotedMessage?
     public let sourceOfOriginal: TSQuotedMessageContentSource
+
+    public var isOriginalMessageUnavailable: Bool {
+        let isPrivateReplyGroupMissing = privateReplyGroup.map { $0.groupName == nil } ?? false
+        return sourceOfOriginal == .remote || isPrivateReplyGroupMissing
+    }
 
     // MARK: Convenience
 
@@ -388,6 +400,17 @@ public class QuotedReplyModel {
         memberLabel: String?,
         transaction: DBReadTransaction,
     ) -> QuotedReplyModel {
+        let privateReplyGroup: PrivateReplyGroup? = if quotedMessage.isPrivateReply {
+            PrivateReplyGroup(
+                groupId: quotedMessage.privateReplyGroupId,
+                groupName: quotedMessage.privateReplyGroupId.flatMap {
+                    TSGroupThread.fetchThread(forGroupIdData: $0, tx: transaction)?.groupNameOrDefault
+                },
+            )
+        } else {
+            nil
+        }
+
         func buildQuotedReplyModel(
             originalContent: OriginalContent,
         ) -> QuotedReplyModel {
@@ -405,6 +428,7 @@ public class QuotedReplyModel {
                 storyReactionEmoji: nil,
                 originalContent: originalContent,
                 sourceOfOriginal: quotedMessage.bodySource,
+                privateReplyGroup: privateReplyGroup,
             )
         }
 
@@ -470,6 +494,7 @@ public class QuotedReplyModel {
             }()
 
             if
+                privateReplyGroup == nil,
                 let originalMessageTimestamp = quotedMessage.timestampValue?.uint64Value,
                 let originalMessage = InteractionFinder.findMessage(
                     withTimestamp: originalMessageTimestamp,
@@ -513,6 +538,7 @@ public class QuotedReplyModel {
         storyReactionEmoji: String?,
         originalContent: OriginalContent,
         sourceOfOriginal: TSQuotedMessageContentSource,
+        privateReplyGroup: PrivateReplyGroup? = nil,
     ) {
         self.originalMessageTimestamp = originalMessageTimestamp
         self.originalMessageAuthorAddress = originalMessageAuthorAddress
@@ -521,6 +547,7 @@ public class QuotedReplyModel {
         self.storyReactionEmoji = storyReactionEmoji
         self.originalContent = originalContent
         self.sourceOfOriginal = sourceOfOriginal
+        self.privateReplyGroup = privateReplyGroup
     }
 }
 
@@ -534,6 +561,7 @@ extension QuotedReplyModel: Equatable {
             && lhs.storyReactionEmoji == rhs.storyReactionEmoji
             && lhs.originalContent == rhs.originalContent
             && lhs.sourceOfOriginal == rhs.sourceOfOriginal
+            && lhs.privateReplyGroup == rhs.privateReplyGroup
     }
 }
 

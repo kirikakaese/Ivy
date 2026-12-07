@@ -53,7 +53,6 @@ public class SSKEnvironment: NSObject {
     public let reachabilityManagerRef: SSKReachabilityManager
     public let syncManagerRef: SyncManager
     public let typingIndicatorsRef: TypingIndicators
-    public let stickerManagerRef: StickerManager
     @objc
     public let databaseStorageRef: SDSDatabaseStorage
     public let signalServiceAddressCacheRef: SignalServiceAddressCache
@@ -117,7 +116,6 @@ public class SSKEnvironment: NSObject {
         reachabilityManager: SSKReachabilityManager,
         syncManager: SyncManager,
         typingIndicators: TypingIndicators,
-        stickerManager: StickerManager,
         databaseStorage: SDSDatabaseStorage,
         signalServiceAddressCache: SignalServiceAddressCache,
         signalService: OWSSignalServiceProtocol,
@@ -174,7 +172,6 @@ public class SSKEnvironment: NSObject {
         self.syncManagerRef = syncManager
         self.reachabilityManagerRef = reachabilityManager
         self.typingIndicatorsRef = typingIndicators
-        self.stickerManagerRef = stickerManager
         self.databaseStorageRef = databaseStorage
         self.signalServiceAddressCacheRef = signalServiceAddressCache
         self.signalServiceRef = signalService
@@ -282,7 +279,7 @@ public class SSKEnvironment: NSObject {
     private func fixLocalRecipientIfNeeded(dependenciesBridge: DependenciesBridge) {
         let databaseStorage = self.databaseStorageRef
         let recipientMerger = dependenciesBridge.recipientMerger
-        let recipientStore = dependenciesBridge.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         let tsAccountManager = dependenciesBridge.tsAccountManager
 
         databaseStorage.write { tx in

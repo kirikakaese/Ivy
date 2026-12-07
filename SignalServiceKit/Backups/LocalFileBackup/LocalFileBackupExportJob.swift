@@ -89,28 +89,25 @@ class LocalFileBackupExportJob {
         resumptionPoint: LocalFileBackupExportJobStore.ResumptionPoint?,
         progress: OWSSequentialProgressRootSink<LocalFileBackupExportJobStage>,
     ) async throws {
-        let (localIdentifiers, backupKey) = try db.read { tx in
-            guard
-                tsAccountManager.registrationState(tx: tx).isRegistered,
-                let aep = accountKeyStore.getAccountEntropyPool(tx: tx),
-                let localIdentifiers = tsAccountManager.localIdentifiers(tx: tx)
-            else {
-                throw NotRegisteredError()
-            }
-
-            let backupKey = MessageRootBackupKey(
-                accountEntropyPool: aep,
-                aci: localIdentifiers.aci,
-            )
-            return (localIdentifiers, backupKey)
+        let localIdentifiers = tsAccountManager.localIdentifiersWithMaybeSneakyTransaction
+        guard let localIdentifiers else {
+            throw OWSAssertionError("never registered")
         }
+        let aep = db.read { tx in
+            return accountKeyStore.getAccountEntropyPool(tx: tx)
+        }
+        guard let aep else {
+            throw OWSAssertionError("missing account entropy pool")
+        }
+
+        let backupKey = MessageRootBackupKey(accountEntropyPool: aep, aci: localIdentifiers.aci)
 
         do {
             let localFileBackupAttachmentCollector = LocalFileBackupAttachmentCollector()
 
             logger.info("Starting. Resumption point: \(resumptionPoint as Optional)")
 
-            guard let resolvedURL = try await localFileBackupManager.getSavedSecurityScopedBookmark(type: .archive) else {
+            guard let resolvedURL = try localFileBackupManager.getSavedSecurityScopedBookmark(type: .archive) else {
                 throw OWSAssertionError("No local file backup location bookmark data stored")
             }
 
@@ -125,6 +122,8 @@ class LocalFileBackupExportJob {
 
             let backupsRootDirectory = LocalFileBackupManager.FileStructure.rootDirectoryInFileLocation(resolvedURL)
             let currentDirectoryName: String
+            let backupDate: Date
+            let backupSizeBytes: UInt64
 
             switch resumptionPoint {
             case nil:
@@ -153,23 +152,21 @@ class LocalFileBackupExportJob {
                     localBackupURL: resolvedURL,
                 )
                 currentDirectoryName = currentBackupDirectoryName
+                backupDate = metadata.exportStartDate
+                backupSizeBytes = UInt64(safeCast: metadata.encryptedDataLength) + metadata.localAttachmentByteSize
 
-                let backupFileSizeBytes = UInt64(safeCast: metadata.encryptedDataLength)
-                let backupMediaSizeBytes = metadata.localAttachmentByteSize
                 await db.awaitableWrite { tx in
-                    localFileBackupStore.setLastBackupDetails(
-                        date: metadata.exportStartDate,
-                        backupSizeBytes: backupFileSizeBytes + backupMediaSizeBytes,
+                    localFileBackupExportJobStore.setReachedResumptionPoint(
+                        .postBackupFileCopy(directoryName: currentDirectoryName, backupDate: backupDate, backupSizeBytes: backupSizeBytes),
                         tx: tx,
                     )
                 }
-                await db.awaitableWrite { tx in
-                    localFileBackupExportJobStore.setReachedResumptionPoint(.postBackupFileCopy(directoryName: currentDirectoryName), tx: tx)
-                }
-            case .postBackupFileCopy(let directoryName):
+            case .postBackupFileCopy(let directoryName, let resumedBackupDate, let resumedBackupSizeBytes):
                 await performWithDummyProgress(progress.child(for: .attachmentMetadataPrep), work: {})
                 await performWithDummyProgress(progress.child(for: .backupFileExport), work: {})
                 currentDirectoryName = directoryName
+                backupDate = resumedBackupDate
+                backupSizeBytes = resumedBackupSizeBytes
             }
 
             logger.info("Copying attachments to disk...")
@@ -183,6 +180,8 @@ class LocalFileBackupExportJob {
             try await localFileBackupManager.cleanUpOldBackupsAndOrphanedAttachments(backupsRootDirectory: backupsRootDirectory)
 
             await db.awaitableWrite { tx in
+                // Only record the backup once attachments are copied and old backups pruned.
+                localFileBackupStore.setLastBackupDetails(date: backupDate, backupSizeBytes: backupSizeBytes, tx: tx)
                 localFileBackupExportJobStore.setReachedResumptionPoint(nil, tx: tx)
             }
             logger.info("Done!")

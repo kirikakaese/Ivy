@@ -94,6 +94,8 @@ public class DependenciesBridge {
     public let changePhoneNumberPniManager: ChangePhoneNumberPniManager
     public let chatColorSettingStore: ChatColorSettingStore
     public let chatConnectionManager: ChatConnectionManager
+    public let chatFolderManager: ChatFolderManager
+    public let chatFolderStore: ChatFolderStore
     public let clockSkewManager: ClockSkewManager
     public let contactShareManager: ContactShareManager
     public let cron: Cron
@@ -116,11 +118,13 @@ public class DependenciesBridge {
     public let donationSubscriptionManager: DonationSubscriptionManager
     public let editManager: EditManager
     public let editMessageStore: EditMessageStore
+    public let favoriteStickerExpirationJob: FavoriteStickerExpirationJob
     public let groupCallRecordManager: GroupCallRecordManager
-    public let groupMemberStore: GroupMemberStore
+    public let groupDataDeletionManager: any GroupDataDeletionManager
     public let groupMemberUpdater: GroupMemberUpdater
     public let groupSendEndorsementStore: GroupSendEndorsementStore
     public let groupUpdateInfoMessageInserter: GroupUpdateInfoMessageInserter
+    public let hiddenStickerPackExpirationJob: HiddenStickerPackExpirationJob
     public let identityKeyMismatchManager: IdentityKeyMismatchManager
     public let identityManager: OWSIdentityManager
     public let inactiveLinkedDeviceFinder: InactiveLinkedDeviceFinder
@@ -129,6 +133,7 @@ public class DependenciesBridge {
     let incomingCallLogEventSyncMessageManager: IncomingCallLogEventSyncMessageManager
     public let incomingPniChangeNumberProcessor: IncomingPniChangeNumberProcessor
     public let individualCallRecordManager: IndividualCallRecordManager
+    public let installedStickerPackExpirationJob: InstalledStickerPackExpirationJob
     public let interactionDeleteManager: InteractionDeleteManager
     public let interactionStore: InteractionStore
     public let keyTransparencyManager: KeyTransparencyManager
@@ -157,7 +162,6 @@ public class DependenciesBridge {
     public let pinnedMessageManager: PinnedMessageManager
     public let pinnedMessageExpirationJob: PinnedMessageExpirationJob
     public let pinnedThreadManager: PinnedThreadManager
-    let pinnedThreadMerger: any PinnedThreadMerger
     let pinnedThreadStore: PinnedThreadStore
     public let plaintextTakeoutManager: PlaintextTakeoutManager
     public let pollMessageManager: PollMessageManager
@@ -165,8 +169,7 @@ public class DependenciesBridge {
     public let privateStoryThreadDeletionManager: any PrivateStoryThreadDeletionManager
     public let profileBadgeManager: ProfileBadgeManager
     public let quotedReplyManager: QuotedReplyManager
-    public let reactionStore: any ReactionStore
-    public let recipientDatabaseTable: RecipientDatabaseTable
+    public let recipientCapabilityStore: RecipientCapabilityStore
     public let recipientFetcher: RecipientFetcher
     public let recipientHidingManager: RecipientHidingManager
     public let recipientIdFinder: RecipientIdFinder
@@ -182,6 +185,8 @@ public class DependenciesBridge {
     public let svr: SecureValueRecovery
     public let svrAuthCredentialManager: SVRAuthCredentialManager
     public let senderKeyStore: SenderKeyStore
+    public let stickerDownloader: any StickerDownloader
+    public let stickerManager: StickerManager
     public let storageServiceRecordIkmMigrator: StorageServiceRecordIkmMigrator
     public let storyMessageExpirationJob: StoryMessageExpirationJob
     public let storyRecipientManager: StoryRecipientManager
@@ -248,6 +253,8 @@ public class DependenciesBridge {
         changePhoneNumberPniManager: ChangePhoneNumberPniManager,
         chatColorSettingStore: ChatColorSettingStore,
         chatConnectionManager: ChatConnectionManager,
+        chatFolderManager: ChatFolderManager,
+        chatFolderStore: ChatFolderStore,
         clockSkewManager: ClockSkewManager,
         contactShareManager: ContactShareManager,
         cron: Cron,
@@ -270,11 +277,13 @@ public class DependenciesBridge {
         donationSubscriptionManager: DonationSubscriptionManager,
         editManager: EditManager,
         editMessageStore: EditMessageStore,
+        favoriteStickerExpirationJob: FavoriteStickerExpirationJob,
         groupCallRecordManager: GroupCallRecordManager,
-        groupMemberStore: GroupMemberStore,
+        groupDataDeletionManager: any GroupDataDeletionManager,
         groupMemberUpdater: GroupMemberUpdater,
         groupSendEndorsementStore: GroupSendEndorsementStore,
         groupUpdateInfoMessageInserter: GroupUpdateInfoMessageInserter,
+        hiddenStickerPackExpirationJob: HiddenStickerPackExpirationJob,
         identityKeyMismatchManager: IdentityKeyMismatchManager,
         identityManager: OWSIdentityManager,
         inactiveLinkedDeviceFinder: InactiveLinkedDeviceFinder,
@@ -283,6 +292,7 @@ public class DependenciesBridge {
         incomingCallLogEventSyncMessageManager: IncomingCallLogEventSyncMessageManager,
         incomingPniChangeNumberProcessor: IncomingPniChangeNumberProcessor,
         individualCallRecordManager: IndividualCallRecordManager,
+        installedStickerPackExpirationJob: InstalledStickerPackExpirationJob,
         interactionDeleteManager: InteractionDeleteManager,
         interactionStore: InteractionStore,
         keyTransparencyManager: KeyTransparencyManager,
@@ -310,7 +320,7 @@ public class DependenciesBridge {
         phoneNumberVisibilityFetcher: any PhoneNumberVisibilityFetcher,
         pinnedMessageManager: PinnedMessageManager,
         pinnedMessageExpirationJob: PinnedMessageExpirationJob,
-        pinnedThreadManager: any PinnedThreadManager & PinnedThreadMerger,
+        pinnedThreadManager: any PinnedThreadManager,
         pinnedThreadStore: PinnedThreadStore,
         plaintextTakeoutManager: PlaintextTakeoutManager,
         pollMessageManager: PollMessageManager,
@@ -318,8 +328,7 @@ public class DependenciesBridge {
         privateStoryThreadDeletionManager: any PrivateStoryThreadDeletionManager,
         profileBadgeManager: ProfileBadgeManager,
         quotedReplyManager: QuotedReplyManager,
-        reactionStore: any ReactionStore,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientCapabilityStore: RecipientCapabilityStore,
         recipientFetcher: RecipientFetcher,
         recipientHidingManager: RecipientHidingManager,
         recipientIdFinder: RecipientIdFinder,
@@ -333,6 +342,8 @@ public class DependenciesBridge {
         senderKeyStore: SenderKeyStore,
         sentMessageTranscriptReceiver: SentMessageTranscriptReceiver,
         signalProtocolStoreManager: SignalProtocolStoreManager,
+        stickerDownloader: any StickerDownloader,
+        stickerManager: StickerManager,
         storageServiceRecordIkmMigrator: StorageServiceRecordIkmMigrator,
         storyMessageExpirationJob: StoryMessageExpirationJob,
         storyRecipientManager: StoryRecipientManager,
@@ -400,6 +411,8 @@ public class DependenciesBridge {
         self.changePhoneNumberPniManager = changePhoneNumberPniManager
         self.chatColorSettingStore = chatColorSettingStore
         self.chatConnectionManager = chatConnectionManager
+        self.chatFolderManager = chatFolderManager
+        self.chatFolderStore = chatFolderStore
         self.clockSkewManager = clockSkewManager
         self.contactShareManager = contactShareManager
         self.cron = cron
@@ -422,11 +435,13 @@ public class DependenciesBridge {
         self.donationSubscriptionManager = donationSubscriptionManager
         self.editManager = editManager
         self.editMessageStore = editMessageStore
+        self.favoriteStickerExpirationJob = favoriteStickerExpirationJob
         self.groupCallRecordManager = groupCallRecordManager
-        self.groupMemberStore = groupMemberStore
+        self.groupDataDeletionManager = groupDataDeletionManager
         self.groupMemberUpdater = groupMemberUpdater
         self.groupSendEndorsementStore = groupSendEndorsementStore
         self.groupUpdateInfoMessageInserter = groupUpdateInfoMessageInserter
+        self.hiddenStickerPackExpirationJob = hiddenStickerPackExpirationJob
         self.identityKeyMismatchManager = identityKeyMismatchManager
         self.identityManager = identityManager
         self.inactiveLinkedDeviceFinder = inactiveLinkedDeviceFinder
@@ -435,6 +450,7 @@ public class DependenciesBridge {
         self.incomingCallLogEventSyncMessageManager = incomingCallLogEventSyncMessageManager
         self.incomingPniChangeNumberProcessor = incomingPniChangeNumberProcessor
         self.individualCallRecordManager = individualCallRecordManager
+        self.installedStickerPackExpirationJob = installedStickerPackExpirationJob
         self.interactionDeleteManager = interactionDeleteManager
         self.interactionStore = interactionStore
         self.keyTransparencyManager = keyTransparencyManager
@@ -463,7 +479,6 @@ public class DependenciesBridge {
         self.pinnedMessageManager = pinnedMessageManager
         self.pinnedMessageExpirationJob = pinnedMessageExpirationJob
         self.pinnedThreadManager = pinnedThreadManager
-        self.pinnedThreadMerger = pinnedThreadManager
         self.pinnedThreadStore = pinnedThreadStore
         self.plaintextTakeoutManager = plaintextTakeoutManager
         self.pollMessageManager = pollMessageManager
@@ -471,8 +486,7 @@ public class DependenciesBridge {
         self.privateStoryThreadDeletionManager = privateStoryThreadDeletionManager
         self.profileBadgeManager = profileBadgeManager
         self.quotedReplyManager = quotedReplyManager
-        self.reactionStore = reactionStore
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientCapabilityStore = recipientCapabilityStore
         self.recipientFetcher = recipientFetcher
         self.recipientHidingManager = recipientHidingManager
         self.recipientIdFinder = recipientIdFinder
@@ -486,6 +500,8 @@ public class DependenciesBridge {
         self.senderKeyStore = senderKeyStore
         self.sentMessageTranscriptReceiver = sentMessageTranscriptReceiver
         self.signalProtocolStoreManager = signalProtocolStoreManager
+        self.stickerDownloader = stickerDownloader
+        self.stickerManager = stickerManager
         self.storageServiceRecordIkmMigrator = storageServiceRecordIkmMigrator
         self.storyMessageExpirationJob = storyMessageExpirationJob
         self.storyRecipientManager = storyRecipientManager

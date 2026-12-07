@@ -30,7 +30,7 @@ message BackupInfo {
 //    LTR locales), but can appear anywhere relative to other frames respecting
 //    rule 2 (after Recipients and Chats).
 //
-// Recipients, Chats, StickerPacks, AdHocCalls, and NotificationProfiles
+// Recipients, Chats, StickerPacks, AdHocCalls, NotificationProfiles, and FavoriteStickerList
 // can be in any order. (But must respect rule 2.)
 //
 // For example, Chats may all be together at the beginning,
@@ -42,10 +42,12 @@ message Frame {
     Recipient recipient = 2;
     Chat chat = 3;
     ChatItem chatItem = 4;
-    StickerPack stickerPack = 5;
+    StickerPack installedStickerPack = 5;
     AdHocCall adHocCall = 6;
     NotificationProfile notificationProfile = 7;
     ChatFolder chatFolder = 8;
+    StickerPack hiddenStickerPack = 9;
+    FavoriteStickerList favoriteStickerList = 10;
   }
 }
 
@@ -316,6 +318,7 @@ message Group {
   bool blocked = 6;
   optional AvatarColor avatarColor = 7;
   uint64 blockedAtTimestamp = 8; // if `blocked` is true, 0 means unknown block time
+  bool deletedTombstone = 9;
 
   // These are simply plaintext copies of the groups proto from Groups.proto.
   // They should be kept completely in-sync with Groups.proto.
@@ -898,6 +901,14 @@ message Quote {
   optional Text text = 3;
   repeated QuotedAttachment attachments = 4;
   Type type = 5;
+
+  // We don't always know the group for a private reply in cases where groups were fully deleted after
+  // receiving the message. Always prefer setting the [privateReplyGroupRecipientId] if available, falling back to
+  // [unknownPrivateReply] only when it isn't.
+  oneof privateReplyDescriptor {
+    bool unknownPrivateReply = 6;
+    uint64 privateReplyGroupRecipientId = 7;
+  }
 }
 
 message BodyRange {
@@ -1203,6 +1214,7 @@ message GroupMemberLeftUpdate {
 message GroupMemberRemovedUpdate {
   optional bytes removerAci = 1;
   bytes removedAci = 2;
+  bool deleteData = 3;
 }
 
 message SelfInvitedToGroupUpdate {
@@ -1344,6 +1356,7 @@ message GroupExpirationTimerUpdate {
 
 message GroupTerminateChangeUpdate {
   optional bytes updaterAci = 1;
+  bool deleteData = 2;
 }
 
 message PollTerminateUpdate {
@@ -1359,6 +1372,16 @@ message PinMessageUpdate {
 message StickerPack {
   bytes packId = 1;
   bytes packKey = 2;
+}
+
+message FavoriteStickerList {
+    message FavoriteSticker {
+      bytes packId = 1;
+      bytes packKey = 2;
+      uint32 stickerId = 3;
+      uint64 favoritedAtTimestamp = 4;
+    }
+    repeated FavoriteSticker favoriteSticker = 1;  // At most 500 stickers
 }
 
 message ChatStyle {

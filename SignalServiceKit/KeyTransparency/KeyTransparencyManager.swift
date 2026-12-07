@@ -18,7 +18,7 @@ public final class KeyTransparencyManager {
     private let keyTransparencyStore: KeyTransparencyStore
     private let localUsernameManager: LocalUsernameManager
     private let messageProcessor: Shims.MessageProcessor
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let storageServiceManager: StorageServiceManager
     private let tsAccountManager: TSAccountManager
     private let udManager: OWSUDManager
@@ -34,7 +34,7 @@ public final class KeyTransparencyManager {
         keyTransparencyStore: KeyTransparencyStore,
         localUsernameManager: LocalUsernameManager,
         messageProcessor: Shims.MessageProcessor,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         storageServiceManager: StorageServiceManager,
         tsAccountManager: TSAccountManager,
         udManager: OWSUDManager,
@@ -47,7 +47,7 @@ public final class KeyTransparencyManager {
         self.keyTransparencyStore = keyTransparencyStore
         self.localUsernameManager = localUsernameManager
         self.messageProcessor = messageProcessor
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.storageServiceManager = storageServiceManager
         self.tsAccountManager = tsAccountManager
         self.udManager = udManager
@@ -127,7 +127,7 @@ public final class KeyTransparencyManager {
 
         let e164Info: KeyTransparency.E164Info
         if
-            let recipient = recipientDatabaseTable.fetchRecipient(
+            let recipient = recipientStore.fetchRecipient(
                 serviceId: aci,
                 transaction: tx,
             ),
@@ -332,7 +332,7 @@ public final class KeyTransparencyManager {
         // the self-check artificially, but we're unlikely to succeed if we
         // attempt. Since username corruption shows a warning banner, hopefully
         // the user resolves it before our next self-check.
-        var username: Username?
+        let username: Username?
         switch localUsernameManager.usernameState(tx: tx) {
         case .unset:
             username = nil
@@ -346,12 +346,6 @@ public final class KeyTransparencyManager {
         case .usernameAndLinkCorrupted:
             logger.warn("Local username corrupted; self-check unavailable.")
             return .selfCheckUnavailable
-        }
-
-        // We can't self-check our own username until all our devices support
-        // UsernameChangeSyncMessage.
-        if !keyTransparencyStore.isUsernameChangeSyncMessageCapable(tx: tx) {
-            username = nil
         }
 
         return .success(CheckParams(
@@ -528,10 +522,6 @@ public struct KeyTransparencyStore {
         /// Keys to a `Bool` representing whether or not we should show
         /// first-time education about KT.
         static let shouldShowFirstTimeEducation = "shouldShowFirstTimeEducation"
-        /// Keys to a `Bool` representing whether or not our account is "KT
-        /// capable", as there are some cross-linked-device communications that
-        /// all our devices must support before we can start using KT.
-        static let isUsernameChangeSyncMessageCapable = "isUsernameChangeSyncMessageCapable"
         /// Keys to an opaque LibSignalClient blob.
         static let distinguishedTreeHead = "distinguishedTreeHead"
     }
@@ -573,18 +563,6 @@ public struct KeyTransparencyStore {
                 try KeyTransparencyRecord.deleteAll(tx.database)
             }
         }
-    }
-
-    // MARK: - Capability
-
-    /// Do all our devices have the `UsernameChangeSyncMessage` capability?
-    public func isUsernameChangeSyncMessageCapable(tx: DBReadTransaction) -> Bool {
-        return kvStore.fetchValue(Bool.self, forKey: KVStoreKeys.isUsernameChangeSyncMessageCapable, tx: tx) ?? false
-    }
-
-    /// Set that all our devices have the `UsernameChangeSyncMessage` capability.
-    public func setIsUsernameChangeSyncMessageCapable(tx: DBWriteTransaction) {
-        kvStore.writeValue(true, forKey: KVStoreKeys.isUsernameChangeSyncMessageCapable, tx: tx)
     }
 
     // MARK: - First-time education

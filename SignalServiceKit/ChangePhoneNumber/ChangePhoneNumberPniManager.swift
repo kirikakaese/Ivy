@@ -36,7 +36,7 @@ public protocol ChangePhoneNumberPniManager {
     /// error is returned, automatic retry is not recommended.
     func generatePniIdentity(
         forNewE164 newE164: E164,
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
     ) async throws -> (PniDistribution.Parameters, ChangePhoneNumberPni.PendingState)
 
@@ -124,7 +124,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
 
     func generatePniIdentity(
         forNewE164 newE164: E164,
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
     ) async throws -> (PniDistribution.Parameters, ChangePhoneNumberPni.PendingState) {
         logger.info("Generating PNI identity!")
@@ -143,7 +143,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
         )
 
         let parameters = try await self.pniDistributionParameterBuilder.buildPniDistributionParameters(
-            localAci: localAci,
+            localIdentifiers: localIdentifiers,
             localDeviceId: localDeviceId,
             localNewPhoneNumber: newE164,
             localPniIdentityKeyPair: pniIdentityKeyPair,
@@ -172,7 +172,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
         var refreshSignedPreKey = false
 
         do throws(DecodingError) {
-            pniKyberPreKeyStore.storeLastResortPreKeyFromChangeNumber(try lastResortPreKey.get(), tx: tx)
+            pniKyberPreKeyStore.storeLastResortPreKeyFromRegistration(try lastResortPreKey.get(), tx: tx)
         } catch {
             logger.warn("couldn't save last resort kyber key: \(error)")
             // We expect to be deregistered, but if we're not, we'll recover when we
@@ -181,7 +181,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
         }
 
         do throws(DecodingError) {
-            pniSignedPreKeyStore.storeSignedPreKey(try signedPreKey.get(), tx: tx)
+            pniSignedPreKeyStore.storeSignedPreKeyFromRegistration(try signedPreKey.get(), tx: tx)
         } catch {
             logger.warn("couldn't save signed pre key: \(error)")
             // We expect to be deregistered, but if we're not, we'll recover when we

@@ -4,10 +4,10 @@
 //
 
 import SignalServiceKit
-public import SignalUI
+import SignalUI
 import StoreKit
 
-public class ChatListViewController: OWSViewController, HomeTabViewController {
+class ChatListViewController: OWSViewController, HomeTabViewController {
     init(
         chatListMode: ChatListMode,
     ) {
@@ -28,17 +28,17 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         viewState.configure()
     }
 
-    override public var canBecomeFirstResponder: Bool {
+    override var canBecomeFirstResponder: Bool {
         true
     }
 
     // MARK: View Lifecycle
 
-    override public func loadView() {
+    override func loadView() {
         view = containerView
     }
 
-    override public func viewDidLoad() {
+    override func viewDidLoad() {
         super.viewDidLoad()
 
         view.backgroundColor = .Signal.background
@@ -92,6 +92,31 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         firstConversationCueView.autoPinEdge(toSuperviewEdge: .leading, withInset: 10, relation: .greaterThanOrEqual)
         firstConversationCueView.autoPinEdge(toSuperviewMargin: .bottom, relation: .greaterThanOrEqual)
 
+        // Chat folders
+        let chatFolderPickerView = viewState.chatFolderPickerView
+        chatFolderPickerView.isHidden = true
+        chatFolderPickerView.didSelectFolder = { [weak self] chatFolderId in
+            self?.selectChatFolder(chatFolderId: chatFolderId)
+        }
+        chatFolderPickerView.menuElementsForFolder = { [weak self] chatFolderId in
+            self?.chatFolderMenuElements(chatFolderId: chatFolderId) ?? []
+        }
+        view.addSubview(chatFolderPickerView)
+        chatFolderPickerView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            chatFolderPickerView.leadingAnchor.constraint(equalTo: tableView.leadingAnchor),
+            chatFolderPickerView.trailingAnchor.constraint(equalTo: tableView.trailingAnchor),
+            // The picker sits within the top safe area
+            chatFolderPickerView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            // The height of the safe area gets updated in viewDidLayoutSubviews
+        ])
+        if #available(iOS 26, *) {
+            let scrollEdgeInteraction = UIScrollEdgeElementContainerInteraction()
+            scrollEdgeInteraction.scrollView = tableView
+            scrollEdgeInteraction.edge = .top
+            chatFolderPickerView.addInteraction(scrollEdgeInteraction)
+        }
+
         // Search
         navigationItem.searchController = viewState.searchController
         viewState.searchController.searchResultsUpdater = self
@@ -110,14 +135,14 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         updateExpirationReminderView()
         updatePaymentReminderView()
         updateUsernameReminderView()
-        updateTableViewPaddingIfNeeded()
+        updateListCellAppearance()
         observeNotifications()
         ivyObserveChatFolders() // Ivy: chat folders
     }
 
     private var viewHasAppeared = false
 
-    override public func viewWillAppear(_ animated: Bool) {
+    override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
         isViewVisible = true
@@ -243,11 +268,13 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         }
     }
 
-    override public func viewDidAppear(_ animated: Bool) {
+    override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         defer {
             hasEverAppeared = true
         }
+
+        unlockTableViewContentOffset()
 
         presentGetStartedBannerIfNecessary()
         reconcileExperienceUpgrades()
@@ -273,7 +300,7 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         tableDataSource.updateAndSetRefreshTimer()
     }
 
-    override public func viewWillDisappear(_ animated: Bool) {
+    override func viewWillDisappear(_ animated: Bool) {
         leaveMultiselectMode()
         tableDataSource.stopRefreshTimer()
 
@@ -283,8 +310,10 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         searchResultsController.viewWillDisappear(animated)
     }
 
-    override public func viewDidDisappear(_ animated: Bool) {
+    override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+
+        unlockTableViewContentOffset()
 
         searchResultsController.viewDidDisappear(animated)
         viewState.backupDownloadProgressView.didDisappear()
@@ -293,14 +322,20 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         viewState.localFileBackupExportProgressView.didDisappear()
     }
 
-    override public func viewIsAppearing(_ animated: Bool) {
+    override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
 
         updateFilterControl(animated: false)
     }
 
-    override public func viewDidLayoutSubviews() {
+    override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+
+        let chatFolderPickerView = viewState.chatFolderPickerView
+        let chatFolderPickerHeight = chatFolderPickerView.isHidden ? 0 : chatFolderPickerView.frame.height
+        if additionalSafeAreaInsets.top != chatFolderPickerHeight {
+            additionalSafeAreaInsets.top = chatFolderPickerHeight
+        }
 
         let bottomInset = if let getStartedBanner, getStartedBanner.isViewLoaded, getStartedBanner.view.alpha > 0 {
             getStartedBanner.opaqueHeight
@@ -318,14 +353,14 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
 
     // MARK: Theme, content size, and layout changes
 
-    override public func contentSizeCategoryDidChange() {
+    override func contentSizeCategoryDidChange() {
         super.contentSizeCategoryDidChange()
 
         // This is expensive but this event is very rare.
         reloadTableDataAndResetCellContentCache()
     }
 
-    override public func themeDidChange() {
+    override func themeDidChange() {
         super.themeDidChange()
 
         reloadTableDataAndResetCellContentCache()
@@ -333,32 +368,16 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         ivyUpdateChatFolderBar() // Ivy: the folder bar follows the accent colour
     }
 
-    override public func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
         guard isViewLoaded else { return }
 
         containerView.willTransition(to: size, with: coordinator)
 
-        // There is a subtle difference in when the split view controller
-        // transitions between collapsed and expanded state on iPad vs
-        // when it does on iPhone. We reloadData here in order to ensure
-        // the background color of all of our cells is updated to reflect
-        // the current state, so it's important that we're only doing this
-        // once the state is ready, otherwise there will be a flash of the
-        // wrong background color. For iPad, this moment is _before_ the
-        // transition occurs. For iPhone, this moment is _during_ the
-        // transition. We reload in the right places accordingly.
-        if UIDevice.current.isIPad {
-            updateTableViewPaddingIfNeeded()
-            reloadTableDataAndResetCellContentCache()
-        }
-
         coordinator.animate { context in
-            if !UIDevice.current.isIPad {
-                self.updateTableViewPaddingIfNeeded()
-                self.reloadTableDataAndResetCellContentCache()
-            }
+            self.updateListCellAppearance()
+            self.reloadTableDataAndResetCellContentCache()
 
             // The Get Started banner will occupy most of the screen in landscape
             // If we're transitioning to landscape, fade out the view (if it exists)
@@ -533,7 +552,7 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
             databaseStorage: db,
             badgeColor: badgeColor,
             onDidDismissContextMenu: onDidDismissContextMenu,
-            buildActions: { settingsAction -> [UIMenuElement] in
+            buildActions: {
                 var contextMenuActions: [UIMenuElement] = []
 
                 if viewState.settingsButtonCreator.showBackupsFailedMenuItem {
@@ -551,7 +570,7 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
                                 ),
                                 image: image,
                                 handler: { [weak self] _ in
-                                    let backupSettingPageType: ShowAppSettingsMode.BackupSettingsPage = db.read { tx in
+                                    let backupSettingPageType: HomeTabBarController.ShowAppSettingsMode.BackupSettingsPage = db.read { tx in
                                         if failureStateManager.hasFailedRemoteBackup(tx: tx) {
                                             return .remote()
                                         } else if failureStateManager.hasFailedLocalBackup(tx: tx) {
@@ -639,14 +658,6 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
                     )
                 }
 
-                // FIXME: combine viewState.inboxFilter and renderState.viewInfo.inboxFilter to avoid bugs with them getting out of sync
-                switch viewState.inboxFilter {
-                case .unread:
-                    contextMenuActions.append(.disableChatListFilter(target: self))
-                case .unfiltered, nil:
-                    contextMenuActions.append(.enableChatListFilter(target: self))
-                }
-
                 if viewState.settingsButtonCreator.hasInboxChats {
                     contextMenuActions.append(
                         UIAction(
@@ -662,6 +673,7 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
                     )
                 }
 
+<<<<<<< HEAD
                 // Ivy: chat folders, reminders and tasks
                 contextMenuActions.append(UIAction(
                     title: IvyLocalizedString("CHAT_FOLDERS_TITLE", comment: "Title of the chat folder settings."),
@@ -703,7 +715,28 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
                             },
                         ),
                     )
+=======
+                // FIXME: combine viewState.inboxFilter and renderState.viewInfo.inboxFilter to avoid bugs with them getting out of sync
+                switch viewState.inboxFilter {
+                case .unread:
+                    contextMenuActions.append(.disableChatListFilter(target: self))
+                case .unfiltered, nil:
+                    contextMenuActions.append(.enableChatListFilter(target: self))
+>>>>>>> upstream/8.40.0.2047
                 }
+
+                contextMenuActions.append(
+                    UIAction(
+                        title: OWSLocalizedString(
+                            "HOME_VIEW_TITLE_ARCHIVE",
+                            comment: "Title for the conversation list's 'archive' mode.",
+                        ),
+                        image: Theme.iconImage(.contextMenuArchive),
+                        handler: { [weak self] _ in
+                            self?.showArchivedConversations(offerMultiSelectMode: true)
+                        },
+                    ),
+                )
 
                 return contextMenuActions
             },
@@ -712,6 +745,9 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
             },
         )
         barButtonItem.accessibilityLabel = CommonStrings.openAppSettingsButton
+        if #available(iOS 27.1, *) {
+            barButtonItem.axisBehavior = .verticalPreferred
+        }
         return barButtonItem
     }
 
@@ -723,16 +759,12 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
     }
 
     func reloadTableDataAndResetCellContentCache() {
-        AssertIsOnMainThread()
-
         cellContentCache.clear()
         conversationCellHeightCache = nil
         reloadTableData()
     }
 
     func reloadTableData(previouslySelectedThreadUniqueIds: [String] = []) {
-        AssertIsOnMainThread()
-
         tableView.reloadData()
 
         let selectedThreadIds: Set<String> = Set(previouslySelectedThreadUniqueIds)
@@ -758,8 +790,6 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
     }
 
     func updateCellVisibility() {
-        AssertIsOnMainThread()
-
         for cell in tableView.visibleCells {
             guard let cell = cell as? ChatListCell else {
                 continue
@@ -769,14 +799,10 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
     }
 
     func updateCellVisibility(cell: ChatListCell, isCellVisible: Bool) {
-        AssertIsOnMainThread()
-
         cell.isCellVisible = isViewVisible && isCellVisible
     }
 
     private func ensureCellAnimations() {
-        AssertIsOnMainThread()
-
         for cell in tableView.visibleCells {
             guard let cell = cell as? ChatListCell else {
                 continue
@@ -785,10 +811,10 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         }
     }
 
-    /// iOS 26+: checks if this VC is displayed in the collapsed split view controller
-    /// and updates `containerView.tableViewHorizontalInset` accordingly.
-    /// Does nothing on prior iOS versions.
-    private func updateTableViewPaddingIfNeeded() {
+    /// Checks whether this view controller is displayed in an expanded or collapsed split view controller
+    /// and updates `tableDataSource.useSideBarChatListCellAppearance` accordingly.
+    /// No-op on versions below iOS 26.
+    private func updateListCellAppearance() {
         guard #available(iOS 26, *) else { return }
 
         let useSidebarChatListCellAppearance: Bool
@@ -797,6 +823,7 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         } else {
             useSidebarChatListCellAppearance = false
         }
+<<<<<<< HEAD
         // We need to add/remove horizotal padding around table view...
         containerView.tableViewHorizontalInset = useSidebarChatListCellAppearance ? 16 : 0
 #if targetEnvironment(macCatalyst)
@@ -806,6 +833,11 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
 #endif
         // ... and tell ChatListCell to use rounded corners if there is non-zero padding.
         tableDataSource.useSideBarChatListCellAppearance = useSidebarChatListCellAppearance
+=======
+        // CLVTableDataSource will tell ChatListCell to use different selected state background appearance
+        // (rounded corners, inset) if chat list is presented in an expanded UISplitViewController.
+        tableDataSource.useSideBarListCellAppearance = useSidebarChatListCellAppearance
+>>>>>>> upstream/8.40.0.2047
     }
 
     // MARK: UI Helpers
@@ -817,14 +849,15 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
     var lastViewedThreadUniqueId: String?
 
     func updateBarButtonItems() {
-        updateLeftBarButtonItem()
+        updateSettingsBarButtonItem()
         updateRightBarButtonItems()
         ivyUpdateChatFolderBar() // Ivy: tabs or sidebar, depending on the split view
     }
 
-    private func updateLeftBarButtonItem() {
+    func updateSettingsBarButtonItem() {
         guard viewState.chatListMode == .inbox, !viewState.multiSelectState.isActive else { return }
 
+<<<<<<< HEAD
 #if targetEnvironment(macCatalyst)
         // Ivy: on the Mac the title sits on the left and the profile
         // picture is at the bottom of the sidebar.
@@ -833,6 +866,8 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         }
 #endif
         // Settings button.
+=======
+>>>>>>> upstream/8.40.0.2047
         navigationItem.leftBarButtonItem = settingsBarButtonItem()
     }
 
@@ -878,12 +913,10 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
     }
 
     func showNewConversationView() {
-        AssertIsOnMainThread()
-
         Logger.info("")
 
         // Dismiss any message actions if they're presented
-        conversationSplitViewController?.selectedConversationViewController?.dismissMessageContextMenu(animated: true)
+        homeTabBarController?.selectedConversationViewController?.dismissMessageContextMenu(animated: true)
 
         let viewController = ComposeViewController()
         SSKEnvironment.shared.contactManagerImplRef.requestSystemContactsOnce { error in
@@ -902,12 +935,10 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
     }
 
     func showNewGroupView() {
-        AssertIsOnMainThread()
-
         Logger.info("")
 
         // Dismiss any message actions if they're presented
-        conversationSplitViewController?.selectedConversationViewController?.dismissMessageContextMenu(animated: true)
+        homeTabBarController?.selectedConversationViewController?.dismissMessageContextMenu(animated: true)
 
         let newGroupViewController = NewGroupMembersViewController()
         SSKEnvironment.shared.contactManagerImplRef.requestSystemContactsOnce { error in
@@ -923,6 +954,10 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
             let modal = OWSNavigationController(rootViewController: newGroupViewController)
             self.navigationController?.presentFormSheet(modal, animated: true)
         }
+    }
+
+    func showAppSettings(mode: HomeTabBarController.ShowAppSettingsMode? = nil, completion: (() -> Void)? = nil) {
+        homeTabBarController?.showAppSettingsWithMode(mode, completion: completion)
     }
 
     @objc
@@ -994,17 +1029,166 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         if shouldShowEmptyInboxView {
             tableView.isHidden = true
             emptyChatListView.isHidden = false
-            if shouldShowFirstConversationCue() {
-                firstConversationCueView.isHidden = false
-                updateFirstConversationLabel()
-            } else {
-                firstConversationCueView.isHidden = true
-            }
+            updateFirstConversationView(shouldShow: shouldShowFirstConversationCue())
         } else {
             tableView.isHidden = false
             emptyChatListView.isHidden = true
             firstConversationCueView.isHidden = true
         }
+
+        let isChatFolderPickerHidden = !renderState.viewInfo.hasChatFolderPicker
+        if viewState.chatFolderPickerView.isHidden != isChatFolderPickerHidden {
+            viewState.chatFolderPickerView.isHidden = isChatFolderPickerHidden
+            view.setNeedsLayout()
+        }
+    }
+
+    func updateFirstConversationView(shouldShow: Bool) {
+        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+        if
+            shouldShow,
+            let registeredState = try? tsAccountManager.registeredStateWithMaybeSneakyTransaction()
+        {
+            firstConversationCueView.isHidden = false
+            updateFirstConversationLabel(registeredState: registeredState)
+        } else {
+            firstConversationCueView.isHidden = true
+        }
+    }
+
+    // MARK: Chat folders
+
+    private func chatFolderMenuElements(chatFolderId: UUID) -> [UIMenuElement] {
+        let db = DependenciesBridge.shared.db
+        let chatFolderManager = DependenciesBridge.shared.chatFolderManager
+        let threadStore = DependenciesBridge.shared.threadStore
+        let threadFinder = ThreadFinder()
+
+        let contents = db.read { tx -> (ChatFolder, [TSThread], Bool)? in
+            guard let folder = chatFolderManager.fetch(chatFolderId: chatFolderId, tx: tx), !folder.isDeleted else {
+                return nil
+            }
+            let threadIds = threadFinder.visibleInboxThreadUniqueIds(
+                chatFolder: folder,
+                transaction: tx,
+            )
+            let threads = threadIds.compactMap { threadStore.fetchThread(uniqueId: $0, tx: tx) }
+            let hasUnreadChats = !threadFinder.visibleInboxThreadUniqueIds(
+                filteredBy: .unread,
+                chatFolder: folder,
+                transaction: tx,
+            ).isEmpty
+            return (folder, threads, hasUnreadChats)
+        }
+        guard let (folder, threads, hasUnreadChats) = contents else {
+            return []
+        }
+
+        let threadIds = threads.map(\.uniqueId)
+
+        var actions = [UIMenuElement]()
+        if hasUnreadChats {
+            actions.append(UIAction(
+                title: OWSLocalizedString(
+                    "CHAT_FOLDERS_MARK_ALL_READ",
+                    comment: "Chat folder context menu action to mark every chat in the folder as read.",
+                ),
+                image: UIImage(resource: .chatCheck),
+            ) { [weak self] _ in
+                self?.markChatFolderAsRead(threadIds: threadIds)
+            })
+        }
+
+        let areAllMuted = !threads.isEmpty && threads.allSatisfy(\.isMuted)
+        actions.append(UIAction(
+            title: areAllMuted ? OWSLocalizedString(
+                "CHAT_FOLDERS_UNMUTE_ALL",
+                comment: "Chat folder context menu action to unmute every chat in the folder.",
+            ) : OWSLocalizedString(
+                "CHAT_FOLDERS_MUTE_ALL",
+                comment: "Chat folder context menu action to mute every chat in the folder.",
+            ),
+            image: areAllMuted ? UIImage(resource: .bell) : UIImage(resource: .bellSlash),
+            attributes: threads.isEmpty ? .disabled : [],
+        ) { [weak self] _ in
+            self?.setChatFolderMuted(!areAllMuted, threadIds: threadIds)
+        })
+
+        actions.append(UIAction(
+            title: folder.folderType == .all ? OWSLocalizedString(
+                "CHAT_FOLDERS_FOLDER_SETTINGS",
+                comment: "All Chats context menu action to open chat folder settings.",
+            ) : ChatFolderStrings.editFolder,
+            image: folder.folderType == .all ? UIImage(resource: .folder) : UIImage(resource: .edit),
+        ) { [weak self] _ in
+            self?.presentChatFolderSettings(chatFolderId: chatFolderId)
+        })
+        return actions
+    }
+
+    private func markChatFolderAsRead(threadIds: [String]) {
+        let db = DependenciesBridge.shared.db
+        let threadStore = DependenciesBridge.shared.threadStore
+        db.write { tx in
+            for threadId in threadIds {
+                threadStore.fetchThread(uniqueId: threadId, tx: tx)?
+                    .markAllAsRead(updateStorageService: true, transaction: tx)
+            }
+        }
+    }
+
+    private func setChatFolderMuted(_ isMuted: Bool, threadIds: [String]) {
+        let db = DependenciesBridge.shared.db
+        let threadStore = DependenciesBridge.shared.threadStore
+        let muteManager = ConversationMuteManager()
+
+        let threadViewModels = db.read { tx in
+            threadIds.compactMap { threadId in
+                threadStore.fetchThread(uniqueId: threadId, tx: tx).map {
+                    ThreadViewModel(thread: $0, forChatList: false, transaction: tx)
+                }
+            }
+        }
+        if isMuted {
+            muteManager.presentMuteActionSheet(for: threadViewModels, from: self)
+        } else {
+            muteManager.unmute(threadViewModels)
+        }
+    }
+
+    private func presentChatFolderSettings(chatFolderId: UUID) {
+        let db = DependenciesBridge.shared.db
+        let chatFolderManager = DependenciesBridge.shared.chatFolderManager
+
+        let folder = db.read { tx in
+            chatFolderManager.fetch(chatFolderId: chatFolderId, tx: tx)
+        }
+        guard let folder, !folder.isDeleted else { return }
+
+        let viewController: UIViewController
+        switch folder.folderType {
+        case .all:
+            viewController = ChatFoldersSettingsViewController()
+            viewController.navigationItem.rightBarButtonItem = .doneButton(dismissingFrom: viewController)
+        case .custom:
+            viewController = ChatFolderEditorViewController(folder: folder)
+        }
+        presentFormSheet(OWSNavigationController(rootViewController: viewController), animated: true)
+    }
+
+    func selectChatFolder(chatFolderId: UUID) {
+        let folder = renderState.viewInfo.chatFolders.first { $0.chatFolderId == chatFolderId }
+        let selectedChatFolderId: UUID? = switch folder?.folderType {
+        case .all, nil:
+            nil
+        case .custom:
+            chatFolderId
+        }
+        guard selectedChatFolderId != viewState.selectedChatFolderId else {
+            return
+        }
+        viewState.selectedChatFolderId = selectedChatFolderId
+        loadCoordinator.loadIfNecessary()
     }
 
     // MARK: -
@@ -1017,8 +1201,9 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
 
     func isChatListTopmostViewController() -> Bool {
         guard
-            UIApplication.shared.frontmostViewController == self.conversationSplitViewController,
-            conversationSplitViewController?.selectedThread == nil,
+            UIApplication.shared.frontmostViewController == homeTabBarController,
+            homeTabBarController?.selectedHomeTab == .chatList,
+            homeTabBarController?.selectedThread == nil,
             presentedViewController == nil
         else { return false }
 
@@ -1216,9 +1401,9 @@ public class ChatListViewController: OWSViewController, HomeTabViewController {
         stack.spacing = 10
         stack.layoutMargins = UIEdgeInsets(
             top: OWSTableViewController2.cellVInnerMargin,
-            left: OWSTableViewController2.cellOuterInset(in: view),
+            leading: OWSTableViewController2.cellHInnerMargin,
             bottom: OWSTableViewController2.cellVInnerMargin,
-            right: OWSTableViewController2.cellOuterInset(in: view),
+            trailing: OWSTableViewController2.cellHInnerMargin,
         )
         stack.isLayoutMarginsRelativeArrangement = true
         paymentsBannerView.addSubview(stack)
@@ -1411,7 +1596,7 @@ extension ChatListViewController {
 
 extension ChatListViewController: ChatListSettingsButtonDelegate {
     func didUpdateButton(_ settingsButtonCreator: ChatListSettingsButtonState) {
-        updateLeftBarButtonItem()
+        updateSettingsBarButtonItem()
     }
 }
 
@@ -1425,6 +1610,7 @@ extension ChatListViewController: ChatListProxyButtonDelegate {
     }
 }
 
+<<<<<<< HEAD
 // MARK: -
 
 extension ChatListViewController {
@@ -1612,16 +1798,18 @@ extension ChatListViewController {
     }
 }
 
+=======
+>>>>>>> upstream/8.40.0.2047
 // MARK: - ThreadContextualActionProvider
 
 extension ChatListViewController: ThreadContextualActionProvider {
     func threadContextualActionShouldCloseThreadIfActive(threadViewModel: ThreadViewModel) {
-        if
-            let conversationSplitViewController,
-            conversationSplitViewController.selectedThread?.uniqueId == threadViewModel.threadUniqueId
-        {
-            conversationSplitViewController.closeSelectedConversation(animated: true)
-        }
+        guard
+            let homeTabBarController,
+            homeTabBarController.selectedThread?.uniqueId == threadViewModel.threadUniqueId
+        else { return }
+
+        homeTabBarController.closeSelectedConversation(animated: true)
     }
 
     func threadContextualActionDidComplete() {
@@ -1688,19 +1876,19 @@ extension ChatListViewController: GetStartedBannerViewControllerDelegate {
 // MARK: - First conversation label
 
 extension ChatListViewController {
-    func updateFirstConversationLabel() {
-        let contactNames = SSKEnvironment.shared.databaseStorageRef.read { tx -> [ComparableDisplayName] in
-            let comparableNames = SSKEnvironment.shared.contactManagerRef.sortedComparableNames(
-                for: SSKEnvironment.shared.profileManagerRef.allWhitelistedRegisteredAddresses(tx: tx),
+    func updateFirstConversationLabel(registeredState: RegisteredState) {
+        let contactManager = SSKEnvironment.shared.contactManagerRef
+        let databaseStorage = SSKEnvironment.shared.databaseStorageRef
+        let profileManager = SSKEnvironment.shared.profileManagerRef
+
+        let contactNames = databaseStorage.read { tx -> [ComparableDisplayName] in
+            let comparableNames = contactManager.sortedComparableNames(
+                for: profileManager.allWhitelistedRegisteredAddresses(tx: tx),
                 tx: tx,
             )
-            let tsAccountManager = DependenciesBridge.shared.tsAccountManager
-            guard let localIdentifiers = tsAccountManager.localIdentifiers(tx: tx) else {
-                return []
-            }
             return Array(
                 comparableNames.lazy
-                    .filter { !localIdentifiers.contains(address: $0.address) }
+                    .filter { !registeredState.localIdentifiers.contains(address: $0.address) }
                     .prefix(3),
             )
         }
@@ -1747,29 +1935,72 @@ extension ChatListViewController {
 }
 
 extension ChatListViewController: UIScrollViewDelegate {
+<<<<<<< HEAD
     // Ivy: counts the frames the chat list drops while it scrolls.
     public func scrollViewDidScroll(_ scrollView: UIScrollView) {
         IvyScrollHitches.shared.scrolled("chat list scroll")
     }
 
     public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+=======
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+>>>>>>> upstream/8.40.0.2047
         filterControl?.draggingWillBegin(in: scrollView)
         cancelSearch()
     }
 
-    public func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        correctSearchBarSnapping(in: scrollView, velocity: velocity, targetContentOffset: targetContentOffset)
         filterControl?.draggingWillEnd(in: scrollView)
     }
 
-    public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
+    /// UIKit normally snaps the scrolling around the search bar, but adding to
+    /// the top safe area bugs that, so here we're manually recalculating it.
+    ///
+    /// The chat folder picker is added to the top safe area to make it stay
+    /// pinned to the top of the view even when scrolling down. Pinning it
+    /// _below_ the top safe area and adding content inset doesn't work here
+    /// either because that puts the pull-to-filter UI in the wrong place.
+    private func correctSearchBarSnapping(
+        in scrollView: UIScrollView,
+        velocity: CGPoint,
+        targetContentOffset: UnsafeMutablePointer<CGPoint>,
+    ) {
+        let ignoredInset = additionalSafeAreaInsets.top + scrollView.contentInset.top
+        guard ignoredInset > 0 else {
+            return
+        }
+        if
+            #available(iOS 26, *),
+            navigationItem.searchBarPlacement != .stacked
+        {
+            return
+        }
+
+        let searchBarMinY = searchBar.convert(CGPoint.zero, to: scrollView).y - scrollView.contentOffset.y
+        let hiddenOffsetY = -(searchBarMinY + ignoredInset)
+        let shownOffsetY = hiddenOffsetY - searchBar.intrinsicContentSize.height
+
+        let decelerationRate = scrollView.decelerationRate.rawValue
+        let restingOffsetY = scrollView.contentOffset.y + velocity.y * decelerationRate / (1 - decelerationRate)
+
+        if restingOffsetY > shownOffsetY, restingOffsetY < hiddenOffsetY {
+            let midpointY = (shownOffsetY + hiddenOffsetY) / 2
+            targetContentOffset.pointee.y = restingOffsetY > midpointY ? hiddenOffsetY : shownOffsetY
+        } else if restingOffsetY >= hiddenOffsetY, restingOffsetY < hiddenOffsetY + ignoredInset {
+            targetContentOffset.pointee.y = restingOffsetY
+        }
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
         filterControl?.draggingDidEnd(in: scrollView)
     }
 
-    public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         filterControl?.scrollingDidStop(in: scrollView)
     }
 
-    public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         filterControl?.scrollingDidStop(in: scrollView)
     }
 }
@@ -1785,10 +2016,17 @@ extension ChatListViewController: ChatListFilterControlDelegate {
 
         // Because this happens in response to an interactive gesture, it feels
         // better to go a little slower than the default animation duration (0.25 sec).
-        UIView.animate(withDuration: 0.4) { [self] in
+        let animations = { [self] in
             tableView.performBatchUpdates {
                 loadCoordinator.loadIfNecessary()
             }
+        }
+        if #available(iOS 26, *) {
+            // Fixes an bug where the scroll animation and table view animations
+            // fight and unread chats far down the list fly up too high.
+            UIView.animate(springDuration: 0.4, animations: animations)
+        } else {
+            UIView.animate(withDuration: 0.4, animations: animations)
         }
     }
 }

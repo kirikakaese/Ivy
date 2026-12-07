@@ -29,30 +29,19 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
-public nonisolated struct RegistrationProtos_RegistrationProvisionEnvelope: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var publicKey: Data = Data()
-
-  /// Encrypted RegistrationProvisionMessage
-  public var body: Data = Data()
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-}
-
 public nonisolated struct RegistrationProtos_RegistrationProvisionMessage: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var e164: String {
-    get {_storage._e164}
+    get {_storage._e164 ?? String()}
     set {_uniqueStorage()._e164 = newValue}
   }
+  /// Returns true if `e164` has been explicitly set.
+  public var hasE164: Bool {_storage._e164 != nil}
+  /// Clears the value of `e164`. Subsequent reads from it will return its default value.
+  public mutating func clearE164() {_uniqueStorage()._e164 = nil}
 
   public var aci: Data {
     get {_storage._aci}
@@ -109,14 +98,22 @@ public nonisolated struct RegistrationProtos_RegistrationProvisionMessage: @unch
   }
 
   public var pniIdentityKeyPublic: Data {
-    get {_storage._pniIdentityKeyPublic}
+    get {_storage._pniIdentityKeyPublic ?? Data()}
     set {_uniqueStorage()._pniIdentityKeyPublic = newValue}
   }
+  /// Returns true if `pniIdentityKeyPublic` has been explicitly set.
+  public var hasPniIdentityKeyPublic: Bool {_storage._pniIdentityKeyPublic != nil}
+  /// Clears the value of `pniIdentityKeyPublic`. Subsequent reads from it will return its default value.
+  public mutating func clearPniIdentityKeyPublic() {_uniqueStorage()._pniIdentityKeyPublic = nil}
 
   public var pniIdentityKeyPrivate: Data {
-    get {_storage._pniIdentityKeyPrivate}
+    get {_storage._pniIdentityKeyPrivate ?? Data()}
     set {_uniqueStorage()._pniIdentityKeyPrivate = newValue}
   }
+  /// Returns true if `pniIdentityKeyPrivate` has been explicitly set.
+  public var hasPniIdentityKeyPrivate: Bool {_storage._pniIdentityKeyPrivate != nil}
+  /// Clears the value of `pniIdentityKeyPrivate`. Subsequent reads from it will return its default value.
+  public mutating func clearPniIdentityKeyPrivate() {_uniqueStorage()._pniIdentityKeyPrivate = nil}
 
   public var backupVersion: UInt64 {
     get {_storage._backupVersion}
@@ -217,47 +214,12 @@ public nonisolated struct RegistrationProtos_RegistrationProvisionMessage: @unch
 
 fileprivate nonisolated let _protobuf_package = "RegistrationProtos"
 
-nonisolated extension RegistrationProtos_RegistrationProvisionEnvelope: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".RegistrationProvisionEnvelope"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}publicKey\0\u{1}body\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBytesField(value: &self.publicKey) }()
-      case 2: try { try decoder.decodeSingularBytesField(value: &self.body) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.publicKey.isEmpty {
-      try visitor.visitSingularBytesField(value: self.publicKey, fieldNumber: 1)
-    }
-    if !self.body.isEmpty {
-      try visitor.visitSingularBytesField(value: self.body, fieldNumber: 2)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: RegistrationProtos_RegistrationProvisionEnvelope, rhs: RegistrationProtos_RegistrationProvisionEnvelope) -> Bool {
-    if lhs.publicKey != rhs.publicKey {return false}
-    if lhs.body != rhs.body {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
 nonisolated extension RegistrationProtos_RegistrationProvisionMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RegistrationProvisionMessage"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}e164\0\u{1}aci\0\u{1}accountEntropyPool\0\u{1}pin\0\u{1}platform\0\u{1}backupTimestampMs\0\u{1}tier\0\u{1}backupSizeBytes\0\u{1}restoreMethodToken\0\u{1}aciIdentityKeyPublic\0\u{1}aciIdentityKeyPrivate\0\u{1}pniIdentityKeyPublic\0\u{1}pniIdentityKeyPrivate\0\u{1}backupVersion\0\u{1}lastBackupForwardSecrecyToken\0\u{1}nextBackupSecretData\0\u{1}capabilities\0")
 
   fileprivate class _StorageClass {
-    var _e164: String = String()
+    var _e164: String? = nil
     var _aci: Data = Data()
     var _accountEntropyPool: String = String()
     var _pin: String = String()
@@ -268,8 +230,8 @@ nonisolated extension RegistrationProtos_RegistrationProvisionMessage: SwiftProt
     var _restoreMethodToken: String = String()
     var _aciIdentityKeyPublic: Data = Data()
     var _aciIdentityKeyPrivate: Data = Data()
-    var _pniIdentityKeyPublic: Data = Data()
-    var _pniIdentityKeyPrivate: Data = Data()
+    var _pniIdentityKeyPublic: Data? = nil
+    var _pniIdentityKeyPrivate: Data? = nil
     var _backupVersion: UInt64 = 0
     var _lastBackupForwardSecrecyToken: Data = Data()
     var _nextBackupSecretData: Data = Data()
@@ -348,9 +310,9 @@ nonisolated extension RegistrationProtos_RegistrationProvisionMessage: SwiftProt
       // allocates stack space for every if/case branch local when no optimizations
       // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
       // https://github.com/apple/swift-protobuf/issues/1182
-      if !_storage._e164.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._e164, fieldNumber: 1)
-      }
+      try { if let v = _storage._e164 {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+      } }()
       if !_storage._aci.isEmpty {
         try visitor.visitSingularBytesField(value: _storage._aci, fieldNumber: 2)
       }
@@ -381,12 +343,12 @@ nonisolated extension RegistrationProtos_RegistrationProvisionMessage: SwiftProt
       if !_storage._aciIdentityKeyPrivate.isEmpty {
         try visitor.visitSingularBytesField(value: _storage._aciIdentityKeyPrivate, fieldNumber: 11)
       }
-      if !_storage._pniIdentityKeyPublic.isEmpty {
-        try visitor.visitSingularBytesField(value: _storage._pniIdentityKeyPublic, fieldNumber: 12)
-      }
-      if !_storage._pniIdentityKeyPrivate.isEmpty {
-        try visitor.visitSingularBytesField(value: _storage._pniIdentityKeyPrivate, fieldNumber: 13)
-      }
+      try { if let v = _storage._pniIdentityKeyPublic {
+        try visitor.visitSingularBytesField(value: v, fieldNumber: 12)
+      } }()
+      try { if let v = _storage._pniIdentityKeyPrivate {
+        try visitor.visitSingularBytesField(value: v, fieldNumber: 13)
+      } }()
       if _storage._backupVersion != 0 {
         try visitor.visitSingularUInt64Field(value: _storage._backupVersion, fieldNumber: 14)
       }

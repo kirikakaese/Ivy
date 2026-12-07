@@ -11,16 +11,19 @@ class CVMediaView: ManualLayoutViewWithLayer {
     // MARK: -
 
     private let mediaCache: CVMediaCache
+    private let loopingPlaybackState: CVLoopingPlaybackState
     let attachment: CVAttachment
     private let interaction: TSInteraction
     private let conversationStyle: ConversationStyle
     private let maxMessageWidth: CGFloat
     private let isBorderless: Bool
     private let isLoopingVideo: Bool
+    private let loopingMediaAutoplaySetting: LoopingMediaAutoplay
     private let thumbnailQuality: AttachmentThumbnailQuality
     private let isBroken: Bool
     private var reusableMediaView: ReusableMediaView?
     private var progressView: CVAttachmentProgressView?
+    private var gifPlayButtonView: UIView?
 
     // Circular Play / Pause / Download progress etc
     private static let centerButtonSize: CGFloat = 44
@@ -29,21 +32,25 @@ class CVMediaView: ManualLayoutViewWithLayer {
 
     init(
         mediaCache: CVMediaCache,
+        loopingPlaybackState: CVLoopingPlaybackState,
         attachment: CVAttachment,
         interaction: TSInteraction,
         maxMessageWidth: CGFloat,
         isBorderless: Bool,
         isLoopingVideo: Bool,
+        loopingMediaAutoplaySetting: LoopingMediaAutoplay,
         isBroken: Bool,
         thumbnailQuality: AttachmentThumbnailQuality,
         conversationStyle: ConversationStyle,
     ) {
         self.mediaCache = mediaCache
+        self.loopingPlaybackState = loopingPlaybackState
         self.attachment = attachment
         self.interaction = interaction
         self.maxMessageWidth = maxMessageWidth
         self.isBorderless = isBorderless
         self.isLoopingVideo = isLoopingVideo
+        self.loopingMediaAutoplaySetting = loopingMediaAutoplaySetting
         self.isBroken = isBroken
         self.thumbnailQuality = thumbnailQuality
         self.conversationStyle = conversationStyle
@@ -217,13 +224,24 @@ class CVMediaView: ManualLayoutViewWithLayer {
         }
         mediaView.backgroundColor = isBorderless ? .clear : Theme.washColor
 
-        if addProgressViewIfNeeded() == false, reusableMediaView.isVideo {
-            addVideoPlayButton()
+        if addProgressViewIfNeeded() == false {
+            switch reusableMediaView.playButton {
+            case .video:
+                addVideoPlayButton()
+            case .gif:
+                addGifPlayButton()
+            case nil:
+                break
+            }
+        }
+
+        reusableMediaView.onLoopingPlaybackDidComplete = { [weak self] in
+            self?.addGifPlayButton()
         }
     }
 
     private func createNewReusableMediaView(mediaViewAdapter: MediaViewAdapter, isAnimated: Bool) {
-        let reusableMediaView = ReusableMediaView(mediaViewAdapter: mediaViewAdapter, mediaCache: mediaCache)
+        let reusableMediaView = ReusableMediaView(mediaViewAdapter: mediaViewAdapter, mediaCache: mediaCache, loopingPlaybackState: loopingPlaybackState)
         mediaCache.setMediaView(reusableMediaView, forKey: mediaViewAdapter.cacheKey, isAnimated: isAnimated)
         applyReusableMediaView(reusableMediaView)
     }
@@ -245,12 +263,17 @@ class CVMediaView: ManualLayoutViewWithLayer {
     }
 
     private func configureForLoopingVideo(attachmentStream: AttachmentStream) {
-        if let reusableMediaView = mediaCache.getMediaView(.attachment(attachmentStream.id), isAnimated: true) {
+        let cacheKey = CVMediaCache.CacheKey.attachment(attachmentStream.id)
+        if let reusableMediaView = mediaCache.getMediaView(cacheKey, isAnimated: true) {
             applyReusableMediaView(reusableMediaView)
             return
         }
 
-        let mediaViewAdapter = MediaViewAdapterLoopingVideo(attachmentStream: attachmentStream)
+        let mediaViewAdapter = MediaViewAdapterLoopingVideo(
+            attachmentStream: attachmentStream,
+            loopingMediaAutoplaySetting: loopingMediaAutoplaySetting,
+            hasCompletedLoopingPlayback: loopingPlaybackState.hasCompletedLoopingPlayback(attachmentStream.id),
+        )
         createNewReusableMediaView(mediaViewAdapter: mediaViewAdapter, isAnimated: true)
     }
 
@@ -261,7 +284,11 @@ class CVMediaView: ManualLayoutViewWithLayer {
             return
         }
 
-        let mediaViewAdapter = MediaViewAdapterAnimated(attachmentStream: attachmentStream)
+        let mediaViewAdapter = MediaViewAdapterAnimated(
+            attachmentStream: attachmentStream,
+            loopingMediaAutoplaySetting: loopingMediaAutoplaySetting,
+            hasCompletedLoopingPlayback: loopingPlaybackState.hasCompletedLoopingPlayback(attachmentStream.id),
+        )
         createNewReusableMediaView(mediaViewAdapter: mediaViewAdapter, isAnimated: true)
     }
 
@@ -306,7 +333,22 @@ class CVMediaView: ManualLayoutViewWithLayer {
 
     private func addVideoPlayButton() {
         let playIconImage = isBroken ? UIImage(named: "play-slash-fill")! : UIImage(named: "play-fill")!
-        addIconOverCircularBlurBackground(playIconImage)
+        _ = addIconOverCircularBlurBackground(playIconImage, iconTintColor: .Signal.label)
+    }
+
+    private func addGifPlayButton() {
+        if let gifPlayButtonView {
+            gifPlayButtonView.isHidden = false
+            return
+        }
+
+        let playGifIconImage = UIImage(named: "gif-play-button")!
+
+        gifPlayButtonView = addIconOverCircularBlurBackground(
+            playGifIconImage,
+            iconTintColor: .white,
+            backgroundTintColor: UIColor(rgbHex: 0x3d3932),
+        )
     }
 
     private var hasBlurHash: Bool {
@@ -320,22 +362,45 @@ class CVMediaView: ManualLayoutViewWithLayer {
             backgroundColor = (Theme.isDarkThemeEnabled ? .ows_gray90 : .ows_gray05)
         }
 
-        addIconOverCircularBlurBackground(UIImage(named: "photo-slash")!)
+        _ = addIconOverCircularBlurBackground(UIImage(named: "photo-slash")!, iconTintColor: .Signal.label)
     }
 
-    private func addIconOverCircularBlurBackground(_ image: UIImage) {
+    private func addIconOverCircularBlurBackground(
+        _ image: UIImage,
+        iconTintColor: UIColor,
+        backgroundTintColor: UIColor? = nil,
+    ) -> UIView {
         let circleView = ManualLayoutView.circleView(name: "circleView")
         circleView.clipsToBounds = true
         circleView.isUserInteractionEnabled = false
         addSubviewToCenterOnSuperview(circleView, size: CGSize(square: Self.centerButtonSize))
 
-        let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-        circleView.addSubviewToFillSuperviewEdges(blurView)
+        if let backgroundTintColor {
+            circleView.backgroundColor = backgroundTintColor
+        } else {
+            let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            circleView.addSubviewToFillSuperviewEdges(blurView)
+        }
 
         let iconView = CVImageView(image: image)
-        iconView.tintColor = .Signal.label
+        iconView.tintColor = iconTintColor
         iconView.isUserInteractionEnabled = false
         circleView.addSubviewToCenterOnSuperview(iconView, size: image.size)
 
+        return circleView
+    }
+
+    func restartLoopingPlaybackIfStopped() -> Bool {
+        guard
+            let reusableMediaView,
+            reusableMediaView.owner === self,
+            reusableMediaView.playButton == .gif
+        else {
+            return false
+        }
+
+        reusableMediaView.restartLoopingPlayback()
+        gifPlayButtonView?.isHidden = true
+        return true
     }
 }

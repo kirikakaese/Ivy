@@ -53,11 +53,13 @@ class CVComponentBodyMedia: CVComponentBase, CVComponent {
         let albumView = componentView.albumView
         albumView.configure(
             mediaCache: mediaCache,
+            loopingPlaybackState: loopingPlaybackState,
             items: items,
             interaction: interaction,
             isBorderless: isBorderless,
             cellMeasurement: cellMeasurement,
             conversationStyle: conversationStyle,
+            loopingMediaAutoplaySetting: componentState.loopingMediaAutoplaySetting,
         )
 
         let stackView = componentView.stackView
@@ -443,6 +445,11 @@ class CVComponentBodyMedia: CVComponentBase, CVComponent {
                 componentDelegate.didTapBrokenVideo()
                 return true
             }
+
+            if mediaView.restartLoopingPlaybackIfStopped() {
+                return true
+            }
+
             componentDelegate.didTapBodyMedia(
                 itemViewModel: itemViewModel,
                 attachment: referencedAttachmentStream,
@@ -505,7 +512,7 @@ class CVComponentBodyMedia: CVComponentBase, CVComponent {
 
     // Used for rendering some portion of an Conversation View item.
     // It could be the entire item or some part thereof.
-    class CVComponentViewBodyMedia: NSObject, CVComponentView {
+    class CVComponentViewBodyMedia: CVComponentView {
 
         fileprivate let stackView = CVComponentViewBodyMediaRootView(name: "stackView")
 

@@ -634,13 +634,18 @@ private struct GRDBStorage {
         var coordinatorError: NSError?
         var newPool: DatabasePool?
         var dbError: Error?
+        // Coordinate on the directory, not the database file. The coordinator
+        // closes its own descriptor on the item it coordinates, and closing any
+        // descriptor for a file releases every POSIX lock this process holds on
+        // it, including SQLite's SHARED lock.
         coordinator.coordinate(
-            writingItemAt: dbURL,
+            writingItemAt: dbURL.deletingLastPathComponent(),
             options: .forMerging,
             error: &coordinatorError,
             byAccessor: { url in
                 do {
-                    newPool = try DatabasePool(path: url.path, configuration: poolConfiguration)
+                    let databasePath = url.appendingPathComponent(dbURL.lastPathComponent).path
+                    newPool = try DatabasePool(path: databasePath, configuration: poolConfiguration)
                 } catch {
                     dbError = error
                 }
@@ -867,8 +872,19 @@ extension GRDBDatabaseStorageAdapter {
         func read<T>(block: (Database) -> T) -> T {
             return databaseStorage.read { block($0.database) }
         }
-        func write<T>(block: (Database) -> T) -> T {
-            return databaseStorage.write { block($0.database) }
+
+        func writeIfPossible<T>(block: (Database) -> T) -> T? {
+            var result: T?
+            do {
+                try databaseStorage.performWriteWithTxCompletion(file: #file, function: #function, line: #line) { tx in
+                    result = block(tx.database)
+                    return .commit
+                }
+                return result
+            } catch {
+                Logger.warn("Integrity check write failed: \(error.grdbErrorForLogging)")
+                return nil
+            }
         }
 
         read { db in
@@ -881,10 +897,10 @@ extension GRDBDatabaseStorageAdapter {
             return SqliteUtil.cipherIntegrityCheck(db: db)
         }
 
-        let quickCheckResult = write { db in
+        let quickCheckResult = writeIfPossible { db in
             Logger.info("PRAGMA quick_check")
             return SqliteUtil.quickCheck(db: db)
-        }
+        } ?? .notOk
 
         return cipherIntegrityCheckResult && quickCheckResult
     }

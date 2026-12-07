@@ -368,12 +368,24 @@ public class GRDBSchemaMigrator {
         case addAciContactShareNameTable
         case addAciContactShareNamesToSearchableName
         case addShouldNotifyForUnreadRemindersWhenMutedColumn
-        case disableUnreadRemindersForExistingUsers
         case migrateBlocked
         case addBlockedAt
         case migrateLegacyMentionNotificationMode
         case addLastSnapshotAt
         case removeLocalFileBackupLastEnumeratedAttachmentId
+        case addLocalKeyAndSizeToInstalledSticker
+        case addFavoriteStickerTable
+        case addChatFolderTables
+        case addSortOrderToStickerPack
+        case addVideoIsFastStartMp4ToAttachment
+        case migrateSomeKeyValueStores2
+        case addRecipientCapabilityTable
+        case addReaction
+        case removeUsernameChangeSyncMessageCapableKey
+        case addUninstalledToStickerPack
+        case addHiddenToStickerPack
+        case migrateSomeKeyValueStores3
+        case migrateSomeKeyValueStores4
 
         // NOTE: Every time we add a migration id, consider
         // incrementing grdbSchemaVersionLatest.
@@ -398,7 +410,6 @@ public class GRDBSchemaMigrator {
         //
         // Note that account state is loaded *before* running data migrations, because many model objects expect
         // to be able to access that without a transaction.
-        case dataMigration_enableV2RegistrationLockIfNecessary
         case dataMigration_resetStorageServiceData
         case dataMigration_markAllInteractionsAsNotDeleted
         case dataMigration_turnScreenSecurityOnForExistingUsers
@@ -416,6 +427,7 @@ public class GRDBSchemaMigrator {
         case dataMigration_clearLaunchScreenCache2
         case dataMigration_resetLinkedDeviceAuthorMergeBuilder
         case dataMigration_scheduleStorageServiceUpdateForLegacyMentionNotifications
+        case dataMigration_populateInstalledStickerPackSortOrder
 
 // We must ensure that we never re-use a MigrationId. It's unlikely that
 // we'll happen to pick the same name twice, but it's possible. We keep old
@@ -434,6 +446,7 @@ public class GRDBSchemaMigrator {
         case dataMigration_deleteOldGroupCapabilities
         case dataMigration_disableLinkPreviewForExistingUsers
         case dataMigration_dropEmojiAvailabilityStore
+        case dataMigration_enableV2RegistrationLockIfNecessary
         case dataMigration_fixThreeSixteenDowngraders
         case dataMigration_kbsStateCleanup
         case dataMigration_markAvatarBuilderMegaphoneCompleteIfNecessary
@@ -501,11 +514,14 @@ public class GRDBSchemaMigrator {
 
         // Obsoleted by moveFromThreadAssociatedData
         case dataMigration_moveToThreadAssociatedData
+
+        // Obsoleted by disabling by default for all users.
+        case disableUnreadRemindersForExistingUsers
 #endif
     }
 
     public static let grdbSchemaVersionDefault: UInt = 0
-    public static let grdbSchemaVersionLatest: UInt = 164
+    public static let grdbSchemaVersionLatest: UInt = 174
 
     private class DatabaseMigratorWrapper {
         // Run with immediate (or disabled) foreign key checks so that pre-existing
@@ -1782,7 +1798,7 @@ public class GRDBSchemaMigrator {
             }
 
             // Backfill all existing calls as "audio" calls.
-            try transaction.database.execute(sql: "UPDATE model_TSInteraction SET offerType = 0 WHERE recordType IS \(SDSRecordType.call.rawValue)")
+            try transaction.database.execute(sql: "UPDATE model_TSInteraction SET offerType = 0 WHERE recordType IS 20")
             return .success(())
         }
 
@@ -1804,7 +1820,7 @@ public class GRDBSchemaMigrator {
             }
 
             // Backfill all incoming messages with "0" as their timestamp
-            try transaction.database.execute(sql: "UPDATE model_TSInteraction SET serverDeliveryTimestamp = 0 WHERE recordType IS \(SDSRecordType.incomingMessage.rawValue)")
+            try transaction.database.execute(sql: "UPDATE model_TSInteraction SET serverDeliveryTimestamp = 0 WHERE recordType IS 19")
 
             // Backfill all jobs with "0" as their timestamp
             try transaction.database.execute(sql: "UPDATE model_SSKJobRecord SET serverDeliveryTimestamp = 0 WHERE recordType IS 53")
@@ -2308,7 +2324,7 @@ public class GRDBSchemaMigrator {
                 index: "index_model_TSInteraction_on_nonPlaceholders_uniqueThreadId_id",
                 on: "model_TSInteraction",
                 columns: ["uniqueThreadId", "id"],
-                condition: "\(interactionColumn: .recordType) IS NOT \(SDSRecordType.recoverableDecryptionPlaceholder.rawValue)",
+                condition: "recordType IS NOT 70",
             )
             return .success(())
         }
@@ -2332,11 +2348,11 @@ public class GRDBSchemaMigrator {
 
                 CREATE INDEX index_model_TSInteraction_ConversationLoadInteractionCount
                 ON model_TSInteraction(uniqueThreadId, recordType)
-                WHERE recordType IS NOT \(SDSRecordType.recoverableDecryptionPlaceholder.rawValue);
+                WHERE recordType IS NOT 70;
 
                 CREATE INDEX index_model_TSInteraction_ConversationLoadInteractionDistance
                 ON model_TSInteraction(uniqueThreadId, id, recordType, uniqueId)
-                WHERE recordType IS NOT \(SDSRecordType.recoverableDecryptionPlaceholder.rawValue);
+                WHERE recordType IS NOT 70;
             """)
             return .success(())
         }
@@ -2496,7 +2512,7 @@ public class GRDBSchemaMigrator {
 
                 CREATE INDEX index_model_TSInteraction_ConversationLoadInteractionCount
                 ON model_TSInteraction(uniqueThreadId, isGroupStoryReply, recordType)
-                WHERE recordType IS NOT \(SDSRecordType.recoverableDecryptionPlaceholder.rawValue);
+                WHERE recordType IS NOT 70;
             """)
             return .success(())
         }
@@ -2511,7 +2527,7 @@ public class GRDBSchemaMigrator {
 
                 CREATE INDEX index_model_TSInteraction_ConversationLoadInteractionDistance
                 ON model_TSInteraction(uniqueThreadId, id, isGroupStoryReply, recordType, uniqueId)
-                WHERE recordType IS NOT \(SDSRecordType.recoverableDecryptionPlaceholder.rawValue);
+                WHERE recordType IS NOT 70;
             """)
             return .success(())
         }
@@ -2761,7 +2777,7 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.addCancelledGroupRingsTable) { transaction in
-            try transaction.database.create(table: CancelledGroupRing.databaseTableName) { table in
+            try transaction.database.create(table: "cancelledGroupRing") { table in
                 table.column("id", .integer).primaryKey().notNull()
                 table.column("timestamp", .integer).notNull()
             }
@@ -2779,9 +2795,9 @@ public class GRDBSchemaMigrator {
 
             let populateSql = """
                 UPDATE model_SSKJobRecord
-                SET \(JobRecord.columnName(.paymentProcessor)) = 'STRIPE'
-                WHERE \(JobRecord.columnName(.recordType)) = \(SendGiftBadgeJobRecord.recordType)
-                OR \(JobRecord.columnName(.recordType)) = \(DonationReceiptCredentialRedemptionJobRecord.recordType)
+                SET paymentProcessor = 'STRIPE'
+                WHERE recordType = 73
+                OR recordType = 71
             """
             try transaction.database.execute(sql: populateSql)
 
@@ -2830,7 +2846,7 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.addSpamReportingTokenRecordTable) { transaction in
-            try transaction.database.create(table: SpamReportingTokenRecord.databaseTableName) { table in
+            try transaction.database.create(table: "spamReportingTokenRecords") { table in
                 // This is a BLOB column [by default][0]. We should've been explicit but don't want
                 // to go back and change existing migrations, even if the change should be a no-op.
                 // [0]: https://www.sqlite.org/datatype3.html#determination_of_column_affinity
@@ -2849,7 +2865,7 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.addUsernameLookupRecordsTable) { transaction in
-            try transaction.database.create(table: UsernameLookupRecord.databaseTableName) { table in
+            try transaction.database.create(table: "UsernameLookupRecord") { table in
                 table.column("aci", .blob).primaryKey().notNull()
                 table.column("username", .text).notNull()
             }
@@ -2935,7 +2951,7 @@ public class GRDBSchemaMigrator {
 
             try tx.database.create(
                 index: "index_model_TSInteraction_UnreadMessages",
-                on: "\(InteractionRecord.databaseTableName)",
+                on: "model_TSInteraction",
                 columns: [
                     "read",
                     "uniqueThreadId",
@@ -2961,7 +2977,7 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.addHiddenRecipientsTable) { transaction in
-            try transaction.database.create(table: HiddenRecipient.databaseTableName) { table in
+            try transaction.database.create(table: "HiddenRecipient") { table in
                 table.column("recipientId", .integer)
                     .primaryKey()
                     .notNull()
@@ -3293,7 +3309,7 @@ public class GRDBSchemaMigrator {
             try tx.database.alter(table: "CallRecord") { table in
                 table.add(column: "unreadStatus", .integer)
                     .notNull()
-                    .defaults(to: CallRecord.CallUnreadStatus.read.rawValue)
+                    .defaults(to: 0)
             }
 
             try tx.database.create(
@@ -3366,7 +3382,7 @@ public class GRDBSchemaMigrator {
             try tx.database.execute(sql: """
                 UPDATE model_TSInteraction
                 SET read = 1
-                WHERE recordType = \(SDSRecordType.groupCallMessage.rawValue)
+                WHERE recordType = 65
             """)
 
             return .success(())
@@ -5231,11 +5247,13 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.addRecoverablePlaceholderExpirationIndex) { tx in
+            // If this constants changes, you must add a new migration to rebuild the index.
+            assert(SDSRecordType.recoverableDecryptionPlaceholder.rawValue == 70)
             try tx.database.create(
                 index: "index_interactions_on_recoverable_placeholder_expiration",
                 on: "model_TSInteraction",
                 columns: ["receivedAtTimestamp"],
-                condition: Column("recordType") == SDSRecordType.recoverableDecryptionPlaceholder.rawValue,
+                condition: Column("recordType") == 70,
             )
 
             return .success(())
@@ -5270,7 +5288,7 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.addStoredReleaseNotesTable) { transaction in
-            try transaction.database.create(table: StoredReleaseNote.databaseTableName) { table in
+            try transaction.database.create(table: "StoredReleaseNote") { table in
                 table.column("uniqueId", .text).primaryKey().notNull()
             }
             return .success(())
@@ -5310,17 +5328,20 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.zeroOutCallExpirationColumns) { tx in
+            // If these constants change, this migration should not.
+            let callRecordType = 20 /* SDSRecordType.call.rawValue */
+            let groupCallRecordType = 65 /* SDSRecordType.groupCallMessage.rawValue */
             try tx.database.execute(sql: """
                 UPDATE model_TSInteraction
                 SET expiresInSeconds = 0, expireStartedAt = 0, expiresAt = 0
-                WHERE recordType IN (\(SDSRecordType.call.rawValue), \(SDSRecordType.groupCallMessage.rawValue))
+                WHERE recordType IN (\(callRecordType), \(groupCallRecordType))
                 AND expiresInSeconds IS NULL
             """)
             return .success(())
         }
 
         migrator.registerMigration(.addReleaseNotesCallToAction) { tx in
-            try tx.database.alter(table: StoredReleaseNote.databaseTableName) { (table: TableAlteration) -> Void in
+            try tx.database.alter(table: "StoredReleaseNote") { (table: TableAlteration) -> Void in
                 table.add(column: "interactionId", .integer)
                 table.add(column: "ctaId", .text)
                 table.add(column: "ctaText", .text)
@@ -5328,7 +5349,7 @@ public class GRDBSchemaMigrator {
 
             try tx.database.create(
                 index: "partial_index_StoredReleaseNote_on_interactionId",
-                on: StoredReleaseNote.databaseTableName,
+                on: "StoredReleaseNote",
                 columns: ["interactionId"],
                 condition: Column("interactionId") != nil,
             )
@@ -5504,7 +5525,6 @@ public class GRDBSchemaMigrator {
 
         migrator.registerMigration(.addGroupRefreshedAt) { tx in
             try addGroupRefreshedAt(tx: tx)
-            try migrateGroupRefreshedAt(tx: tx)
             return .success(())
         }
 
@@ -5666,7 +5686,7 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.addAciContactShareNameTable) { tx in
-            try tx.database.create(table: AciContactShareName.databaseTableName) { table in
+            try tx.database.create(table: "AciContactShareName") { table in
                 table.column("recipientRowID", .integer).primaryKey().notNull()
                     .references("model_SignalRecipient", column: "id", onDelete: .cascade)
                 table.column("givenName", .text)
@@ -5679,7 +5699,7 @@ public class GRDBSchemaMigrator {
         migrator.registerMigration(.addAciContactShareNamesToSearchableName) { tx in
             try tx.database.alter(table: "SearchableName") { table in
                 table.add(column: "aciContactShareNameRecipientId", .integer)
-                    .references(AciContactShareName.databaseTableName, column: "recipientRowID", onDelete: .cascade)
+                    .references("AciContactShareName", column: "recipientRowID", onDelete: .cascade)
             }
 
             return .success(())
@@ -5687,12 +5707,6 @@ public class GRDBSchemaMigrator {
 
         migrator.registerMigration(.addShouldNotifyForUnreadRemindersWhenMutedColumn) { tx in
             try addShouldNotifyForUnreadRemindersWhenMutedColumn(tx: tx)
-            return .success(())
-        }
-
-        migrator.registerMigration(.disableUnreadRemindersForExistingUsers) { tx in
-            // This used to disable unread reminders for existing installs,
-            // but now it's disabled by default for all users.
             return .success(())
         }
 
@@ -5739,6 +5753,490 @@ public class GRDBSchemaMigrator {
             return .success(())
         }
 
+        migrator.registerMigration(.addLocalKeyAndSizeToInstalledSticker) { tx in
+            try tx.database.alter(table: "model_InstalledSticker") {
+                $0.add(column: "localKey", .blob)
+                $0.add(column: "plaintextLength", .integer)
+            }
+            return .success(())
+        }
+
+        migrator.registerMigration(.addFavoriteStickerTable) { tx in
+            try tx.database.create(table: "FavoriteStickerRecord") { table in
+                table.autoIncrementedPrimaryKey("id")
+                table.column("emojiString", .text)
+                table.column("contentType", .text)
+                table.column("localKey", .blob)
+                table.column("plaintextLength", .integer)
+                table.column("favoritedAt", .integer)
+                table.column("unfavoritedAt", .integer)
+                table.column("packId", .blob).notNull()
+                table.column("packKey", .blob)
+                table.column("stickerId", .integer).notNull()
+            }
+
+            try tx.database.create(
+                index: "FavoriteStickerRecord_packId_stickerId",
+                on: "FavoriteStickerRecord",
+                columns: ["packId", "stickerId"],
+                unique: true,
+            )
+
+            try tx.database.create(
+                index: "FavoriteStickerRecord_unfavoritedAt",
+                on: "FavoriteStickerRecord",
+                columns: ["unfavoritedAt"],
+            )
+            return .success(())
+        }
+
+        migrator.registerMigration(.addChatFolderTables) { tx in
+            try tx.database.create(table: "ChatFolder") { table in
+                table.autoIncrementedPrimaryKey("id").notNull()
+                // Cross-platform stable UUID
+                table.column("chatFolderId", .blob).notNull().unique()
+                // 1 = all, 2 = custom (everything else)
+                table.column("folderType", .integer).notNull()
+                table.column("name", .text).notNull()
+                table.column("position", .integer).notNull()
+                table.column("showOnlyUnread", .boolean).notNull()
+                table.column("showMutedChats", .boolean).notNull()
+                table.column("includeAllIndividualChats", .boolean).notNull()
+                table.column("includeAllGroupChats", .boolean).notNull()
+                table.column("deletedAtTimestampMs", .integer).notNull().defaults(to: 0)
+            }
+
+            // Enforce only one ALL folder
+            try tx.database.create(
+                index: "index_ChatFolder_on_folderType_all",
+                on: "ChatFolder",
+                columns: ["folderType"],
+                options: [.unique],
+                condition: Column("folderType") == 1,
+            )
+
+            try tx.database.create(table: "ChatFolderChat") { table in
+                table.column("id", .integer).primaryKey().notNull()
+                table.column("chatFolderRowId", .integer).notNull()
+                    .references("ChatFolder", column: "id", onDelete: .cascade)
+
+                // 0 = included, 1 = excluded.
+                table.column("membershipType", .integer).notNull()
+
+                table.column("recipientRowId", .integer)
+                    .references("model_SignalRecipient", column: "id", onDelete: .cascade)
+                table.column("groupRowId", .integer)
+                    .references("GroupRecord", column: "rowId", onDelete: .cascade)
+
+                // Exactly one must be NOT NULL.
+                table.check(sql: #"("recipientRowId" IS NOT NULL) + ("groupRowId" IS NOT NULL) IS 1"#)
+            }
+
+            try tx.database.create(
+                index: "index_ChatFolderChat_on_chatFolderRowId",
+                on: "ChatFolderChat",
+                columns: ["chatFolderRowId"],
+            )
+            try tx.database.create(
+                index: "index_ChatFolderChat_on_recipientRowId_and_chatFolderRowId",
+                on: "ChatFolderChat",
+                columns: ["recipientRowId", "chatFolderRowId"],
+                options: [.unique],
+                condition: Column("recipientRowId") != nil,
+            )
+            try tx.database.create(
+                index: "index_ChatFolderChat_on_groupRowId_and_chatFolderRowId",
+                on: "ChatFolderChat",
+                columns: ["groupRowId", "chatFolderRowId"],
+                options: [.unique],
+                condition: Column("groupRowId") != nil,
+            )
+            return .success(())
+        }
+
+        migrator.registerMigration(.addSortOrderToStickerPack) { tx in
+            try tx.database.alter(table: "model_StickerPack") {
+                $0.add(column: "sortOrder", .integer).notNull().defaults(to: 0)
+            }
+            return .success(())
+        }
+
+        migrator.registerMigration(.addVideoIsFastStartMp4ToAttachment) { tx in
+            try tx.database.alter(table: "Attachment") {
+                $0.add(column: "videoIsFastStartMp4", .boolean).notNull().defaults(to: false)
+            }
+            return .success(())
+        }
+
+        migrator.registerMigration(.migrateSomeKeyValueStores2) { tx in
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "TSStorageManagerCallKitIdToPhoneNumberCollection")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateString($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "TSStorageManagerCallKitIdToUUIDCollection")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateString($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "LinkedDevicePniKeyManagerImpl")
+                try migrator.migrateBool("hasSuspectedIssue", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "AvatarBuilder.contactCacheKeys")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateString($0, tx: tx) }
+            }
+            for collection in ["SSKKyberPreKeyStoreACIMetadataStore", "SSKKyberPreKeyStorePNIMetadataStore"] {
+                let migrator = KeyValueStoreMigrator(collection: collection)
+                try migrator.migrateInt64("lastKeyId", tx: tx)
+                try migrator.migrateDate("lastKeyRotationDate", tx: tx)
+            }
+            for collection in ["TSStorageInternalSettingsCollection", "TSStorageManagerPNIPreKeyMetadataCollection"] {
+                let migrator = KeyValueStoreMigrator(collection: collection)
+                try migrator.migrateInt64("TSStorageInternalSettingsNextPreKeyId", tx: tx)
+            }
+            for collection in ["TSStorageManagerSignedPreKeyMetadataCollection", "TSStorageManagerPNISignedPreKeyMetadataCollection"] {
+                let migrator = KeyValueStoreMigrator(collection: collection)
+                try migrator.migrateInt64("TSStorageInternalSettingsNextPreKeyId", tx: tx)
+                try migrator.migrateDate("lastKeyRotationDate", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "SenderKeyStore_SendingDistributionId")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateString($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupArchiveErrorStore")
+                try migrator.migrateBool("hasPendingErrors", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupFullTextSearchIndexerImpl")
+                try migrator.migrateInt64("minInteractionRowIdKey", tx: tx)
+                try migrator.migrateInt64("maxInteractionRowIdKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "MessageBackupManager")
+                try migrator.migrateBool("keyValueStoreNeedForwardSecrecyTokenFetchKey", tx: tx)
+                try migrator.migrateInt64("keyValueStoreRestoreStateKey", tx: tx)
+                try migrator.migrateUInt64("keyValueStoreEstimatedSizeKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupAttachmentDownloadStoreImpl")
+                try migrator.migrateBool("didDismissDownloadCompleteBannerKey", tx: tx)
+                try migrator.migrateUInt64("downloadCompleteBannerByteCountSnapshotKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupUploadEraStore")
+                try migrator.migrateString("currentUploadEra", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "ListBackupMediaManager")
+                try migrator.migrateBool("hasCompletedEnumeratingAttachmentsKey", tx: tx)
+                try migrator.migrateBool("hasCompletedListingMediaKey", tx: tx)
+                try migrator.migrateBool("hasEverRunListMedia", tx: tx)
+                try migrator.migrateBool("manuallySetNeedsListMediaKey", tx: tx)
+                try migrator.migrateInt64("lastEnumeratedAttachmentIdKey", tx: tx)
+                try migrator.migrateString("inProgressUploadEraKey", tx: tx)
+                try migrator.migrateString("lastListMediaUploadEra", tx: tx)
+                try migrator.migrateString("paginationCursorKey", tx: tx)
+                try migrator.migrateUInt64("inProgressListMediaTimestamp", tx: tx)
+                try migrator.migrateUInt64("lastListMediaTimestamp", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupSettingsStore")
+                try migrator.migrateBool("hasConsumedMediaTierCapacity", tx: tx)
+                try migrator.migrateBool("haveEverBeenEnabledKey2", tx: tx)
+                try migrator.migrateBool("haveSetBackupID", tx: tx)
+                try migrator.migrateBool("isBackupAttachmentDownloadQueueSuspended", tx: tx)
+                try migrator.migrateBool("isBackupAttachmentUploadQueueSuspended", tx: tx)
+                try migrator.migrateBool("shouldAllowBackupDownloadsOnCellular", tx: tx)
+                try migrator.migrateBool("shouldAllowBackupUploadsOnCellular", tx: tx)
+                try migrator.migrateBool("shouldGenerateThumbnailsOnNextOffloading", tx: tx)
+                try migrator.migrateBool("shouldOverrideShowBackupsOnboarding", tx: tx)
+                try migrator.migrateDate("firstBackupDate", tx: tx)
+                try migrator.migrateDate("lastBackupDate", tx: tx)
+                try migrator.migrateDate("lastBackupKeyReminderDate", tx: tx)
+                try migrator.migrateInt64("planKey2", tx: tx)
+                try migrator.migrateUInt64("lastBackupFileSizeBytes", tx: tx)
+                try migrator.migrateUInt64("lastBackupSizeBytes", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupSettingsErrorStateStore")
+                try migrator.migrateBool("avatar_muted", tx: tx)
+                try migrator.migrateBool("menu_muted", tx: tx)
+                try migrator.migrateInt64("backgroundBackupErrorCount", tx: tx)
+                try migrator.migrateInt64("interactiveBackupErrorCount", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupCDNCredentialStore")
+                try migrator.migrateDate("BackupCDNMetadataSavedDate:media", tx: tx)
+                try migrator.migrateDate("BackupCDNMetadataSavedDate:messages", tx: tx)
+            }
+            return .success(())
+        }
+
+        migrator.registerMigration(.addRecipientCapabilityTable) { tx in
+            try tx.database.create(table: "RecipientCapability") { table in
+                table.column("recipientRowId", .integer).notNull()
+                    .references("model_SignalRecipient", column: "id", onDelete: .cascade, onUpdate: .cascade)
+                table.column("capability", .text).notNull()
+                table.column("isEnabled", .boolean).notNull()
+                table.primaryKey(["recipientRowId", "capability"])
+            }
+
+            // Lets a migration that retires a capability run
+            // `DELETE FROM RecipientCapability WHERE capability = ?`.
+            try tx.database.create(
+                index: "index_RecipientCapability_on_capability",
+                on: "RecipientCapability",
+                columns: ["capability"],
+            )
+            return .success(())
+        }
+
+        migrator.registerMigration(.addReaction) { tx in
+            try addReaction(tx: tx)
+            try addReactionUniqueId(tx: tx)
+            try migrateReactions(tx: tx)
+            try dropOWSReaction(tx: tx)
+            return .success(())
+        }
+
+        migrator.registerMigration(.removeUsernameChangeSyncMessageCapableKey) { tx in
+            try tx.database.execute(
+                sql: "DELETE FROM keyvalue WHERE collection = ? AND key = ?",
+                arguments: ["KeyTransparency", "isUsernameChangeSyncMessageCapable"],
+            )
+            return .success(())
+        }
+
+        migrator.registerMigration(.addUninstalledToStickerPack) { tx in
+            try tx.database.alter(table: "model_StickerPack") {
+                $0.add(column: "uninstalledAt", .integer).notNull().defaults(to: 0)
+            }
+            try tx.database.alter(table: "BackupStickerPackDownloadQueue") {
+                $0.add(column: "sortOrder", .integer)
+                $0.add(column: "wasLocallyInitiated", .boolean).notNull().defaults(to: true)
+            }
+            return .success(())
+        }
+
+        migrator.registerMigration(.addHiddenToStickerPack) { tx in
+            try tx.database.alter(table: "model_StickerPack") {
+                $0.add(column: "isHidden", .integer).notNull().defaults(to: 0)
+                $0.add(column: "unhiddenAt", .integer).notNull().defaults(to: 0)
+            }
+
+            return .success(())
+        }
+
+        migrator.registerMigration(.migrateSomeKeyValueStores3) { tx in
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "PaymentsReconciliation.schedulingStore")
+                try migrator.migrateBool("hasReconciledPreviously", tx: tx)
+                try migrator.migrateDate("successDateKey", tx: tx)
+                try migrator.migrateUInt64("lastKnownBlockCountKey", tx: tx)
+                try migrator.migrateUInt64("lastKnownReceivedTXOCountKey", tx: tx)
+                try migrator.migrateUInt64("lastKnownSpentTXOCountKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "AuthorMergeMetadata")
+                try migrator.migrateInt64("current", tx: tx)
+                try migrator.migrateInt64("next", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "AuthorMergeNextRowId")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateInt64($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "kTSStorageManagerOWSSyncManagerCollection")
+                try migrator.migrateString("SyncRequestedAppVersion", tx: tx)
+                try migrator.migrateString("FullSyncRequestId", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "InactiveLinkedDeviceFinderImpl")
+                try migrator.migrateBool("isPermanentlyDisabled", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "InactivePrimaryDeviceStore")
+                try migrator.migrateBool("hasInactivePrimaryDevice", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "SVR2AuthCredential")
+                try migrator.migrateString("username", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "AttachmentValidationBackfillStore")
+                try migrator.migrateInt64("enqueuedUpToBackfillKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "StoryManager")
+                try migrator.migrateBool("areStoriesEnabled", tx: tx)
+                try migrator.migrateBool("areViewReceiptsEnabledKey", tx: tx)
+                try migrator.migrateBool("hasSetMyStoriesPrivacyKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "OnboardingStory")
+                try migrator.migrateBool("OnboardingStoryIsRead", tx: tx)
+                try migrator.migrateBool("SystemStoriesAreHidden", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "StoryViewerOnboardingOverlay")
+                try migrator.migrateBool("hasSeenStoryViewerOnboardingOverlay", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "GroupStoryEducation")
+                try migrator.migrateBool("GroupStoryEducationSheetViewed", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "kUDCollection")
+                try migrator.migrateBool("kUDUnrestrictedAccessKey", tx: tx)
+                try migrator.migrateInt64("phoneNumberSharingMode", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "kUnidentifiedAccessUUIDCollection")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateInt64($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "EarlyMessageManager.metadata")
+                try migrator.migrateBool("trimmedReceiptsKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "kOWSBlockingManager_BlockedPhoneNumbersCollection")
+                try migrator.migrateUInt64("kOWSBlockingManager_ChangeTokenKey", tx: tx)
+                try migrator.migrateUInt64("kOWSBlockingManager_LastSyncedChangeTokenKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "OWSMessageDecrypter+NullMessage")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateDate($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "OWSMessageDecrypter+ReactiveProfileKey")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateDate($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "OWSReadReceiptManagerCollection")
+                try migrator.migrateBool("areReadReceiptsEnabled", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "SignalProxy")
+                try migrator.migrateString("proxyHostKey", tx: tx)
+                try migrator.migrateBool("proxyUseKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "kTSStorageManager_OWSSignalService")
+                try migrator.migrateBool("kTSStorageManager_isCensorshipCircumventionManuallyActivated", tx: tx)
+                try migrator.migrateBool("kTSStorageManager_isCensorshipCircumventionManuallyDisabled", tx: tx)
+                try migrator.migrateString("kTSStorageManager_ManualCensorshipCircumventionCountryCode", tx: tx)
+            }
+            return .success(())
+        }
+
+        migrator.registerMigration(.migrateSomeKeyValueStores4) { tx in
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "PaymentsCurrencies")
+                try migrator.migrateString("currentCurrencyCodeKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "Payments")
+                try migrator.migrateBool("isPaymentEnabled", tx: tx)
+                try migrator.migrateString("appVersion", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "OWSProfileManager.storageServiceStore")
+                try migrator.migrateBool("hasUpdatedStorageServiceKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "MigrationSideEffects")
+                try migrator.migrateInt64("Avatar Repair Attempt Count", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "StorageServiceMigration")
+                try migrator.migrateInt64("Version", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "CallService")
+                try migrator.migrateUInt64("HighBandwidthPreferenceKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "ThemeCollection")
+                try migrator.migrateBool("ThemeKeyThemeEnabled", tx: tx)
+                try migrator.migrateInt64("ThemeKeyCurrentMode", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupSubscriptionManager")
+                try migrator.migrateDate("lastRedemptionNecessaryCheck", tx: tx)
+                try migrator.migrateString("purchaseToken", tx: tx)
+                try migrator.migrateUInt64("originalTransactionId", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "BackupTestFlightEntitlementManager")
+                try migrator.migrateDate("lastEntitlementRenewalDate", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "AppAttestationManager")
+                try migrator.migrateString("keyId", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "SubRecCredReqErrorPresStore")
+                try migrator.migrateBool("oneTimeBoost", tx: tx)
+                try migrator.migrateBool("recurringSubscriptionInitiation", tx: tx)
+                try migrator.migrateBool("recurringSubscriptionRenewal", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "SubRecCredReqSuccessPresStore")
+                try migrator.migrateBool("oneTimeBoost", tx: tx)
+                try migrator.migrateBool("recurringSubscriptionInitiation", tx: tx)
+                try migrator.migrateBool("recurringSubscriptionRenewal", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "TSPrivateStoryThread+DeletedAtTimestamp")
+                try migrator.fetchKeys(tx: tx).forEach { try migrator.migrateUInt64($0, tx: tx) }
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "LocalUsernameCorruption")
+                try migrator.migrateBool("username", tx: tx)
+                try migrator.migrateBool("link", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "LocalUsername")
+                try migrator.migrateString("username", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "UsernameEducation")
+                try migrator.migrateBool("shouldShow", tx: tx)
+                try migrator.migrateBool("shouldShowTooltip", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "APNSRotationStore")
+                try migrator.migrateString("lastKnownWorkingAPNSTokenKey", tx: tx)
+                try migrator.migrateUInt64("apnsRotationAppVersionUpdateTimestampKey", tx: tx)
+                try migrator.migrateUInt64("lastAPNSRotationTimestampKey", tx: tx)
+                try migrator.migrateUInt64("lastKnownWorkingAPNSTokenTimestampKey", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "ImageQualityLevel")
+                try migrator.migrateInt64("defaultQuality", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "OWSPaymentsLock")
+                try migrator.migrateBool("isPaymentsLockEnabled", tx: tx)
+                try migrator.migrateDate("timeToShowSuggestion", tx: tx)
+            }
+            do {
+                let migrator = KeyValueStoreMigrator(collection: "SignalPreferences")
+                try migrator.migrateBool("CallsHideIPAddress", tx: tx)
+                try migrator.migrateBool("OWSPreferencesKeyShouldShowUnidentifiedDeliveryIndicators", tx: tx)
+                try migrator.migrateBool("OWSPreferencesKeySystemCallLogEnabled", tx: tx)
+                try migrator.migrateBool("OWSPreferencesKeyWasBlurTooltipShown", tx: tx)
+                try migrator.migrateBool("OWSPreferencesKeyWasDeleteForEveryoneConfirmationShown", tx: tx)
+                try migrator.migrateBool("OWSPreferencesKeyWasViewOnceTooltipShown", tx: tx)
+                try migrator.migrateBool("Screen Security Key", tx: tx)
+                try migrator.migrateBool("hasDeclinedNoContactsView", tx: tx)
+                try migrator.migrateDate("iOSUpgradeNagDate", tx: tx)
+                try migrator.migrateString("LastRecordedPushToken", tx: tx)
+            }
+            return .success(())
+        }
+
         // MARK: - Schema Migration Insertion Point
     }
 
@@ -5746,16 +6244,6 @@ public class GRDBSchemaMigrator {
 
         // The migration blocks should never throw. If we introduce a crashing
         // migration, we want the crash logs reflect where it occurred.
-
-        migrator.registerMigration(.dataMigration_enableV2RegistrationLockIfNecessary) { transaction in
-            let accountKeyStore = DependenciesBridge.shared.accountKeyStore
-            if accountKeyStore.getAccountEntropyPool(tx: transaction) != nil {
-                KeyValueStore(collection: "kOWS2FAManager_Collection")
-                    .setBool(true, key: "isRegistrationLockV2Enabled", transaction: transaction)
-            }
-
-            return .success(())
-        }
 
         migrator.registerMigration(.dataMigration_resetStorageServiceData) { transaction in
             SSKEnvironment.shared.storageServiceManagerRef.resetLocalData(transaction: transaction)
@@ -5773,18 +6261,19 @@ public class GRDBSchemaMigrator {
             }
             // Declare the key value store here, since it's normally only
             // available in SignalMessaging.Preferences.
-            let preferencesKeyValueStore = KeyValueStore(collection: "SignalPreferences")
+            let preferencesKeyValueStore = NewKeyValueStore(collection: "SignalPreferences")
             let screenSecurityKey = "Screen Security Key"
             guard
-                !preferencesKeyValueStore.hasValue(
-                    screenSecurityKey,
-                    transaction: transaction,
-                )
+                preferencesKeyValueStore.fetchValue(
+                    Bool.self,
+                    forKey: screenSecurityKey,
+                    tx: transaction,
+                ) == nil
             else {
                 return .success(())
             }
 
-            preferencesKeyValueStore.setBool(true, key: screenSecurityKey, transaction: transaction)
+            preferencesKeyValueStore.writeValue(true, forKey: screenSecurityKey, tx: transaction)
             return .success(())
         }
 
@@ -5819,6 +6308,7 @@ public class GRDBSchemaMigrator {
         }
 
         migrator.registerMigration(.dataMigration_populateGroupMember) { transaction in
+            let groupMemberStore = GroupMemberStore()
             TSThread.anyEnumerate(
                 transaction: transaction,
                 sql: """
@@ -5838,7 +6328,7 @@ public class GRDBSchemaMigrator {
                     // not been populated yet at this point in time. We want to record
                     // as close to a fully qualified address as we can in the database,
                     // so defer to the address from the signal recipient (if one exists)
-                    let recipient = DependenciesBridge.shared.recipientDatabaseTable
+                    let recipient = RecipientStore()
                         .fetchRecipient(address: address, tx: transaction)
                     let memberAddress = recipient?.address ?? address
 
@@ -5847,10 +6337,10 @@ public class GRDBSchemaMigrator {
                     }
 
                     guard
-                        TSGroupMember.groupMember(
-                            for: memberAddress,
-                            in: groupThreadId,
-                            transaction: transaction,
+                        groupMemberStore.fetchFullGroupMember(
+                            address: memberAddress,
+                            groupThreadId: groupThreadId,
+                            tx: transaction,
                         ) == nil
                     else {
                         // If we already have a group member populated, for
@@ -5863,12 +6353,15 @@ public class GRDBSchemaMigrator {
                         from: memberAddress,
                         transaction: transaction,
                     )
-                    let memberRecord = TSGroupMember(
+                    var memberRecord = TSGroupMember(
                         address: newAddress,
                         threadUniqueId: groupThread.uniqueId,
                         lastInteractionTimestamp: latestInteraction?.timestamp ?? 0,
                     )
-                    memberRecord.anyInsert(transaction: transaction)
+                    groupMemberStore.insert(
+                        fullGroupMember: &memberRecord,
+                        tx: transaction,
+                    )
                 }
             }
             return .success(())
@@ -5928,9 +6421,9 @@ public class GRDBSchemaMigrator {
             }
             // Declare the key value store here, since it's normally only
             // available in SignalMessaging.Preferences.
-            let preferencesKeyValueStore = KeyValueStore(collection: Self.migrationSideEffectsCollectionName)
+            let preferencesKeyValueStore = NewKeyValueStore(collection: Self.migrationSideEffectsCollectionName)
             let key = Self.avatarRepairAttemptCount
-            preferencesKeyValueStore.setInt(0, key: key, transaction: transaction)
+            preferencesKeyValueStore.writeValue(0 as Int64, forKey: key, tx: transaction)
             return .success(())
         }
 
@@ -6014,7 +6507,7 @@ public class GRDBSchemaMigrator {
             ]
 
             for collection in keyValueCollections {
-                KeyValueStore(collection: collection).removeAll(transaction: tx)
+                NewKeyValueStore(collection: collection).removeAll(tx: tx)
             }
             return .success(())
         }
@@ -6024,17 +6517,40 @@ public class GRDBSchemaMigrator {
             return .success(())
         }
 
+        migrator.registerMigration(.dataMigration_populateInstalledStickerPackSortOrder) { tx in
+            let installedPackIds = try Int64.fetchAll(
+                tx.database,
+                sql: """
+                SELECT "id" FROM "model_StickerPack"
+                WHERE "isInstalled" = 1
+                ORDER BY "sortOrder" ASC, "dateCreated" DESC
+                """,
+            )
+            for (index, packId) in installedPackIds.enumerated() {
+                try tx.database.execute(
+                    sql: """
+                    UPDATE "model_StickerPack" SET "sortOrder" = ? WHERE "id" = ?
+                    """,
+                    arguments: [index, packId],
+                )
+            }
+            return .success(())
+        }
+
         // MARK: - Data Migration Insertion Point
     }
 
     // MARK: - Migrations
 
     static func backfillRecoverablePlaceholderErrorType(tx: DBWriteTransaction) throws {
+        // If these constants change in the future, this migration should not.
+        let errorType = 11 /* TSErrorMessageType.decryptionFailure */
+        let recordType = 70 /* SDSRecordType.recoverableDecryptionPlaceholder */
         try tx.database.execute(sql: """
         UPDATE model_TSInteraction
         INDEXED BY index_interactions_on_recoverable_placeholder_expiration
-        SET errorType = \(TSErrorMessageType.decryptionFailure.rawValue)
-        WHERE recordType = \(SDSRecordType.recoverableDecryptionPlaceholder.rawValue)
+        SET errorType = \(errorType)
+        WHERE recordType = \(recordType)
         """)
     }
 
@@ -6099,32 +6615,32 @@ public class GRDBSchemaMigrator {
     }
 
     static func createStoryContextAssociatedData(tx transaction: DBWriteTransaction) throws {
-        try transaction.database.create(table: StoryContextAssociatedData.databaseTableName) { table in
-            table.autoIncrementedPrimaryKey(StoryContextAssociatedData.columnName(.id))
+        try transaction.database.create(table: "model_StoryContextAssociatedData") { table in
+            table.autoIncrementedPrimaryKey("id")
                 .notNull()
-            table.column(StoryContextAssociatedData.columnName(.recordType), .integer)
+            table.column("recordType", .integer)
                 .notNull()
-            table.column(StoryContextAssociatedData.columnName(.uniqueId))
+            table.column("uniqueId")
                 .notNull()
                 .unique(onConflict: .fail)
-            table.column(StoryContextAssociatedData.columnName(.contactAci), .text)
-            table.column(StoryContextAssociatedData.columnName(.groupId), .blob)
-            table.column(StoryContextAssociatedData.columnName(.isHidden), .boolean)
+            table.column("contactUuid", .text)
+            table.column("groupId", .blob)
+            table.column("isHidden", .boolean)
                 .notNull()
                 .defaults(to: false)
-            table.column(StoryContextAssociatedData.columnName(.latestUnexpiredTimestamp), .integer)
-            table.column(StoryContextAssociatedData.columnName(.lastReceivedTimestamp), .integer)
-            table.column(StoryContextAssociatedData.columnName(.lastViewedTimestamp), .integer)
+            table.column("latestUnexpiredTimestamp", .integer)
+            table.column("lastReceivedTimestamp", .integer)
+            table.column("lastViewedTimestamp", .integer)
         }
         try transaction.database.create(
             index: "index_story_context_associated_data_contact_on_contact_uuid",
-            on: StoryContextAssociatedData.databaseTableName,
-            columns: [StoryContextAssociatedData.columnName(.contactAci)],
+            on: "model_StoryContextAssociatedData",
+            columns: ["contactUuid"],
         )
         try transaction.database.create(
             index: "index_story_context_associated_data_contact_on_group_id",
-            on: StoryContextAssociatedData.databaseTableName,
-            columns: [StoryContextAssociatedData.columnName(.groupId)],
+            on: "model_StoryContextAssociatedData",
+            columns: ["groupId"],
         )
     }
 
@@ -6376,7 +6892,7 @@ public class GRDBSchemaMigrator {
     }
 
     static func migrateEditRecordTable(tx: DBWriteTransaction) throws {
-        let finalTableName = EditRecord.databaseTableName
+        let finalTableName = "EditRecord"
         let tempTableName = "\(finalTableName)_temp"
 
         // Create a temporary EditRecord with correct constraints/types
@@ -7003,7 +7519,7 @@ public class GRDBSchemaMigrator {
         case V2
     }
 
-    private static func fetchOrCreateRecipient(_ version: RecipientVersion, aciString: String, tx: DBWriteTransaction) throws -> SignalRecipient.RowId {
+    private static func fetchOrCreateRecipient(_ version: RecipientVersion, aciString: String, tx: DBWriteTransaction) throws -> Int64 {
         let db = tx.database
         let existingRecipientId = try Int64.fetchOne(db, sql: "SELECT id FROM model_SignalRecipient WHERE recipientUUID IS ?", arguments: [aciString])
         if let existingRecipientId {
@@ -7012,7 +7528,7 @@ public class GRDBSchemaMigrator {
         return try createRecipient(version, aciString: aciString, phoneNumber: nil, pniString: nil, tx: tx)
     }
 
-    private static func fetchOrCreateRecipient(_ version: RecipientVersion, phoneNumber: String, tx: DBWriteTransaction) throws -> SignalRecipient.RowId {
+    private static func fetchOrCreateRecipient(_ version: RecipientVersion, phoneNumber: String, tx: DBWriteTransaction) throws -> Int64 {
         let db = tx.database
         let existingRecipientId = try Int64.fetchOne(db, sql: "SELECT id FROM model_SignalRecipient WHERE recipientPhoneNumber IS ?", arguments: [phoneNumber])
         if let existingRecipientId {
@@ -7021,7 +7537,7 @@ public class GRDBSchemaMigrator {
         return try createRecipient(version, aciString: nil, phoneNumber: phoneNumber, pniString: nil, tx: tx)
     }
 
-    private static func fetchOrCreateRecipient(_ version: RecipientVersion, pniString: String, tx: DBWriteTransaction) throws -> SignalRecipient.RowId {
+    private static func fetchOrCreateRecipient(_ version: RecipientVersion, pniString: String, tx: DBWriteTransaction) throws -> Int64 {
         let db = tx.database
         let existingRecipientId = try Int64.fetchOne(db, sql: "SELECT id FROM model_SignalRecipient WHERE pni IS ?", arguments: [pniString])
         if let existingRecipientId {
@@ -7030,11 +7546,11 @@ public class GRDBSchemaMigrator {
         return try createRecipient(version, aciString: nil, phoneNumber: nil, pniString: pniString, tx: tx)
     }
 
-    private static func fetchOrCreateRecipient(_ version: RecipientVersion, address: FrozenSignalServiceAddress, tx: DBWriteTransaction) throws -> SignalRecipient.RowId? {
+    private static func fetchOrCreateRecipient(_ version: RecipientVersion, address: FrozenSignalServiceAddress, tx: DBWriteTransaction) throws -> Int64? {
         return try fetchOrCreateRecipient(.V2, serviceId: address.serviceId, phoneNumber: address.phoneNumber, tx: tx)
     }
 
-    private static func fetchOrCreateRecipient(_ version: RecipientVersion, serviceId: ServiceId?, phoneNumber: String?, tx: DBWriteTransaction) throws -> SignalRecipient.RowId? {
+    private static func fetchOrCreateRecipient(_ version: RecipientVersion, serviceId: ServiceId?, phoneNumber: String?, tx: DBWriteTransaction) throws -> Int64? {
         if let aci = serviceId as? Aci {
             let aciString = aci.serviceIdUppercaseString
             return try fetchOrCreateRecipient(version, aciString: aciString, tx: tx)
@@ -7049,7 +7565,7 @@ public class GRDBSchemaMigrator {
         return nil
     }
 
-    private static func createRecipient(_ version: RecipientVersion, aciString: String?, phoneNumber: String?, pniString: String?, tx: DBWriteTransaction) throws -> SignalRecipient.RowId {
+    private static func createRecipient(_ version: RecipientVersion, aciString: String?, phoneNumber: String?, pniString: String?, tx: DBWriteTransaction) throws -> Int64 {
         let emptyDevices: Data
         switch version {
         case .V1:
@@ -7072,11 +7588,11 @@ public class GRDBSchemaMigrator {
         return tx.database.lastInsertedRowID
     }
 
-    private static func fetchRecipientAciString(recipientId: SignalRecipient.RowId, tx: DBWriteTransaction) throws -> String? {
+    private static func fetchRecipientAciString(recipientId: Int64, tx: DBWriteTransaction) throws -> String? {
         return try String.fetchOne(tx.database, sql: "SELECT recipientUUID FROM model_SignalRecipient WHERE id = ?", arguments: [recipientId])
     }
 
-    private static func fetchRecipientUniqueId(recipientId: SignalRecipient.RowId, tx: DBWriteTransaction) throws -> String? {
+    private static func fetchRecipientUniqueId(recipientId: Int64, tx: DBWriteTransaction) throws -> String? {
         return try String.fetchOne(tx.database, sql: "SELECT uniqueId FROM model_SignalRecipient WHERE id = ?", arguments: [recipientId])
     }
 
@@ -7128,16 +7644,16 @@ public class GRDBSchemaMigrator {
         }
     }
 
-    private static func fetchOrCreateGroup(groupId: GroupIdForMigrationV1, tx: DBWriteTransaction) throws -> GroupRecord.RowId {
+    private static func fetchOrCreateGroup(groupId: GroupIdForMigrationV1, tx: DBWriteTransaction) throws -> Int64 {
         let db = tx.database
-        let rowId = try GroupRecord.RowId.fetchOne(db, sql: "SELECT rowId FROM GroupRecord WHERE groupId = ?", arguments: [groupId.rawValue])
+        let rowId = try Int64.fetchOne(db, sql: "SELECT rowId FROM GroupRecord WHERE groupId = ?", arguments: [groupId.rawValue])
         if let rowId {
             return rowId
         }
         return try createGroup(groupId: groupId, tx: tx)
     }
 
-    private static func createGroup(groupId: GroupIdForMigrationV1, tx: DBWriteTransaction) throws -> GroupRecord.RowId {
+    private static func createGroup(groupId: GroupIdForMigrationV1, tx: DBWriteTransaction) throws -> Int64 {
         try tx.database.execute(
             sql: "INSERT INTO GroupRecord (groupId) VALUES (?)",
             arguments: [groupId.rawValue],
@@ -8006,7 +8522,7 @@ public class GRDBSchemaMigrator {
         let serviceIdCollection = "kOWSProfileManager_UserUUIDWhitelistCollection"
         let phoneNumberCollection = "kOWSProfileManager_UserWhitelistCollection"
 
-        var recipientIds = Set<SignalRecipient.RowId>()
+        var recipientIds = Set<Int64>()
 
         let serviceIdStrings = try String.fetchAll(
             tx.database,
@@ -8456,21 +8972,6 @@ public class GRDBSchemaMigrator {
         )
     }
 
-    static func migrateGroupRefreshedAt(tx: DBWriteTransaction) throws {
-        let collection = "groupRefreshStore"
-        if BuildFlags.migrateGroupRefreshedAt {
-            try tx.database.execute(
-                sql: """
-                UPDATE "GroupRecord"
-                SET "refreshedAt" = CAST("keyvalue"."value" AS INTEGER)
-                FROM (SELECT "key", "value" FROM "keyvalue" WHERE "collection" = ?) "keyvalue"
-                WHERE lower(hex("GroupRecord"."groupId")) = "keyvalue"."key"
-                """,
-                arguments: [collection],
-            )
-        }
-    }
-
     static func migrateNotificationPreferences(tx: DBWriteTransaction) throws {
         // Move preferences related to notifications to a central store in
         // NotificationPreferencesManager using NewKeyValueStore.
@@ -8740,6 +9241,146 @@ public class GRDBSchemaMigrator {
         }
 
         StorageServiceOperation.recordPendingUpdates(updatedGroupV2MasterKeys: masterKeys, tx: tx)
+    }
+
+    static func addReaction(tx: DBWriteTransaction) throws {
+        let tableName = "Reaction"
+        try tx.database.create(table: tableName) {
+            $0.column("id", .integer).notNull().primaryKey(autoincrement: true)
+            $0.column("messageId", .integer).notNull()
+                .references("model_TSInteraction", column: "id", onDelete: .cascade, onUpdate: .cascade)
+            $0.column("reactorId", .integer).notNull()
+                .references("model_SignalRecipient", column: "id", onDelete: .restrict, onUpdate: .cascade)
+            $0.column("threadId", .integer).notNull()
+                .references("model_TSThread", column: "id", onDelete: .cascade, onUpdate: .cascade)
+            $0.column("emoji", .text).notNull()
+            $0.column("sentTimestamp", .integer).notNull()
+            $0.column("isRead", .boolean)
+        }
+        // For fetching unread reactions (and for the TSThread FOREIGN KEY).
+        try tx.database.create(
+            index: "Reaction_Unread",
+            on: tableName,
+            columns: ["threadId", "isRead", "messageId"],
+        )
+        // For the UNIQUE constraint (and for the TSInteraction FOREIGN KEY).
+        try tx.database.create(
+            index: "Reaction_Unique",
+            on: tableName,
+            columns: ["messageId", "reactorId"],
+            unique: true,
+        )
+        // For de-duping during decryption (and for the SignalRecipient FOREIGN KEY).
+        try tx.database.create(
+            index: "Reaction_Timestamp",
+            on: tableName,
+            columns: ["reactorId", "sentTimestamp"],
+        )
+    }
+
+    static func addReactionUniqueId(tx: DBWriteTransaction) throws {
+        let tableName = "ReactionUniqueId"
+        try tx.database.create(table: tableName) {
+            $0.column("id", .integer).notNull().primaryKey()
+                .references("Reaction", column: "id", onDelete: .cascade, onUpdate: .cascade)
+            $0.column("uniqueId", .text).notNull()
+        }
+    }
+
+    static func migrateReactions(tx: DBWriteTransaction) throws {
+        var messageUniqueIdToInteractionDetails = [String: (interactionId: Int64, isOutgoingMessage: Bool, threadId: Int64)?]()
+        let fetchInteraction = try tx.database.makeStatement(
+            sql: "SELECT id, recordType, uniqueThreadId FROM model_TSInteraction WHERE uniqueId = ?",
+        )
+        let fetchThreadId = try tx.database.makeStatement(
+            sql: "SELECT id FROM model_TSThread WHERE uniqueId = ?",
+        )
+        let insertReaction = try tx.database.makeStatement(
+            sql: "INSERT OR REPLACE INTO Reaction (id, messageId, reactorId, threadId, emoji, sentTimestamp, isRead) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        let insertReactionUniqueId = try tx.database.makeStatement(
+            sql: "INSERT INTO ReactionUniqueId (id, uniqueId) VALUES (?, ?)",
+        )
+        let cursor = try Row.fetchCursor(
+            tx.database,
+            sql: "SELECT id, uniqueId, emoji, reactorE164, reactorUUID, sentAtTimestamp, uniqueMessageId, read FROM model_OWSReaction ORDER BY id",
+        )
+        while let reaction = try cursor.next() {
+            let id = reaction[0] as Int64
+            let uniqueId = reaction[1] as String
+            let emoji = reaction[2] as String
+            let reactorE164 = reaction[3] as String?
+            let reactorUUID = reaction[4] as String?
+            let sentAtTimestamp = reaction[5] as Int64
+            let uniqueMessageId = reaction[6] as String
+            let read = reaction[7] as Bool
+
+            let reactorId = try fetchOrCreateRecipient(
+                .V2,
+                serviceId: Aci.parseFrom(aciString: reactorUUID),
+                phoneNumber: E164(reactorE164)?.stringValue,
+                tx: tx,
+            )
+            guard let reactorId else {
+                Logger.warn("skipping reaction with malformed reactor")
+                continue
+            }
+
+            let interactionId: Int64
+            let isOutgoingMessage: Bool
+            let threadId: Int64
+
+            if let interactionDetails = messageUniqueIdToInteractionDetails[uniqueMessageId] {
+                guard let interactionDetails else {
+                    // We've already looked this up and confirmed it doesn't exist.
+                    continue
+                }
+                interactionId = interactionDetails.interactionId
+                isOutgoingMessage = interactionDetails.isOutgoingMessage
+                threadId = interactionDetails.threadId
+            } else {
+                // If the cache gets large, reset it to limit memory consumption.
+                if messageUniqueIdToInteractionDetails.count >= 10_000 {
+                    messageUniqueIdToInteractionDetails = [:]
+                }
+                guard let interactionRow = try Row.fetchOne(fetchInteraction, arguments: [uniqueMessageId]) else {
+                    messageUniqueIdToInteractionDetails[uniqueMessageId] = .some(.none)
+                    continue
+                }
+                interactionId = interactionRow[0]
+                let recordType = interactionRow[1] as Int64
+                isOutgoingMessage = recordType == 21 || recordType == 68 || recordType == 79
+                let threadUniqueId = interactionRow[2] as String
+                guard let _threadId = try Int64.fetchOne(fetchThreadId, arguments: [threadUniqueId]) else {
+                    messageUniqueIdToInteractionDetails[uniqueMessageId] = .some(.none)
+                    continue
+                }
+                threadId = _threadId
+                messageUniqueIdToInteractionDetails[uniqueMessageId] = .some((
+                    interactionId: interactionId,
+                    isOutgoingMessage: isOutgoingMessage,
+                    threadId: threadId,
+                ))
+            }
+
+            try insertReaction.execute(arguments: [
+                id,
+                interactionId,
+                reactorId,
+                threadId,
+                emoji,
+                sentAtTimestamp,
+                isOutgoingMessage ? read : nil,
+            ])
+            if isOutgoingMessage, !read {
+                try insertReactionUniqueId.execute(arguments: [id, uniqueId])
+            }
+        }
+    }
+
+    static func dropOWSReaction(tx: DBWriteTransaction) throws {
+        let tableName = "model_OWSReaction"
+        try tx.database.drop(table: tableName)
     }
 
     static func dedupeSignalRecipients(tx: DBWriteTransaction) throws {

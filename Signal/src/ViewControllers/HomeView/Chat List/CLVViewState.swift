@@ -24,6 +24,7 @@ class CLVViewState {
 
     let containerView: ChatListContainerView
     let reminderViews: CLVReminderViews
+    let chatFolderPickerView = ChatListFolderPickerView()
     let backupDownloadProgressView: CLVBackupDownloadProgressView
     let backupExportProgressView: CLVBackupExportProgressView
     let localFileBackupRestoreProgressView: CLVLocalFileBackupRestoreProgressView
@@ -37,7 +38,12 @@ class CLVViewState {
 
     let chatListMode: ChatListMode
     var inboxFilter: InboxFilter?
+<<<<<<< HEAD
     var ivyChatFolderId: Data? // Ivy: the selected chat folder
+=======
+    /// The chat folder the inbox is filtered to, or `nil` for all chats.
+    var selectedChatFolderId: UUID?
+>>>>>>> upstream/8.40.0.2047
     var shouldBeUpdatingView = false
     var shouldFocusSearchOnAppear = false
     var isViewVisible = false
@@ -146,12 +152,28 @@ class CLVViewState {
         tableDataSource.configure(viewState: self)
     }
 
+    private var viewInfo = CLVViewInfo.empty
+    private var unreadCountsByChatFolder = [UUID: UInt]()
+
     func updateViewInfo(_ viewInfo: CLVViewInfo) {
+        self.viewInfo = viewInfo
         inboxFilter = viewInfo.inboxFilter
+        configureChatFolderPicker()
         settingsButtonCreator.updateState(
             hasInboxChats: viewInfo.inboxCount > 0,
-            hasArchivedChats: viewInfo.archiveCount > 0,
         )
+    }
+
+    func updateUnreadCountsByChatFolder(_ unreadCountsByChatFolder: [UUID: UInt]) {
+        self.unreadCountsByChatFolder = unreadCountsByChatFolder
+        configureChatFolderPicker()
+    }
+
+    private func configureChatFolderPicker() {
+        chatFolderPickerView.configure(state: ChatListFolderPickerState(
+            viewInfo: viewInfo,
+            unreadCountsByChatFolder: unreadCountsByChatFolder,
+        ))
     }
 }
 
@@ -176,7 +198,8 @@ extension ChatListViewController {
 
     // MARK: - Views
 
-    var tableView: CLVTableView { tableDataSource.tableView }
+    var tableView: UITableView { tableDataSource.tableView }
+    var clvTableView: CLVTableView { tableDataSource.tableView }
 
     var searchBar: UISearchBar { viewState.searchController.searchBar }
     var searchResultsController: ConversationSearchViewController { viewState.searchResultsController }
