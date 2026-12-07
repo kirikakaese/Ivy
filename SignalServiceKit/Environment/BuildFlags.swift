@@ -59,44 +59,38 @@ public enum BuildFlags {
     // expires. Then, delete all the code that's now dead.
     public static let decodeOldSenderKeys = true
 
-    // Turn this off 7 days after the last release without this change expires.
-    // Then, delete all the code that's now dead.
-    public static let migrateGroupRefreshedAt = true
-
     public enum KeyTransparency {
         public static let conservativeSelfCheck = build <= .internal
     }
 
-    public static let wifiAwareDeviceTransfer = true
-
     public enum ReleaseNotesChannel {
         public static let ignoreFetchDelay = build <= .internal
     }
-
-    public enum LocalFileBackups {
-        public static let archive = true
-        public static let restore = true
-        public static let settingsUI = true
-    }
-
-    static let hardDeleteGroupThreadsDuringRefresh = true
-
-    /// New notification settings. Don't enable until Storage Service is integrated
-    public static let improvedNotifications = true
 
     /// The new contact sharing picker, which can share signal contacts by ACI. We plan to turn this
     /// on after receive support has baked in prod for a bit so that more devices can handle the
     /// ACI share.
     public static let accountIdentifierSharingSend = build <= .internal
 
-    public static let phoneNumberlessCanLinkNewDevices = false
+    public static let phoneNumberlessCanLinkNewDevices = true
     public static let phoneNumberlessCanBeLinkedDevice = true
+    public static let phoneNumberlessCanSendQuickRestoreMessage = true
+    public static let phoneNumberlessCanReceiveQuickRestoreMessage = build <= .dev
 
     public static let phoneNumberlessRegistration = build <= .dev
 
-    public static let stickerReply = build <= .dev
+    public static let stickerReply = true
+    public static let stickerFavorites = true
+    public static let stickerPackHide = build <= .internal
 
-    public static let screenshotBlocking = build <= .internal
+    public static let chatFolders = true
+
+    public static let replyPrivatelySend = build <= .internal
+
+    public static let deleteForMeToast = build <= .internal
+
+    public static let groupDataDeletionReceive = build <= .internal
+    public static let groupDataDeletionSend = groupDataDeletionReceive && build <= .internal
 }
 
 // MARK: -
@@ -210,6 +204,18 @@ public enum DebugFlags {
         details: LocalizationNotNeeded("Calls will offer VP9 decode (overrides remote config)."),
     )
 
+    public static let callingEnableH265Encode = TestableFlag<Bool>(
+        false,
+        title: LocalizationNotNeeded("Enable H.265 Encode"),
+        details: LocalizationNotNeeded("Calls will offer H.265 encode (overrides remote config)."),
+    )
+
+    public static let callingEnableH265Decode = TestableFlag<Bool>(
+        false,
+        title: LocalizationNotNeeded("Enable H.265 Decode"),
+        details: LocalizationNotNeeded("Calls will offer H.265 decode (overrides remote config)."),
+    )
+
     public static let callingEnableSvc = TestableFlag(
         false,
         title: LocalizationNotNeeded("Enable SVC"),
@@ -220,11 +226,16 @@ public enum DebugFlags {
         callingUseTestSFU,
         callingStatsIntervalSecs,
         callingNeverRelay,
-        callingOverrideCodecs,
-        callingEnableVp9Encode,
-        callingEnableVp9Decode,
         callingEnableSvc,
         callingSvcMaxBitrateBps,
+    ]
+
+    /// Only take effect while `callingOverrideCodecs` is on.
+    public static let callingCodecOverrideFlags: [TestableFlag<Bool>] = [
+        callingEnableVp9Encode,
+        callingEnableVp9Decode,
+        callingEnableH265Encode,
+        callingEnableH265Decode,
     ]
 
     // MARK: - TestableFlag: Messaging

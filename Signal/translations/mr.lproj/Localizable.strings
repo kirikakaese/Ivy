@@ -10,6 +10,12 @@
 /* Label for forward button in media control panel */
 "ACCESSIBILITY_FORWARD_BUTTON_LABEL" = "फॉर्वर्ड करा";
 
+/* AX hint letting a user know this button sends a sticker */
+"ACCESSIBILITY_HINT_STICKER" = "हा स्टिकर पाठवतो";
+
+/* Accessibility label for a custom featured sticker of an analog clock. */
+"ACCESSIBILITY_LABEL_ANALOG_CLOCK_STICKER" = "काट्यांच्या घड्याळाचा स्टिकर";
+
 /* Accessibility label for attachment. */
 "ACCESSIBILITY_LABEL_ATTACHMENT" = "संलग्न";
 
@@ -21,6 +27,9 @@
 
 /* Accessibility label for contact. Embeds: {{ the contact name }}. */
 "ACCESSIBILITY_LABEL_CONTACT_FORMAT" = "%1$@ साठी संपर्क";
+
+/* Accessibility label for a custom featured sticker of a digital clock. */
+"ACCESSIBILITY_LABEL_DIGITAL_CLOCK_STICKER" = "डिजिटल घड्याळाचा स्टिकर";
 
 /* Accessibility label for media. */
 "ACCESSIBILITY_LABEL_MEDIA" = "मीडिया";
@@ -418,6 +427,9 @@
 /* Attachment error message for attachments without any data */
 "ATTACHMENT_ERROR_MISSING_DATA" = "संलग्न रिकामे आहे.";
 
+/* Attachment error message for video attachments that are too long to send. Embeds {{ the maximum duration, e.g. '15 minutes' }}. */
+"ATTACHMENT_ERROR_VIDEO_TOO_LONG_FORMAT" = "हा व्हिडिओ अति मोठा असल्याने पाठवता येणार नाही. तो %1$@ किंवा त्यापेक्षा छोटा करा.";
+
 /* Accessibility hint describing what you can do with the attachment button */
 "ATTACHMENT_HINT" = "पाठविण्यासाठी मिडिया निवडा";
 
@@ -508,8 +520,14 @@
 /* Accessibility label for the 'high/standard quality' dialog. */
 "ATTACHMENT_TOOL_BUTTON_MEDIA_QUALITY_ACCESSIBILITY_LABEL" = "मिडिया दर्जा";
 
+/* Accessibility label for the button that mutes a video being sent. */
+"ATTACHMENT_TOOL_BUTTON_MUTE_ACCESSIBILITY_LABEL" = "व्हिडिओ म्युट करा";
+
 /* Accessibility label for the 'pen' dialog. */
 "ATTACHMENT_TOOL_BUTTON_PEN_ACCESSIBILITY_LABEL" = "मीडिया काढा किंवा रेखाटा";
+
+/* Accessibility label for the button that unmutes a video being sent. */
+"ATTACHMENT_TOOL_BUTTON_UNMUTE_ACCESSIBILITY_LABEL" = "व्हिडिओ अनम्युट करा";
 
 /* Accessibility label for the 'view one' dialog. */
 "ATTACHMENT_TOOL_BUTTON_VIEW_ONE_ACCESSIBILITY_LABEL" = "एकदा पाहा";
@@ -546,6 +564,57 @@
 
 /* Title for sheet shown when tapping a voice message that has expired and is unavailable for download */
 "AUDIO_UNAVAILABLE_SHEET_TITLE" = "व्हॉईस संदेश उपलब्ध नाही";
+
+/* Accessibility label for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_FIELD_LABEL" = "ऑथेंटिकेटर ॲप कोड";
+
+/* Instructions for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_FOOTER" = "तुमच्या ऑथेंटिकेटर ॲपमधील 6-अंकी कोड प्रविष्ट करा.";
+
+/* Message for the error sheet shown when the TOTP code is wrong. */
+"AUTHENTICATOR_APP_CODE_INCORRECT_MESSAGE" = "तुम्ही तुमच्या Signal खात्यासाठीचा योग्य कोड प्रविष्ट केला असल्याची खात्री करा आणि पुन्हा प्रयत्न करा.";
+
+/* Title of the error sheet shown when the TOTP code is wrong. */
+"AUTHENTICATOR_APP_CODE_INCORRECT_TITLE" = "चुकीचा कोड";
+
+/* Title for screen where user confirms their TOTP code from their authenticator app. */
+"AUTHENTICATOR_APP_CODE_TITLE" = "तुमचा कोड प्रविष्ट करा";
+
+/* Explains why the user should name an authenticator app for two-factor authentication. */
+"AUTHENTICATOR_APP_NAME_FOOTER" = "या ऑथेंटिकेटर ॲपसाठी एक अनोखा आकडा निवडा ज्यामुळे ते नंतर ओळखायला तुम्हाला मदत होईल.";
+
+/* Title for the screen where the user names an authenticator app for two-factor authentication. */
+"AUTHENTICATOR_APP_NAME_TITLE" = "एक नाव निवडा";
+
+/* Description for step 2 of authenticator app setup */
+"AUTHENTICATOR_APP_SETUP_COPY_KEY_DESCRIPTION" = "किंवा तुम्ही स्वतःहून ते सेट करण्यासाठी ही की कॉपी करू शकता.";
+
+/* Body for the screen that explains how to setup an authenticator app. */
+"AUTHENTICATOR_APP_SETUP_DESCRIPTION" = "तुमचे ऑथेंटिकेटर ॲप सेट अप करण्यासाठी या पायऱ्या पाळा.";
+
+/* Button in step 2 of setup that opens authenticator app */
+"AUTHENTICATOR_APP_SETUP_OPEN_BUTTON" = "उघडा";
+
+/* Shown when the user taps to open the authenticator, but no installed app can handle it. */
+"AUTHENTICATOR_APP_SETUP_OPEN_FAILED" = "कोणतेही ऑथेंटिकेटर ॲप मिळाले नाही. एक इन्स्टॉल करा, किंवा सेट अप की तुमच्या ऑथेंटिकेटर ॲपमध्ये कॉपी करा.";
+
+/* Instructions for step 1 of authenticator setup. Embeds {{AUTHENTICATOR_APP_SETUP_STEP_1_LINK}}, which links to a list of authenticator apps. */
+"AUTHENTICATOR_APP_SETUP_STEP_1_BODY_FORMAT" = "तुमच्या डिव्हाईसवर विश्वासार्ह %1$@ इन्स्टॉल करा.";
+
+/* Linked text in step 1 of authenticator setup, embedded in AUTHENTICATOR_APP_SETUP_STEP_1_BODY_FORMAT. */
+"AUTHENTICATOR_APP_SETUP_STEP_1_LINK" = "ऑथेंटिकेटर ॲप";
+
+/* Instructions for step 2 of authenticator app setup. */
+"AUTHENTICATOR_APP_SETUP_STEP_2_BODY" = "तुमचे Signal खाते समाविष्ट करण्यासाठी खालचे बटण दाबून तुमचे ऑथेंटिकेटर ॲप उघडा.";
+
+/* Instructions for step 3 of authenticator app setup. */
+"AUTHENTICATOR_APP_SETUP_STEP_3_BODY" = "ऑथेंटिकेटर ॲपमध्ये तयार झालेला 6 अंकी कोड कॉपी करा आणि पुढे जात राहण्यासाठी इथे परत या.";
+
+/* Title for each step of authenticator app setup. Embeds {{step number}}. */
+"AUTHENTICATOR_APP_SETUP_STEP_TITLE_FORMAT" = "पायरी %1$@";
+
+/* Title for the screen that explains how to setup an authenticator app. */
+"AUTHENTICATOR_APP_SETUP_TITLE" = "ऑथेंटिकेटर ॲप";
 
 /* Text prompting the user to choose a color when editing their avatar */
 "AVATAR_EDIT_VIEW_CHOOSE_A_COLOR" = "रंग बदला";
@@ -1498,9 +1567,6 @@
 /* Label for the 'not now' button. */
 "BUTTON_NOT_NOW" = "आता नाही";
 
-/* Label for the 'okay' button. */
-"BUTTON_OKAY" = "ठीक आहे";
-
 /* Label for the 'previous' button. */
 "BUTTON_PREVIOUS" = "मागील";
 
@@ -2062,6 +2128,135 @@
 /* Tooltip highlighting the auto chat color option. */
 "CHAT_COLORS_AUTO_TOOLTIP" = "वॉलपेपरसोबत स्वयंचलितपणे रंग जुळवते";
 
+/* Button to choose chats to include in a chat folder. */
+"CHAT_FOLDERS_ADD_CHATS" = "चॅट्स समाविष्ट करा";
+
+/* Chat context menu action that opens the folder selection submenu. */
+"CHAT_FOLDERS_ADD_TO_FOLDER" = "फोल्डरमध्ये जोडा";
+
+/* Toast shown after adding a chat to a folder. Embeds {{ folder name }}. */
+"CHAT_FOLDERS_ADDED_TO_FOLDER_TOAST_FORMAT" = "\"%1$@\" मध्ये जोडले";
+
+/* Name of the default chat folder, which shows every chat. */
+"CHAT_FOLDERS_ALL_CHATS" = "सर्व चॅट्स";
+
+/* A type of chat a chat folder can include: every group chat. */
+"CHAT_FOLDERS_CHAT_TYPE_GROUPS" = "गट";
+
+/* A type of chat a chat folder can include: every 1:1 chat. */
+"CHAT_FOLDERS_CHAT_TYPE_INDIVIDUAL" = "1:1 चॅट्स";
+
+/* Header for the chat types that can be included in a chat folder. */
+"CHAT_FOLDERS_CHAT_TYPES_HEADER" = "चॅटचे प्रकार";
+
+/* Header of the chat context submenu for choosing a folder. */
+"CHAT_FOLDERS_CHOOSE_FOLDER" = "फोल्डर निवडा";
+
+/* Title for the screen that creates a new chat folder. */
+"CHAT_FOLDERS_CREATE_FOLDER_TITLE" = "एक फोल्डर तयार करा";
+
+/* Action that deletes a chat folder. */
+"CHAT_FOLDERS_DELETE_FOLDER" = "फोल्डर हटवा";
+
+/* Title of the confirmation shown before deleting a chat folder. */
+"CHAT_FOLDERS_DELETE_FOLDER_CONFIRMATION_TITLE" = "हा चॅट फोल्डर हटवायचा आहे?";
+
+/* Action that edits a chat folder. */
+"CHAT_FOLDERS_EDIT_FOLDER" = "फोल्डर संपादित करा";
+
+/* Title for the screen that edits an existing chat folder. */
+"CHAT_FOLDERS_EDIT_FOLDER_TITLE" = "फोल्डर संपादित करा";
+
+/* Button to choose chats to exclude from a chat folder. */
+"CHAT_FOLDERS_EXCLUDE_CHATS" = "चॅट्स वगळा";
+
+/* Footer for the list of chats excluded from a chat folder. */
+"CHAT_FOLDERS_EXCLUDED_CHATS_FOOTER" = "या फोल्डरमधून वगळावयाची चॅट्स समाविष्ट करा.";
+
+/* Header for the list of chats excluded from a chat folder, and the title of the screen that chooses them. */
+"CHAT_FOLDERS_EXCLUDED_CHATS_HEADER" = "अपवाद";
+
+/* Header for the name field when creating or editing a chat folder. */
+"CHAT_FOLDERS_FOLDER_NAME_HEADER" = "फोल्डरचे नाव";
+
+/* Placeholder for the name field when creating or editing a chat folder. */
+"CHAT_FOLDERS_FOLDER_NAME_PLACEHOLDER" = "फोल्डरचे नाव";
+
+/* All Chats context menu action to open chat folder settings. */
+"CHAT_FOLDERS_FOLDER_SETTINGS" = "फोल्डर सेटिंग्ज";
+
+/* Chat folder setting that shows muted chats in the folder. */
+"CHAT_FOLDERS_INCLUDE_MUTED" = "मूक केलेल्या चॅटचा समावेश करा";
+
+/* Footer for the list of chats included in a chat folder. */
+"CHAT_FOLDERS_INCLUDED_CHATS_FOOTER" = "या फोल्डरमध्ये समाविष्ट करण्यासाठी चॅट्स किंवा चॅट्सचे प्रकार जोडा.";
+
+/* Header for the list of chats included in a chat folder, and the title of the screen that chooses them. */
+"CHAT_FOLDERS_INCLUDED_CHATS_HEADER" = "समाविष्ट केलेली चॅट्स";
+
+/* Chat folder context menu action to mark every chat in the folder as read. */
+"CHAT_FOLDERS_MARK_ALL_READ" = "सर्व वाचले म्हणून चिन्हांकित करा";
+
+/* Header for additional chat folder settings. */
+"CHAT_FOLDERS_MORE_OPTIONS_HEADER" = "अधिक पर्याय";
+
+/* Chat folder context menu action to mute every chat in the folder. */
+"CHAT_FOLDERS_MUTE_ALL" = "सर्व निःशब्द करा";
+
+/* Chat folder setting that hides chats without unread messages. */
+"CHAT_FOLDERS_ONLY_UNREAD" = "फक्त न वाचलेली चॅट्स दाखवा";
+
+/* Footer for the chat folder setting that hides chats without unread messages. */
+"CHAT_FOLDERS_ONLY_UNREAD_FOOTER" = "फक्त न वाचलेले संदेश असणारे चॅट्स या फोल्डरमध्ये दिसतील.";
+
+/* Button in chat folder settings to add a suggested chat folder. */
+"CHAT_FOLDERS_SETTINGS_ADD_SUGGESTED_FOLDER" = "जोडा";
+
+/* Action in chat folder settings and the chat context menu to create a new chat folder. */
+"CHAT_FOLDERS_SETTINGS_CREATE_FOLDER" = "एक फोल्डर तयार करा";
+
+/* Description at the top of the chat folders settings screen. */
+"CHAT_FOLDERS_SETTINGS_DESCRIPTION" = "आपले चॅट्स फोल्डरमध्ये व्यवस्थित लावा आणि त्यांच्यादरम्यान आपल्या चॅट यादी वर पटकन स्विच करा.";
+
+/* Toast shown after adding a suggested chat folder. Embeds {{ folder name }}. */
+"CHAT_FOLDERS_SETTINGS_FOLDER_ADDED_TOAST_FORMAT" = "%1$@ फोल्डर जोडला";
+
+/* Header for the list of chat folders in chat folder settings. */
+"CHAT_FOLDERS_SETTINGS_FOLDERS_HEADER" = "फोल्डर्स";
+
+/* Header for the list of suggested chat folders in chat folder settings. */
+"CHAT_FOLDERS_SETTINGS_SUGGESTED_HEADER" = "सुचवलेले फोल्डर";
+
+/* Title for the chat folders settings screen. */
+"CHAT_FOLDERS_SETTINGS_TITLE" = "चॅट फोल्डर्स";
+
+/* Describes the suggested chat folder that shows group chats. */
+"CHAT_FOLDERS_SUGGESTED_GROUPS_DESCRIPTION" = "फक्त सामूहिक चॅट्स मधील संदेश";
+
+/* Name of the suggested chat folder that shows group chats. */
+"CHAT_FOLDERS_SUGGESTED_GROUPS_NAME" = "गट";
+
+/* Describes the suggested chat folder that shows 1:1 chats. */
+"CHAT_FOLDERS_SUGGESTED_INDIVIDUAL_CHATS_DESCRIPTION" = "फक्त थेट चॅट्स मधील संदेश";
+
+/* Name of the suggested chat folder that shows 1:1 chats. */
+"CHAT_FOLDERS_SUGGESTED_INDIVIDUAL_CHATS_NAME" = "1:1 चॅट्स";
+
+/* Describes the suggested chat folder that shows unread chats. */
+"CHAT_FOLDERS_SUGGESTED_UNREAD_DESCRIPTION" = "सर्व चॅट्स मधून न वाचलेले संदेश";
+
+/* Name of the suggested chat folder that shows unread chats. */
+"CHAT_FOLDERS_SUGGESTED_UNREAD_NAME" = "वाचले नाही";
+
+/* Chat folder context menu action to unmute every chat in the folder. */
+"CHAT_FOLDERS_UNMUTE_ALL" = "सर्व अनम्युट करा";
+
+/* Name shown for a chat folder whose name is empty. */
+"CHAT_FOLDERS_UNNAMED_FOLDER" = "निनावी फोल्डर";
+
+/* Unread count shown on a chat folder tab when it has more than 99 unread messages or chats. */
+"CHAT_FOLDERS_UNREAD_BADGE_OVERFLOW" = "९९+";
+
 /* Message shown in an action sheet when the user tries to cancel a backup. */
 "CHAT_LIST_BACKUP_PROGRESS_VIEW_BACKUP_CANCEL_CONFIRMATION_MESSAGE" = "तुमचा बॅकअप रद्द केल्याने तुमचा बॅकअप हटवला जाणार नाही. तुम्ही बॅकअप सेटिंग्जमधून कधीही तुमचा बॅकअप पुन्हा सुरु करू शकता.";
 
@@ -2581,6 +2776,9 @@
 /* Context menu button title */
 "CONTEXT_MENU_REPLY" = "प्रत्युत्तर द्या";
 
+/* Message menu action that opens a 1:1 chat with the author to reply to their group message. */
+"CONTEXT_MENU_REPLY_PRIVATELY" = "Reply Privately";
+
 /* Context menu button title */
 "CONTEXT_MENU_SAVE_MEDIA" = "जतन करा";
 
@@ -2731,18 +2929,6 @@
 /* Label for 'member label' action in conversation settings view. */
 "CONVERSATION_SETTINGS_MEMBER_TAG" = "सदस्य लेबल";
 
-/* label for 'always' option for mention notifications in conversation settings */
-"CONVERSATION_SETTINGS_MENTION_MODE_AlWAYS" = "नेहमी सूचित करा";
-
-/* label for 'never' option for mention notifications in conversation settings */
-"CONVERSATION_SETTINGS_MENTION_MODE_NEVER" = "मूक केलेले असताना अधिसूचित करू नका";
-
-/* Title of the 'mention notification mode' action sheet. */
-"CONVERSATION_SETTINGS_MENTION_NOTIFICATION_MODE_ACTION_SHEET_TITLE" = "मूक केलेल्या चॅट्समध्ये आपला उल्लेख केल्यानंतर अधिसूचना प्राप्त करायच्या?";
-
-/* label for 'mentions' cell in conversation settings */
-"CONVERSATION_SETTINGS_MENTIONS_LABEL" = "उल्लेख";
-
 /* Button to message the chat */
 "CONVERSATION_SETTINGS_MESSAGE_BUTTON" = "संदेश";
 
@@ -2800,8 +2986,29 @@
 /* Label for 'permissions' action in conversation settings view. */
 "CONVERSATION_SETTINGS_PERMISSIONS" = "परवानग्या";
 
+/* Button that removes a member from a group and deletes the group's messages from their device. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_BUTTON" = "Remove and Delete Messages";
+
+/* Description in the confirmation alert shown before removing a member from a group and deleting the group's messages from their device. Embeds {{ group name }}. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_DESCRIPTION_FORMAT" = "This will delete all messages, call logs, stories, and the member list from “%1$@” on their device. The group name and who removed them will remain.";
+
+/* Title for the confirmation alert shown before removing a member from a group and deleting the group's messages from their device. Embeds {{ member name }}. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_TITLE_FORMAT" = "Remove “%1$@” and delete group messages from their device?";
+
+/* Shown when a group admin tries to remove a member and delete the group's messages from their device, but the member's devices don't support it. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_UNAVAILABLE" = "Delete messages is not available for this user.";
+
+/* Button that removes a member from a group without deleting the group's messages from their device, shown when their devices don't support deleting them. */
+"CONVERSATION_SETTINGS_REMOVE_AND_DELETE_MESSAGES_UNAVAILABLE_REMOVE_BUTTON" = "Remove Anyway";
+
 /* Label for 'remove from group' button in conversation settings view. */
 "CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_BUTTON" = "ग्रुपमधून काढून टाका";
+
+/* Description in the 'remove from group' confirmation alert. */
+"CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_DESCRIPTION" = "They will be notified that you removed them from the group.";
+
+/* Button in the 'remove from group' confirmation alert that removes the member without deleting their group messages. */
+"CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_REMOVE_BUTTON" = "Remove";
 
 /* Format for title for 'remove from group' confirmation alert. Embeds {user to remove from the group}. */
 "CONVERSATION_SETTINGS_REMOVE_FROM_GROUP_TITLE_FORMAT" = "%1$@ ला ग्रुपमधून काढून टाकायचे?";
@@ -3112,6 +3319,15 @@
 /* Toast message confirming the system contact was deleted. Embeds {{The name of the user who was deleted.}}. */
 "DELETE_CONTACT_CONFIRMATION_TOAST" = "%1$@ ना आपल्या संपर्कांमधून हटवले आणि काढून टाकले.";
 
+/* Message for a sheet confirming that the user, as a group admin, wants to delete messages for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_ADMIN_MESSAGE" = "गट सदस्यांना तुम्ही हे संदेश हटवून टाकल्याचे दिसेल.";
+
+/* Message for a sheet confirming that the user wants to delete their message for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_MESSAGE" = "हा संदेश चॅटमधील सर्वांसाठी हटवला जाईल. तुम्ही हा संदेश हटवलात हे त्यांना पाहता येईल.";
+
+/* Title for a sheet confirming that the user wants to delete messages for everyone. */
+"DELETE_FOR_EVERYONE_CONFIRMATION_SHEET_TITLE" = "सर्वांसाठी हटवायचा?";
+
 /* Title for an action sheet button explaining that a message will be deleted. */
 "DELETE_FOR_ME_NOTE_TO_SELF_ACTION_SHEET_BUTTON_TITLE" = "हटवा";
 
@@ -3124,6 +3340,12 @@
 /* Text indicating the message was remotely deleted by an admin. Embeds {{admin display name}} */
 "DELETED_BY_ADMIN" = "ॲडमिन %1$@ यांनी हा संदेश हटवला";
 
+/* Title for a button in a toast shown after the user deletes messages for themselves only. */
+"DELETED_FOR_ME_TOAST_DELETE_FOR_EVERYONE_BUTTON_TITLE" = "सर्वांसाठी हटवा";
+
+/* Text for a toast shown after the user deletes messages for themselves only. */
+"DELETED_FOR_ME_TOAST_TEXT" = "माझ्यासाठी हटवले.";
+
 /* Text indicating the message was remotely deleted by its author. Embeds {{ author name }} */
 "DELETED_THIS_MESSAGE" = "%1$@ यांनी हा संदेश हटवला";
 
@@ -3132,12 +3354,6 @@
 
 /* Notification warning the user that they have been de-registered. */
 "DEREGISTRATION_NOTIFICATION" = "आपण या डिव्हाइसवर Signal मधून लॉग आऊट झालेला आहात.";
-
-/* Button that lets users re-register using the same phone number. */
-"DEREGISTRATION_REREGISTER_BUTTON" = "पुनर्नोंदणी";
-
-/* Title for prompt that lets users re-register using the same phone number. */
-"DEREGISTRATION_REREGISTER_PROMPT_TITLE" = "हा फोन नंबर पुन्हा नोंदवायचा का?";
 
 /* Label warning the user that they have been de-registered. */
 "DEREGISTRATION_WARNING" = "हे डिव्हाइस यापुढे नोंदणीकृत राहणार नाही. असे होण्याचे कारण आपण आपला फोन नंबर Signal सह वेगळ्या डिव्हाइसवर नोंदणीकृत केला आहे.";
@@ -3202,18 +3418,6 @@
 /* The title for the device transfer 'choice' view 'transfer' option when linking a device */
 "DEVICE_TRANSFER_CHOICE_TRANSFER_LINKED_TITLE" = "इतर iPad वरून स्थानांतरित करा";
 
-/* An error indicating that the other device closed signal mid-transfer and it could not complete */
-"DEVICE_TRANSFER_ERROR_BACKGROUNDED" = "हस्तांतरण पूर्ण होऊ शकले नाही. दोन्ही डिव्हाइसेसवर Signal उघडलेले असल्याची खात्री करा आणि पुन्हा प्रयत्न करा.";
-
-/* An error indicating that something went wrong with the transfer and it could not complete */
-"DEVICE_TRANSFER_ERROR_GENERIC" = "हस्तांतरण पूर्ण होऊ शकले नाही. आपले डिव्हाइसेस एकमेंकांच्या जवळ असल्याची खात्री करा आणि पुन्हा प्रयत्न करा.";
-
-/* An error indicating that the user does not have enough free space on their device to complete the transfer */
-"DEVICE_TRANSFER_ERROR_NOT_ENOUGH_SPACE" = "स्थानांतरण पूर्ण करण्यासाठी पुरेशी मोकळी जागा नाही";
-
-/* An error indicating the user must update their device before trying to transfer. */
-"DEVICE_TRANSFER_ERROR_UNSUPPORTED_VERSION" = "Signal च्या नवीनतम आवृत्ती वर अद्यतनित करा आणि पुन्हा प्रयत्न करा";
-
 /* Body of the device transfer screen for pairing a new device, from the new device */
 "DEVICE_TRANSFER_PAIR_NEW_DEVICE_MESSAGE" = "तुमचे खाते हस्तांतरित करण्यासाठी, हा डिव्हाईस तुमच्या जुन्या डिव्हाईसशी पेअर करा";
 
@@ -3225,12 +3429,6 @@
 
 /* Title of the device transfer screen for pairing a new device, from the old device */
 "DEVICE_TRANSFER_PAIR_OLD_DEVICE_TITLE" = "तुमच्या जुन्या डिव्हाईसशी पेअर करा";
-
-/* The explanation on the view that shows receiving progress */
-"DEVICE_TRANSFER_RECEIVING_EXPLANATION" = "दोन्ही डिव्हाईस ऐकमेकांच्या जवळ ठेवा. कुठलाही डिव्हाईस बंद करू नका आणि Signal उघडे ठेवा. स्थानांतरण हे एंड-टू-एंड एन्क्रिप्टेड असतात.";
-
-/* The title on the view that shows receiving progress */
-"DEVICE_TRANSFER_RECEIVING_TITLE" = "डेटा प्राप्त करत आहे";
 
 /* Description in the progress view displayed during device transfer finalization. */
 "DEVICE_TRANSFER_STATUS_DEVICE_FINISHING" = "हस्तांतरण अंतिम टप्प्यात आहे...";
@@ -3850,6 +4048,24 @@
 /* Description for error sheet that says the user can no longer take this action because the group has ended. */
 "END_GROUP_ACTION_ERROR" = "गट बंद केल्यामुळे ही कृती अनुपलब्ध आहे.";
 
+/* Button that ends a group and deletes its messages for all members. */
+"END_GROUP_AND_DELETE_MESSAGES_BUTTON" = "End Group and Delete Messages";
+
+/* Description in the confirmation before ending a group and deleting its messages for all members. */
+"END_GROUP_AND_DELETE_MESSAGES_DESCRIPTION" = "This will remove the group’s messages, call logs, stories, and member list for all members. The group name and who ended the group will remain.";
+
+/* Title of the confirmation before ending a group and deleting its messages for all members. Embeds {{ group name }}. */
+"END_GROUP_AND_DELETE_MESSAGES_TITLE_FORMAT" = "End “%1$@” and delete the group messages for everybody?";
+
+/* Button that ends a group and deletes its messages for the members whose devices support it. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_CONTINUE_BUTTON" = "Delete Messages Anyway";
+
+/* Description in the sheet listing group members whose devices can't delete the group's messages. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_DESCRIPTION" = "Delete messages is not available for some group members. Delete messages for everybody else?";
+
+/* Title of the sheet listing group members whose devices can't delete the group's messages. */
+"END_GROUP_AND_DELETE_MESSAGES_UNSUPPORTED_MEMBERS_TITLE" = "Some members cannot delete messages";
+
 /* Label for a banner in group settings indicating that the group has been ended */
 "END_GROUP_BANNER_LABEL" = "हा गट बंद झाला आहे.";
 
@@ -3870,6 +4086,9 @@
 
 /* End group confirmation title for a specific group. Embeds {{ group name }} */
 "END_GROUP_LABEL_SPECIFIC" = "\"%1$@\" बंद करायचा?";
+
+/* Description in the sheet that offers to end a group, with or without deleting its messages. */
+"END_GROUP_WITH_DELETE_OPTION_DESCRIPTION" = "Members will no longer be able to send messages or start calls in the group. They will be notified that you ended the group.";
 
 /* Label explaining that an entered 'Recovery Key' is incorrect. */
 "ENTER_ACCOUNT_ENTROPY_POOL_VIEW_INCORRECT_AEP_LABEL" = "चुकीची रीकव्हरी की";
@@ -4624,6 +4843,9 @@
 /* Message indicating that the local user was removed from the group by an unknown user. */
 "GROUP_LOCAL_USER_REMOVED_BY_UNKNOWN_USER" = "आपणांस ग्रुपमधून काढून टाकले होते.";
 
+/* Message indicating that the local user was removed from the group by another user, who also deleted the group's messages from the local user's device. Embeds {{remote user name}}. */
+"GROUP_LOCAL_USER_REMOVED_WITH_DATA_DELETION_BY_REMOTE_USER_FORMAT" = "%1$@ यांनी तुम्हाला काढून टाकले आणि तुमच्या डिव्हाईसवरील गट संदेश हटवले.";
+
 /* Message indicating that the local user's request to join the group was approved. */
 "GROUP_LOCAL_USER_REQUEST_APPROVED" = "गटात सामील हाेण्याची आपली विनंती मान्य झाली.";
 
@@ -4711,6 +4933,9 @@
 /* Title for the group name view. */
 "GROUP_NAME_VIEW_TITLE" = "गट नाव";
 
+/* Bottom bar label for group chats the local user is not a member of */
+"GROUP_NOT_MEMBER_BOTTOM_PANEL_LABEL" = "तुम्ही या गटात संदेश पाठवू शकत नाही कारण तुम्ही सदस्य नाही.";
+
 /* Message indicating that a remote user has accepted their invite. Embeds {{remote user name}}. */
 "GROUP_REMOTE_USER_ACCEPTED_INVITE_FORMAT" = "%1$@ ने गटाचे निमंत्रण स्वीकारले.";
 
@@ -4771,6 +4996,12 @@
 /* Message indicating that the remote user was removed from the group. Embeds {{ %1$@ user who removed the user, %2$@ user who was removed}}. */
 "GROUP_REMOTE_USER_REMOVED_FROM_GROUP_BY_REMOTE_USER_FORMAT" = "%1$@ ने %2$@ ला काढून टाकले.";
 
+/* Message shown to group admins indicating that the local user removed a remote user from the group and deleted the group's messages from that user's device. Embeds {{remote user name}}. */
+"GROUP_REMOTE_USER_REMOVED_WITH_DATA_DELETION_BY_LOCAL_USER_FORMAT" = "You removed %1$@ and erased the group messages on their device.";
+
+/* Message shown to group admins indicating that a remote user removed another remote user from the group and deleted the group's messages from that user's device. Embeds {{ %1$@ user who removed the user, %2$@ user who was removed}}. */
+"GROUP_REMOTE_USER_REMOVED_WITH_DATA_DELETION_BY_REMOTE_USER_FORMAT" = "%1$@ removed %2$@ and erased the group messages on their device.";
+
 /* Message indicating that a remote user's request to join the group was approved by the local user. Embeds {{requesting user name}}. */
 "GROUP_REMOTE_USER_REQUEST_APPROVED_BY_LOCAL_USER_FORMAT" = "%1$@ कडून गटात सामील होण्याची विनंतीला आपण मान्यता दिली.";
 
@@ -4813,6 +5044,9 @@
 /* The title for the 'group requests and invites' view. */
 "GROUP_REQUESTS_AND_INVITES_VIEW_TITLE" = "विनंत्या आणि आमंत्रणे";
 
+/* Label for a banner in group settings shown when the local user is not a member of the group */
+"GROUP_SETTINGS_NOT_MEMBER_BANNER_LABEL" = "तुम्ही या गटाचे सदस्य नाही";
+
 /* Name for a group story on the stories list. Embeds {author's name}, {group name} */
 "GROUP_STORY_NAME_FORMAT" = "%1$@ पासून %2$@पर्यंत";
 
@@ -4845,6 +5079,12 @@
 
 /* Error indicating a send failure due to the group being terminated. */
 "GROUP_TERMINATED_MESSAGE_SEND_ERROR" = "तुम्ही संदेश पाठवू शकत नाही कारण हा गट बंद झाला आहे.";
+
+/* Message indicating that the group was terminated by the local user, who also deleted the group's messages. */
+"GROUP_TERMINATED_WITH_DATA_DELETION_BY_LOCAL_USER" = "You ended the group and deleted the group messages.";
+
+/* Message indicating that the group was terminated by a remote user, who also deleted the group's messages from the local user's device. Embeds {{ user who terminated the group }}. */
+"GROUP_TERMINATED_WITH_DATA_DELETION_BY_OTHER_USER" = "%1$@ ended the group and deleted the group messages.";
 
 /* Info message indicating that the group was updated by an unknown user. */
 "GROUP_UPDATED" = "गट अद्यतनित.";
@@ -5008,6 +5248,15 @@
 /* An explanation of why the user cannot be removed on a linked device. */
 "HIDE_RECIPIENT_IMPOSSIBLE_BECAUSE_SYSTEM_CONTACT_ACTION_SHEET_EXPLANATION" = "या व्यक्तीला आपल्या फोनच्या संपर्कात जतन केले. आपल्या फोन वरील आपल्या संपर्कातून त्यांना हटवा आणि पुन्हा प्रयत्न करा.";
 
+/* Displayed on Calls tab when the screen is large (eg iPad) and is split into two columns and nothing is selected. */
+"HOME_CALLS_TAB_PLACEHOLDER" = "नवीन व्हॉईस किंवा व्हिडिओ कॉल सुरु करण्यासाठी %1$@ वर टॅप करा.";
+
+/* Displayed on Chats tab when the screen is large (eg iPad) and is split into two columns and no chat is selected. */
+"HOME_CHATS_TAB_PLACEHOLDER" = "संदेश पाठवणे सुरु करण्यासाठी एक चॅट निवडा किंवा %1$@ वर टॅप करा.";
+
+/* Displayed on Stories tab when screen is large (eg iPad) and is split into two columns. */
+"HOME_STORIES_TAB_PLACEHOLDER" = "कथा पाहण्यासाठी टॅप करा.";
+
 /* Label for 'archived conversations' button. */
 "HOME_VIEW_ARCHIVED_CONVERSATIONS" = "आर्काईव्ह केलेले चॅट्स";
 
@@ -5052,6 +5301,9 @@
 
 /* Title for the conversation list's backup subscription not found locally context menu action. */
 "HOME_VIEW_TITLE_BACKUP_SUBSCRIPTION_NOT_FOUND_LOCALLY" = "बॅकअप सदस्यत्व सापडले नाही";
+
+/* Title for the 'donate' action in the context menu of the settings button on home view tabs. */
+"HOME_VIEW_TITLE_DONATE" = "देणगी द्या";
 
 /* Title for the conversation list's failed to backup context menu action. */
 "HOME_VIEW_TITLE_FAILED_TO_BACKUP" = "बॅकअप घेता आला नाही";
@@ -5534,7 +5786,10 @@
 "LINKED_DEVICES_TITLE" = "लिंक केलेले डिव्हाईस";
 
 /* Alert Title */
-"LINKING_DEVICE_FAILED_TITLE" = "डिव्हाईस लिंक करणे अयशस्वी";
+"LINKING_DEVICE_FAILED_TITLE" = "डिव्हाईस लिंक करता आला नाही";
+
+/* Shown when trying to link a device to an account but that device is out of date and must first update its version of Signal. */
+"LINKING_DEVICE_OUT_OF_DATE" = "तुमच्या दुसऱ्या डिव्हाईसवर Signalची जुनी आवृत्ती सुरु आहे. लिंक करण्यापूर्वी तुम्हाला त्या डिव्हाईसवर Signal अद्ययावत करावे लागेल.";
 
 /* Progress label when the message loading has nearly completed during the device linking process */
 "LINKING_SYNCING_FINALIZING" = "संदेश हस्तांतरण पूर्ण होत आहे...";
@@ -5770,6 +6025,9 @@
 /* Accessibility prefix for member labels. */
 "MEMBER_LABEL_AX_PREFIX" = "सदस्य लेबल: ";
 
+/* Accessibility label for the button that clears the member label text and emoji. */
+"MEMBER_LABEL_CLEAR_BUTTON_ACCESSIBILITY_LABEL" = "लेबल साफ करा";
+
 /* Button label on action sheet when attempting to change the group attributes access to 'administrator' and then continue */
 "MEMBER_LABEL_CLEAR_CHANGE_PERMISSION_CONTINUE" = "अनुमती बदला";
 
@@ -5781,6 +6039,9 @@
 
 /* Text for a button to set a member label */
 "MEMBER_LABEL_EDIT" = "तुमचे लेबल संपादित करा";
+
+/* Accessibility label for the button that chooses an emoji for a member label. */
+"MEMBER_LABEL_EMOJI_BUTTON_ACCESSIBILITY_LABEL" = "इमोजी निवडा";
 
 /* Error indicating member label could not save. */
 "MEMBER_LABEL_FAIL_TO_SAVE" = "सदस्य लेबल जतन करता आले नाही";
@@ -5821,17 +6082,11 @@
 /* Title for a view where users can edit and preview their member label. */
 "MEMBER_LABEL_VIEW_TITLE" = "सदस्य लेबल";
 
-/* A one-time confirmation that you, as an admin, want to delete for everyone */
-"MESSAGE_ACTION_ADMIN_DELETE_FOR_EVERYONE_CONFIRMATION" = "गट सदस्यांना Signalच्या नवीन आवृत्तीवर तुम्ही हे संदेश हटवल्याचे दिसेल.";
-
 /* Action sheet button title */
 "MESSAGE_ACTION_COPY_TEXT" = "संदेश मजकूर कॉपी करा";
 
 /* The title for the action that deletes a message for all users in the conversation. */
 "MESSAGE_ACTION_DELETE_FOR_EVERYONE" = "सर्वांसाठी हटवा";
-
-/* A one-time confirmation that you want to delete for everyone */
-"MESSAGE_ACTION_DELETE_FOR_EVERYONE_CONFIRMATION" = "Signal च्या अलिकडील आवृत्तीवर असल्यास हा संदेश चॅटमधील प्रत्येकासाठी हटवला जाईल. आपण संदेश हटवला हे पाहण्यात ते सक्षम हाेतील.";
 
 /* The title for the action sheet asking who the user wants to delete the message for. */
 "MESSAGE_ACTION_DELETE_FOR_TITLE" = "हा संदेश आपण कुणासाठी हटवू इच्छिता?";
@@ -6739,6 +6994,33 @@
 /* Title of the 'onboarding splash' view. */
 "ONBOARDING_SPLASH_TITLE" = "गोपनीयता आपल्या सोबत न्या.\nप्रत्येक संदेशामध्ये आपण स्वतः रहा.";
 
+/* Description for the screen asking the user to enter the 6-digit code from their authenticator app during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_AUTHENTICATOR_CODE_BODY" = "पुढे जाण्यासाठी, तुमच्या ऑथेंटिकेटर ॲपमधील 6 अंकी कोड प्रविष्ट करा.";
+
+/* Accessibility label for the field where the user enters the code from their authenticator app */
+"ONBOARDING_TWO_FACTOR_AUTH_AUTHENTICATOR_CODE_FIELD_LABEL" = "ऑथेंटिकेटर ॲप कोड";
+
+/* Subtitle for action to verify with an authenticator as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_AUTHENTICATOR_APP_BODY" = "तुमच्या ऑथेंटिकेटर ॲपने तयार केलेला एक वेळचा कोड प्रविष्ट करा.";
+
+/* Title for action to verify with an authenticator as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_AUTHENTICATOR_APP_TITLE" = "ऑथेंटिकेटर ॲप";
+
+/* Description for the 2fa screens shown during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_BODY" = "तुमच्या खात्याची पडताळणी करण्यासाठी खालीलपैकी एक पद्धत निवडा.";
+
+/* Subtitle for action to verify with a passkey as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_PASSKEY_BODY" = "तुम्ही जतन केलली बायोमेट्रिक किंवा FIDO2 पासकी वापरण्यासाठी टॅप करा";
+
+/* Title for action to verify with a passkey as a 2fa method. */
+"ONBOARDING_TWO_FACTOR_AUTH_METHOD_PASSKEY_TITLE" = "पासकी";
+
+/* Description for the screen asking the user to verify their account with a passkey during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_PASSKEY_BODY" = "चालू ठेवण्यासाठी, तुमच्या पासकीने तुमच्या खात्याची पडताळणी करा.";
+
+/* Title for the 2fa screens shown during registration. */
+"ONBOARDING_TWO_FACTOR_AUTH_TITLE" = "दुहेरी अधिस्वीकृती";
+
 /* Label for the link that lets users change their phone number in the onboarding views. */
 "ONBOARDING_VERIFICATION_BACK_LINK" = "चुकीचा नंबर?";
 
@@ -6823,17 +7105,29 @@
 /* Title of prompt notifying registration without restore completed on the new device. */
 "OUTGOING_DEVICE_REGISTRATION_COMPLETE_TITLE" = "नोंदणी पूर्ण झाली";
 
-/* Body of prompt notifying restore failed. */
-"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_BODY" = "दुसऱ्या डिव्हाईसमधील रीस्टोर संदेशात अवैध किंवा कालबाह्य माहिती होती.  कृपया पुन्हा प्रयत्न करा.";
+/* Body of prompt notifying connection failure during restore. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_CONNECTION_BODY" = "Signal couldn’t connect to your other device. Check your connection and try again.";
 
-/* Title of prompt notifying restore failed. */
-"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_TITLE" = "रीस्टोर अपयशी ठरले";
+/* Title of prompt notifying connection failure during restore. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_CONNECTION_TITLE" = "Couldn’t Connect";
+
+/* Body of prompt notifying restore failed. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_RESTORE_BODY" = "Your Signal account couldn’t be transferred.";
+
+/* Title of prompt notifying transfer failed. */
+"OUTGOING_DEVICE_REGISTRATION_FAILED_TRANSFER_TITLE" = "Couldn’t Transfer";
 
 /* Body of prompt notifying restore failed for unknown reasons. */
 "OUTGOING_DEVICE_REGISTRATION_UNKNOWN_ERROR_BODY" = "अज्ञात त्रुटी, कृपया पुन्हा प्रयत्न करा.";
 
 /* Title of prompt notifying restore failed for unknown reasons. */
 "OUTGOING_DEVICE_REGISTRATION_UNKNOWN_ERROR_TITLE" = "अज्ञात त्रुटी";
+
+/* Body of prompt notifying that Signal is out of date on the other device. */
+"OUTGOING_DEVICE_REGISTRATION_UPDATE_OTHER_DEVICE" = "Your other device is running an old version of Signal. You need to update Signal on that device before you can transfer.";
+
+/* Body of prompt notifying that Signal is out of date on this device. */
+"OUTGOING_DEVICE_REGISTRATION_UPDATE_THIS_DEVICE" = "This device is running an old version of Signal. You need to update Signal on this device before you can transfer.";
 
 /* Action button to backup before continuing. */
 "OUTGOING_DEVICE_RESTORE_BACKUP_PROMPT_BACKUP_ACTION" = "आता बॅकअप करा";
@@ -6915,6 +7209,27 @@
 
 /* Title for sheet shown when tapping oversized text that has expired and is unavailable for download */
 "OVERSIZE_TEXT_UNAVAILABLE_SHEET_TITLE" = "पूर्ण संदेश उपलब्ध नाही";
+
+/* Description introducing passkeys. Followed by a 'Learn more' link. */
+"PASSKEY_EDUCATION_BODY" = "पासकीज् वापरून तुम्ही सहज तुमच्या खात्यामध्ये एका दुसऱ्या स्वरूपाची संरक्षित अधिस्वीकृती समाविष्ट करू शकता. पासकीज् तुमच्या डिव्हाईसचे बायोमेट्रिक्स किंवा एक सुसंगत FIDO2 सुरक्षा की वापरू शकतात.";
+
+/* Bullet point explaining that passkeys can be added or removed. */
+"PASSKEY_EDUCATION_BULLET_MANAGE" = "कोणत्याही वेळी पासकीज् समाविष्ट करा किंवा हटवा.";
+
+/* Bullet point explaining that a passkey can be given a name. */
+"PASSKEY_EDUCATION_BULLET_NAME" = "तुमची पासकी ओळखता यावी म्हणून तिला तुमच्या आवडीचे नाव द्या";
+
+/* Bullet point explaining where a passkey is stored. */
+"PASSKEY_EDUCATION_BULLET_STORAGE" = "तुमची पासकी जतन करून ठेवण्यासाठी तुमच्या डिव्हाईसचे बायोमेट्रिक्स किंवा एक सुसंगत FIDO2 सुरक्षा की वापरा";
+
+/* Link at the end of the view introducing passkeys. */
+"PASSKEY_EDUCATION_LEARN_MORE" = "अधिक जाणा";
+
+/* Button on a view introducing passkeys that starts setting up a passkey. */
+"PASSKEY_EDUCATION_SET_UP_BUTTON" = "पासकी सेट अप करा";
+
+/* Title for a view introducing passkeys. */
+"PASSKEY_EDUCATION_TITLE" = "पासकीज्";
 
 /* The name of the Signal app, used as the title for an entry in a user's password manager for their Signal Recovery Key. Should be localized with the same value as the app's name in the iOS App Store. */
 "PASSWORD_MANAGER_SIGNAL_APP_NAME" = "Signal - खासगी मेसेंजर";
@@ -7702,6 +8017,9 @@
 /* Button that lets user mark another user's identity as verified. */
 "PRIVACY_VERIFY_BUTTON" = "सत्यापित म्हणून चिन्हांकित";
 
+/* Toast shown in a group chat when the author of a message does not support receiving private replies. */
+"PRIVATE_REPLY_RECIPIENT_UNSUPPORTED" = "This person is on a version of Signal that does not support private replies";
+
 /* Button to add a new viewer on the 'private story settings' view */
 "PRIVATE_STORY_SETTINGS_ADD_VIEWER_BUTTON" = "दर्शक जोडा";
 
@@ -7873,17 +8191,20 @@
 /* Message for an action sheet telling users how to use quick restore, when trying to open an external quick restore URL. */
 "QUICK_RESTORE_URL_OPENED_ACTION_SHEET_EXTERNAL_URL_MESSAGE" = "हे खाते नवीन डिव्हाईसवर हस्तांतरण करण्यासाठी, \"चालू ठेवा\"वर टॅप करा आणि Signal कॅमेऱ्याने QR कोड स्कॅन करा. Signal वरून थेट येणारे QR कोड्सच स्कॅन कराल याची खात्री करा.";
 
-/* Label to show above a sticker used to reply to a message */
-"QUOTE_REPLY_STICKER" = "प्रत्युत्तर द्या";
-
 /* Accessibility label stating the author of the message to which you are replying. Embeds: {{ the author of the message to which you are replying }} {{ original message }}. */
 "QUOTED_REPLY_ACCESSIBILITY_LABEL_FORMAT" = "%1$@ ला उत्तर देत आहे. %2$@";
+
+/* Header of a quoted message in a private reply, a 1:1 reply to a message from a group. Embeds {{ %1$@ the quoted message's author name, or 'You' }} and {{ %2$@ the name of the group the quoted message is from }}. */
+"QUOTED_REPLY_AUTHOR_AND_GROUP_FORMAT" = "%1$@ · %2$@";
 
 /* Indicates the author of a quoted message. Embeds {{the author's name or phone number}}. */
 "QUOTED_REPLY_AUTHOR_INDICATOR_FORMAT" = "%1$@";
 
 /* Footer label that appears below quoted messages when the quoted content was not derived locally. When the local user doesn't have a copy of the message being quoted, e.g. if it had since been deleted, we instead show the content specified by the sender. */
 "QUOTED_REPLY_CONTENT_FROM_REMOTE_SOURCE" = "मूळ संदेश सापडला नाही.";
+
+/* Footer label below a quoted message in a private reply (a 1:1 reply to a message from a group), and toast shown when tapping it, when neither the original message nor its group is on this device. */
+"QUOTED_REPLY_ORIGINAL_MESSAGE_AND_GROUP_NOT_FOUND" = "Original message and group not found.";
 
 /* Toast alert text shown when tapping on a quoted message which we cannot scroll to because the local copy of the message was since deleted. */
 "QUOTED_REPLY_ORIGINAL_MESSAGE_DELETED" = "मूळ संदेश आता उपलब्ध नाही.";
@@ -8284,6 +8605,15 @@
 /* Description for the 'Signal Login' screen. */
 "REGISTRATION_SIGNAL_LOGIN_BODY" = "तुमचे खाते रीस्टोर करण्यासाठी तुमचा खाते आयडी आणि मग तुमची रीकव्हरी की प्रविष्ट करा.";
 
+/* Message for prompt asking to confirm saved Signal Login information. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_MESSAGE" = "You will be prompted to sign in with your Signal Login next. Make sure you’ve saved or copied these details. Signal will not be able to help you recover your account.";
+
+/* Action on Signal Login confirmation prompt asking to display login info again. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_SHOW_AGAIN_ACTION" = "Show login info again";
+
+/* Title of prompt asking to confirm saved Signal Login information. */
+"REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_TITLE" = "Confirm your login info is saved";
+
 /* Label above the partially hidden account ID on the 'Signal Login details' screen. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_ACCOUNT_LABEL" = "खाते";
 
@@ -8302,8 +8632,32 @@
 /* Button on the 'Signal Login details' screen to save the Signal Login to a password manager. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_BUTTON" = "पासवर्ड व्यवस्थापकामध्ये जतन करा";
 
+/* Message for prompt confirming the user wants to save their Signal Login to a password manager. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_MESSAGE" = "Only store your Signal Login in a password manager that you trust is secure. Signal does not make a recommendation on which password manager is right for you.";
+
+/* Title for prompt confirming the user wants to save their Signal Login to a password manager. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_TITLE" = "Save to Password Manager?";
+
+/* Title for error prompt when saved password wasn't found or failed to save. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_MESSAGE" = "Your login info could not be saved. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password wasn't found or failed to save. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_TITLE" = "Error Saving Signal Login";
+
 /* Title text for the 'Signal Login details' screen shown after purchasing a Signal Login. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_TITLE" = "तुमचे Signal Login";
+
+/* Message for error prompt when saved password flow is cancelled. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_MESSAGE" = "Cancelled saving Signal Login information. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password flow is cancelled. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_TITLE" = "Cancelled Saving Signal Login";
+
+/* Message for error prompt when saved password doesn't match the one being saved. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_MESSAGE" = "Your login info could not be confirmed. Make sure you’ve saved it in your password manager, or save it manually.";
+
+/* Title for error prompt when saved password doesn't match the one being saved. */
+"REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_TITLE" = "Error Confirming Signal Login";
 
 /* Button on the Signal Login card on the 'Signal Login details' screen to show the full account ID and recovery key. */
 "REGISTRATION_SIGNAL_LOGIN_DETAILS_VIEW_DETAILS_BUTTON" = "तपशील पाहा";
@@ -8334,6 +8688,12 @@
 
 /* Button on the 'Signal Login' details sheet to save the login details as a PDF. */
 "REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_AS_PDF_BUTTON" = "PDF स्वरूपात जतन करा";
+
+/* Message above the recovery key on the 'Save Signal Login' details sheet. */
+"REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_LOGIN_MESSAGE" = "Store your Signal Login somewhere safe and secure. Never share your login info with anyone.";
+
+/* Title above the recovery key on the 'Save Signal Login' details sheet. */
+"REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_SAVE_LOGIN_TITLE" = "Save Your Signal Login";
 
 /* Title for the sheet showing the accountID and recovery key of a Signal Login. */
 "REGISTRATION_SIGNAL_LOGIN_FULL_DETAILS_TITLE" = "Signal Login";
@@ -8457,6 +8817,9 @@
 
 /* A message that displays when you joined a call on two devices and mute one from the other. */
 "REMOTE_MUTE_TOAST_YOU_MUTED_YOURSELF" = "तुम्ही दुसऱ्या डिव्हाईसवरून स्वतःला म्युट केलेत.";
+
+/* Description of how and why Signal iOS uses Touch ID/Face ID/Phone Passcode to remove a two-factor authentication method. */
+"REMOVE_MFA_AUTHENTICATION_REASON" = "Authenticate to remove two-factor authentication method";
 
 /* Accessibility label for a button that removes the preview from a drafted message. */
 "REMOVE_PREVIEW" = "पूर्वावलोकन काढून टाका";
@@ -8754,6 +9117,57 @@
 
 /* Label for button on lock screen that lets users unlock Signal. */
 "SCREEN_LOCK_UNLOCK_SIGNAL" = "Signal अनलॉक करा";
+
+/* Title for a button in a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_BLOCKED_TOAST_OPTIONS_BUTTON_TITLE" = "पर्याय";
+
+/* Text for a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_BLOCKED_TOAST_TEXT" = "स्क्रीनशॉट \"Siri AI ब्लॉक करा\" सेटिंगमुळे काढता आला नाही";
+
+/* Title for a button in a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_ALLOW_BUTTON_TITLE" = "Siri AIला अनुमती द्या";
+
+/* Message for a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_MESSAGE" = "अनुमती दिल्यास, Siri AI आपोआप Signal मजकूर स्कॅन करू शकते आणि गोपनीय नसणाऱ्या वैशिष्ट्यांसाठी त्याचा वापर करू शकते.";
+
+/* Title for a sheet shown to confirm disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLE_CONFIRM_SHEET_TITLE" = "Siri AIला अनुमती द्यायची का?";
+
+/* Text for a toast shown after disabling screenshot blocking for ten minutes. */
+"SCREENSHOT_BLOCKING_DISABLED_TEN_MINUTES_TOAST_TEXT" = "\"Siri AI ब्लॉक करा\" 10 मिनिटांसाठी बंद केले";
+
+/* Text for a toast shown after disabling screenshot blocking. */
+"SCREENSHOT_BLOCKING_DISABLED_TOAST_TEXT" = "\"Siri AI ब्लॉक करा\" बंद केले";
+
+/* Title for a button that disables screenshot blocking, in a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_DISABLE_BUTTON_TITLE" = "\"Siri AI ब्लॉक करा\" बंद करा";
+
+/* Title for a button that temporarily disables screenshot blocking, in a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_DISABLE_TEN_MINUTES_BUTTON_TITLE" = "10 मिनिटांसाठी बंद करा";
+
+/* Message for a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_MESSAGE" = "हे Siri AIला Signal मजकूर आपोआप स्कॅन करू देण्यापासून रोखते. हे ॲप आणि अॅप स्विचर मध्ये स्क्रीनशॉट्स घेण्यापासूनही तुम्हाला अडवते.";
+
+/* Title for a sheet shown from a toast shown when a screenshot is blocked. */
+"SCREENSHOT_BLOCKING_OPTIONS_SHEET_TITLE" = "Siri AI ब्लॉक करणे चालू आहे";
+
+/* Option disabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_DISABLED_OPTION" = "बंद";
+
+/* Option temporarily disabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_DISABLED_TEN_MINUTES_OPTION" = "10 मिनिटांसाठी बंद";
+
+/* Option enabling screenshot blocking, in the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_ENABLED_OPTION" = "चालू";
+
+/* Title for the menu of the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_MENU_TITLE" = "Siri AI ब्लॉक करा";
+
+/* Label for the screenshot blocking item of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_ITEM_TITLE" = "Siri AI ब्लॉक करा";
+
+/* Footer for the screenshot blocking section of the privacy settings. */
+"SCREENSHOT_BLOCKING_SETTINGS_SECTION_FOOTER" = "Siri AIला Signal मजकूर स्कॅन करण्यापासून रोखा. हे केल्याने तुम्हाला ॲपमध्ये आणि अॅप स्विचरमध्ये स्क्रीनशॉट्ससुद्धा घेता येणार नाहीत.";
 
 /* Placeholder text indicating the user can search for contacts by name, username, or phone number. */
 "SEARCH_BY_NAME_OR_USERNAME_OR_NUMBER_PLACEHOLDER_TEXT" = "नाव, वापरकर्तानाव, किंवा नंबर";
@@ -9064,12 +9478,6 @@
 /* The title for the app icon section in the appearance settings. */
 "SETTINGS_APPEARANCE_APP_ICON" = "ॲप चिन्ह";
 
-/* Footer for avatar section in appearance settings */
-"SETTINGS_APPEARANCE_AVATAR_FOOTER" = "उपलब्ध असल्यास फोन संपर्क फोटो दाखवा.";
-
-/* Title for switch to toggle preference between contact and profile avatars */
-"SETTINGS_APPEARANCE_AVATAR_PREFERENCE_LABEL" = "फोन संपर्क फोटो वापरा";
-
 /* The title for the theme section in the appearance settings. */
 "SETTINGS_APPEARANCE_THEME_TITLE" = "थीम";
 
@@ -9078,6 +9486,12 @@
 
 /* Format string for the default 'Note' sound. Embeds the system {{sound name}}. */
 "SETTINGS_AUDIO_DEFAULT_TONE_LABEL_FORMAT" = "%1$@ (पूर्वनिर्धारित)";
+
+/* Setting for enabling & disabling sticker and gif autoplay. */
+"SETTINGS_AUTOPLAY_STICKERS_GIFS" = "Autoplay Stickers and GIFs";
+
+/* Footer for setting for enabling & disabling sticker and gif autoplay. */
+"SETTINGS_AUTOPLAY_STICKERS_GIFS_FOOTER" = "When turned on, stickers and GIFs will play automatically.";
 
 /* Label for the 'backups' section of app settings. */
 "SETTINGS_BACKUPS" = "बॅकअप";
@@ -9142,6 +9556,9 @@
 /* Title for the 'chats' link in settings. */
 "SETTINGS_CHATS" = "चॅट्स";
 
+/* Footer for the chat folders row in chats settings. */
+"SETTINGS_CHATS_CHAT_FOLDERS_FOOTER" = "चॅट्सच्या विविध संचांकरिता फोल्डर सेट करा आणि लगेच त्यांच्यात अदलाबदल करा.";
+
 /* Title for a button in Chats settings that starts exporting the user's chat history. */
 "SETTINGS_CHATS_EXPORT_BUTTON" = "चॅट्स एक्सपोर्ट करा";
 
@@ -9180,6 +9597,15 @@
 
 /* Title for a progress modal shown while the user's chat history is being exported. */
 "SETTINGS_CHATS_EXPORT_PROGRESS_TITLE" = "चॅट्स एक्सपोर्ट होत आहेत…";
+<<<<<<< HEAD
+=======
+
+/* Footer below the switch in Chats settings that chooses between contact photos from the phone's address book and Signal profile photos. */
+"SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_FOOTER" = "उपलब्ध असल्यास तुमच्या ॲड्रेस बुकमधील संपर्क फोटोंना प्राधान्य द्या.";
+
+/* Label for the switch in Chats settings that, when on, shows contact photos from the phone's address book instead of Signal profile photos. */
+"SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_LABEL" = "ॲड्रेस बुकमधील फोटोंना प्राधान्य द्या";
+>>>>>>> upstream/8.40.0.2047
 
 /* No comment provided by engineer. */
 "SETTINGS_CLEAR_HISTORY" = "चॅट इतिहास साफ करा";
@@ -9454,8 +9880,7 @@
 /* Explanation for the button that resets all notification settings. */
 "SETTINGS_NOTIFICATIONS_RESET_FOOTER" = "अधिसूचना सेटिंग्ज डीफॉल्टवर रीसेट करा, अगदी तुमच्या चॅट्ससाठीच्या कस्टम सेटिंग्ज सुद्धा.";
 
-/* Label for the switch controlling whether reminders about unread messages are shown.
-   Label for the switch controlling whether reminders about unread messages in muted chats are shown. */
+/* Label for the switch controlling whether reminders about unread messages in muted chats are shown */
 "SETTINGS_NOTIFICATIONS_UNREAD_REMINDERS" = "न वाचलेले रीमाइंडर्स";
 
 /* Explanation for the switch controlling whether reminders about unread messages are shown in this chat while it is muted. */
@@ -10064,6 +10489,15 @@
 /* No comment provided by engineer. */
 "SETTINGS_SCREEN_SECURITY" = "अॅप स्विचरमध्ये स्क्रीन लपवा";
 
+/* Message for a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_MESSAGE" = "तुमच्या गोपनीयतेचे रक्षण करण्यासाठी, Siri AI ब्लॉक करणे चालू असताना अॅप स्विचर मध्ये तुमचा स्क्रीन नेहमी लपलेला राहतो. Siri AI ब्लॉक करणे बंद केल्यावर हे सेटिंग अनलॉक होईल.";
+
+/* Title for a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_TITLE" = "Siri AI ब्लॉक करणे चालू आहे";
+
+/* Title for a button in a sheet shown when tapping the disabled screen security switch in privacy settings. */
+"SETTINGS_SCREEN_SECURITY_LOCKED_SHEET_VIEW_SETTING_BUTTON_TITLE" = "सेटिंग पाहा";
+
 /* Footer for table section */
 "SETTINGS_SECTION_FOOTER_CALLING" = "iOS फोन अॅपमध्ये कॉल \"अलीकडील\" यादीमध्ये दाखवा.";
 
@@ -10103,8 +10537,122 @@
 /* Footer for setting for enabling & disabling contact and notification sharing with iOS. */
 "SETTINGS_SHARING_SUGGESTIONS_NOTIFICATIONS_FOOTER" = "सूचना शेअर करणे आणि अधिसूचना या सारख्या वैशिष्ट्यांसाठी iOS ला Signal संपर्क व चॅट ॲक्सेस करू द्या.";
 
+/* Label for the row in the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_ACCOUNT_AND_RECOVERY" = "खाते आणि पुनःप्राप्ती";
+
+/* Footer for the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_FOOTER" = "तुमचे खाते पुन्हा मिळवण्यासाठी आणि रीस्टोर करण्यासाठी तुमचे Signal Login वापरले जाते. तुमची लॉगिन माहिती सुरक्षितपणे तुमच्या विश्वासातील एका पासवर्ड व्यवस्थापकात जतन करून ठेवा.";
+
+/* Title for toast confirming the Signal Login was saved successfully */
+"SETTINGS_SIGNAL_LOGIN_SAVED_SUCCESSFULLY_TITLE" = "Saved Signal Login";
+
+/* Title for the 'Signal Login' section of the account settings. */
+"SETTINGS_SIGNAL_LOGIN_TITLE" = "Signal Login";
+
+/* Error shown in the two-factor authentication table when it fails to load. */
+"SETTINGS_TWO_FACTOR_AUTH_LOADING_ERROR_MESSAGE" = "Couldn’t load your two-factor authentication methods. Check your connection and try again.";
+
 /* Label for the 'enable registration lock' switch of the privacy settings. */
 "SETTINGS_TWO_FACTOR_AUTH_SWITCH_LABEL" = "नोंदणी लॉक";
+
+/* Title for an error when attempting to add an authenticator app. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_TOTP_TITLE" = "Couldn’t Add Authenticator App";
+
+/* Title for an error when attempting to add an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_UNKNOWN_MFA_TITLE" = "Couldn’t Add Two-Factor Authentication";
+
+/* Title for an error when attempting to add a passkey. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_WEBAUTHN_TITLE" = "Couldn’t Add Passkey";
+
+/* Title for an error when attempting to remove an authenticator app. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_TOTP_TITLE" = "Couldn’t Remove Authenticator App";
+
+/* Title for an error when attempting to remove an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_UNKNOWN_MFA_TITLE" = "Couldn’t Remove Two-Factor Authentication";
+
+/* Title for an error when attempting to remove a passkey. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_WEBAUTHN_TITLE" = "Couldn’t Remove Passkey";
+
+/* Title for an error when attempting to rename a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_RENAME_MFA_METHOD_TITLE" = "Couldn’t Save Name";
+
+/* Message for an error when attempting a two-factor authentication method operation (add/remove/rename). */
+"SETTINGS_TWO_FACTOR_ERROR_MFA_OPERATION_FAILED_MESSAGE" = "Check your internet connection and try again.";
+
+/* Title for an error when the limit of two-factor authentication methods has been reached. */
+"SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_MFA_TITLE" = "Can’t Set Up Two-Factor Authentication";
+
+/* Title for an error when the max number of authenticator apps has been reached. */
+"SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_TOTP_TITLE" = "Can’t Set Up Authenticator App";
+
+/* Shows when a two-factor authentication method was added. Embeds {{date}}. */
+"SETTINGS_TWO_FACTOR_METHODS_ADDED_FORMAT" = "\"%1$@\" ला जोडले";
+
+/* Menu option to set up an authenticator app for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP" = "ऑथेंटिकेटर ॲप";
+
+/* Subtitle for the menu option to set up an authenticator app for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP_SUBTITLE" = "एकवेळचे पडताळणी कोड";
+
+/* Footer for the 'Two-Factor Authentication' section of the account settings. */
+"SETTINGS_TWO_FACTOR_METHODS_FOOTER" = "तुमचे Signal Login एका नवीन डिव्हाईसवर वापरताना तुमच्या खात्याचे रक्षण करण्यासाठी दुसऱ्या प्रकारची अधिस्वीकृती वापरा.";
+
+/* Describes a two-factor authentication method that is an authenticator app. */
+"SETTINGS_TWO_FACTOR_METHODS_KIND_AUTHENTICATOR_APP" = "ऑथेंटिकेटर ॲप";
+
+/* Describes a webauthn two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_KIND_WEBAUTHN" = "पासकी";
+
+/* Accessibility label for the button for renaming a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_MORE_OPTIONS" = "अधिक पर्याय";
+
+/* Placeholder for the field where the user names a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_NAME_PLACEHOLDER" = "नाव";
+
+/* Menu option to remove a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE" = "काढून टाका";
+
+/* Message for the sheet confirming removal of a authenticator app two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_MESSAGE" = "You won't be able to use this authenticator app with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed an authenticator app. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_SUCCESS_TOAST" = "Authenticator App Removed";
+
+/* Title for the sheet confirming removal of a authenticator app two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_TITLE" = "Remove Authenticator App?";
+
+/* Message for the sheet confirming removal of a passkey two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_MESSAGE" = "You won't be able to use this passkey with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed a passkey. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_SUCCESS_TOAST" = "Passkey Removed";
+
+/* Title for the sheet confirming removal of a passkey two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_TITLE" = "Remove Passkey?";
+
+/* Message for the sheet confirming removal of an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_MESSAGE" = "You won't be able to use this method with your Signal Login anymore.";
+
+/* Toast indicating that the user has removed a unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_SUCCESS_TOAST" = "Removed Two-Factor Authentication Method";
+
+/* Title for the sheet confirming removal of an unknown two-factor method. */
+"SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_TITLE" = "Remove Two-Factor Authentication Method?";
+
+/* Menu option to rename a two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_RENAME" = "नाव बदला";
+
+/* Row Label for the 'Two-Factor Authentication' section that adds a new two-factor authentication method. */
+"SETTINGS_TWO_FACTOR_METHODS_SET_UP" = "सेट अप";
+
+/* Title for the 'Two-Factor Authentication' section of the account settings. */
+"SETTINGS_TWO_FACTOR_METHODS_TITLE" = "दुहेरी अधिस्वीकृती";
+
+/* Menu option to set up webauthn for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN" = "पासकीज्";
+
+/* Subtitle for the menu option to set up webauthn for two-factor authentication. */
+"SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN_SUBTITLE" = "बायोमेट्रिक्स किंवा FIDO2 सुरक्षा की";
 
 /* Footer for the 'two factor auth' section of the privacy settings when Signal PINs are available. */
 "SETTINGS_TWO_FACTOR_PINS_AUTH_FOOTER" = "Signal सोबत पुन्हा नोंदणी करताना आपला Signal PIN आवश्यक करा.";
@@ -10259,23 +10807,77 @@
 /* Text for a toast confirming that the speakerphone has been turned on for a call. */
 "SPEAKERPHONE_ON_CONFIRMATION_TOAST_LABEL" = "स्पीकर सुरू";
 
+/* Text shown in a toast confirming a sticker was added to favorites */
+"STICKER_ADDED_TO_FAVORITES_TOAST" = "स्टिकर आवडीमध्ये जोडला";
+
+/* Label for button to add sticker to favorites */
+"STICKER_BUTTON_ADD_FAVORITES" = "आवडीमध्ये समाविष्ट करा";
+
+/* Label for button to remove sticker from favorites */
+"STICKER_BUTTON_REMOVE_FAVORITES" = "आवडीमधून हटवून टाका";
+
+/* Title for a button to remove a sticker from recents */
+"STICKER_BUTTON_REMOVE_FROM_RECENTS" = "अलीकडील मधून हटवून टाका";
+
 /* Title for a button to view a sticker pack */
 "STICKER_BUTTON_VIEW_PACK" = "पॅक पाहा";
 
 /* The name for the sticker category 'Featured' */
 "STICKER_CATEGORY_FEATURED_NAME" = "वैशिष्ट्यीकृत";
 
-/* Subtitle of the helper text displayed when Recent stickers are empty. */
-"STICKER_CATEGORY_RECENTS_EMPTY_SUBTITLE" = "एक स्टिकर पाठवा आणि तो इथे दिसेल";
-
-/* Title of the helper text displayed when Recent stickers are empty. */
-"STICKER_CATEGORY_RECENTS_EMPTY_TITLE" = "कोणतेही अलीकडे वापरलेले स्टिकर्स नाहीत";
-
 /* The name for the sticker category 'Recents' */
 "STICKER_CATEGORY_RECENTS_NAME" = "अलीकडील";
 
+/* Button to confirm a user wants to remove a sticker */
+"STICKER_CONFIRM_REMOVE_BUTTON" = "काढून टाका";
+
+/* Label for the button to clear all sticker recents */
+"STICKER_KEYBOARD_BUTTON_CLEAR_RECENTS" = "अलीकडचे साफ करा";
+
+/* Accessibility label for the button in the sticker keyboard that opens the screen for managing sticker packs. */
+"STICKER_KEYBOARD_MANAGE_BUTTON_ACCESSIBILITY_LABEL" = "स्टिकर्स व्यवस्थापित करा";
+
+/* Toast shown when user tries to tap Favorites in sticker keyboard but has none */
+"STICKER_KEYBOARD_NO_FAVORITES_TOAST" = "आवडीमध्ये समाविष्ट करण्यासाठी स्टिकर दाबून धरा";
+
+/* Text displayed in the sticker keyboard when no sticker packs are installed. */
+"STICKER_KEYBOARD_NO_PACKS" = "कोणतेही स्टिकर पॅक नाहीत.\nतुमच्या मित्रांना पाठवण्यासाठी स्टिकर समाविष्ट करा.";
+
+/* Button in the sticker keyboard, shown when no sticker packs are installed, that opens the sticker pack manager. */
+"STICKER_KEYBOARD_NO_PACKS_ADD_BUTTON" = "स्टिकर समाविष्ट करा";
+
+/* Toast shown when user tries to tap Recents in sticker keyboard but has none */
+"STICKER_KEYBOARD_NO_RECENTS_TOAST" = "कोणतेही अलीकडे वापरलेले स्टिकर्स नाहीत";
+
+/* Placeholder text for search bar for the sticker keyboard. */
+"STICKER_KEYBOARD_SEARCHBAR_PLACEHOLDER" = "Search by name or emoji";
+
+/* Section header for favorites in the sticker keyboard */
+"STICKER_KEYBOARD_SECTION_HEADER_LABEL_FAVORITES" = "आवडीचे";
+
+/* Section header for recents in the sticker keyboard */
+"STICKER_KEYBOARD_SECTION_HEADER_LABEL_RECENTS" = "अलीकडील वापरलेले";
+
 /* Preview text shown in notifications and conversation list for sticker messages. */
 "STICKER_MESSAGE_PREVIEW" = "स्टिकर संदेश";
+
+/* Button to confirm a user wants to clear recent stickers */
+"STICKER_PACK_CLEAR_RECENTS_BUTTON" = "साफ करा";
+
+/* Message for a sheet asking the user to confirm they want to clear recently used stickers */
+"STICKER_PACK_CONFIRM_CLEAR_RECENTS_MESSAGE" = "अलीकडले वापरलेले स्टिकर्स काढून टाकायचे का?";
+
+/* Confirmation message shown when hiding a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_AVAILABLE_MESSAGE" = "This will hide the sticker pack from your available packs. You can't add it again without a link or sticker message.";
+
+/* Button to confirm a user wants to hide a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_BUTTON" = "Hide";
+
+/* Confirmation message shown when hiding an installed sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_INSTALLED_MESSAGE" = "This will remove the sticker pack and hide it from your available packs. You can't add it again without a link or sticker message.";
+
+/* Confirmation title when hiding a sticker pack */
+"STICKER_PACK_CONFIRM_HIDE_TITLE" = "Hide Sticker Pack?";
 
 /* Button to confirm a user wants to remove a sticker pack */
 "STICKER_PACK_CONFIRM_REMOVE_BUTTON" = "काढून टाका";
@@ -10285,6 +10887,12 @@
 
 /* Title for a sheet asking the user to confirm they want to remove a sticker pack */
 "STICKER_PACK_CONFIRM_REMOVE_TITLE" = "स्टिकर पॅक हटवून टाकायचा का?";
+
+/* Toast for when a pack has been hidden. */
+"STICKER_PACK_HIDE_TOAST" = "Sticker pack hidden";
+
+/* Button in the toast shown after hiding a sticker pack that undoes the hide. */
+"STICKER_PACK_HIDE_TOAST_UNDO" = "Undo";
 
 /* Label for a button to copy the link of a sticker pack */
 "STICKER_PACK_LINK" = "लिंक करा";
@@ -10304,6 +10912,18 @@
 /* Label for a button on a sticker-pack share sheet that sends the pack in Signal. */
 "STICKER_PACK_SHARE_SHEET_SEND_IN_SIGNAL" = "Signal मध्ये पाठवा";
 
+/* Message for an action sheet asking the user to confirm if they want to remove a sticker from favorites */
+"STICKER_REMOVE_FROM_FAVORITES_CONFIRM_MESSAGE" = "तुम्ही पॅक इन्स्टॉल केलेला नसेल, तुमच्याकडे लिंक नसेल, किंवा स्टिकर संदेश नसेल, तर तुम्हाला हे पुन्हा पाठवता येणार नाही किंवा आवडीमध्ये समाविष्ट करता येणार नाही";
+
+/* Title for an action sheet asking the user to confirm if they want to remove a sticker from favorites */
+"STICKER_REMOVE_FROM_FAVORITES_CONFIRM_TITLE" = "आवडीमधून हटवून टाकायचा का?";
+
+/* Title for a button to remove a sticker pack */
+"STICKER_REMOVE_PACK_BUTTON" = "काढून टाका";
+
+/* Text shown in a toast confirming a sticker was removed from favorites */
+"STICKER_REMOVED_FROM_FAVORITES_TOAST" = "स्टिकर आवडीमधून काढून टाकला";
+
 /* Message when trying to show a sticker that has expired and is unavailable for download */
 "STICKER_UNAVAILABLE_MESSAGE_LABEL" = "स्टिकर उपलब्ध नाही";
 
@@ -10313,32 +10933,80 @@
 /* Label for the 'install sticker pack' button. */
 "STICKERS_INSTALL_BUTTON" = "स्टिकर समाविष्ट करा";
 
+/* Button used to deselect all selected sticker packs in selection mode */
+"STICKERS_MANAGE_DESELECT_ALL" = "सर्व निवडी रद्द करा";
+
+/* Enables selection mode for sticker pack */
+"STICKERS_MANAGE_EDIT" = "संपादन";
+
+/* Label for a button to uninstall all selected sticker packs */
+"STICKERS_MANAGE_REMOVE" = "काढून टाका";
+
+/* Placeholder text for the search bar in the sticker pack management. */
+"STICKERS_MANAGE_SEARCH_BAR_PLACEHOLDER" = "स्टिकर शोधा";
+
+/* Label for a view explaining that no search results were found. Embeds {{ the search term }}. */
+"STICKERS_MANAGE_SEARCH_NO_RESULTS" = "'%1$@' करिता कुठलेही परिणाम नाहीत";
+
+/* Button used to select all sticker packs in selection mode */
+"STICKERS_MANAGE_SELECT_ALL" = "सर्व निवडा";
+
+/* Title for the selection mode of sticker packs. */
+"STICKERS_MANAGE_SELECT_ITEMS" = "बाबी निवडा";
+
 /* Title for the 'available built-in stickers' section of the 'manage stickers' view. */
 "STICKERS_MANAGE_VIEW_AVAILABLE_BUILT_IN_PACKS_SECTION_TITLE" = "Signal कलाकार सिरीझ";
 
+/* Subtitle for the section of known stickers in the manage stickers view */
+"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_SUBTITLE" = "तुम्हाला कोणाकडूनही स्टिकर मिळतो, तेव्हा स्टिकर पॅक इथे दिसेल.";
+
 /* Title for the 'available known stickers' section of the 'manage stickers' view. */
-"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_TITLE" = "आपल्याला प्राप्त झालेले स्टिकर";
+"STICKERS_MANAGE_VIEW_AVAILABLE_KNOWN_PACKS_SECTION_TITLE" = "तुम्हाला पाठवलेले";
+
+/* The title for a context menu item that installs a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_ADD" = "जोडा";
+
+/* The title for a context menu item that copies the sticker pack link. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_COPY" = "लिंक कॉपी करा";
+
+/* The title for a context menu item to hide a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_HIDE" = "Hide";
+
+/* The title for a context menu item that uninstalls a sticker pack. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_REMOVE" = "काढून टाका";
+
+/* The title for a context menu item that selects a sticker pack for selection mode. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_SELECT" = "निवडा";
+
+/* The title for a context menu item that sends the sticker pack link to someone else. */
+"STICKERS_MANAGE_VIEW_CONTEXT_MENU_SEND" = "पाठवा";
 
 /* Label indicating that one or more known sticker packs failed to load. */
 "STICKERS_MANAGE_VIEW_FAILED_KNOWN_PACKS" = "काही स्टिकर पॅक लोड होण्यात अयशस्वी";
 
-/* Title for the 'installed stickers' section of the 'manage stickers' view. */
-"STICKERS_MANAGE_VIEW_INSTALLED_PACKS_SECTION_TITLE" = "स्थापन केलेले स्टिकर";
+/* An option in the sticker management screen allowing the user to select the filter option 'all'; i.e., 'unfiltered'. */
+"STICKERS_MANAGE_VIEW_FILTER_TAB_ALL" = "सर्व";
+
+/* An option in the sticker management screen allowing the user to select the filter option 'my stickers'; i.e., their installed packs. */
+"STICKERS_MANAGE_VIEW_FILTER_TAB_MY_STICKERS" = "माझे स्टिकर";
 
 /* Label indicating that one or more known sticker packs is loading. */
 "STICKERS_MANAGE_VIEW_LOADING_KNOWN_PACKS" = "लोड होत आहे…";
 
 /* Label indicating that the user has no installed sticker packs. */
-"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS" = "कुठलेही स्थापन केलेले स्टिकर नाहीत";
+"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS" = "कोणतेही स्टिकर पॅक नाहीत.\nतुमच्या मित्रांना पाठवण्यासाठी स्टिकर समाविष्ट करा.";
 
-/* Label indicating that the user has no known sticker packs. */
-"STICKERS_MANAGE_VIEW_NO_KNOWN_PACKS" = "येणाऱ्या संदेशांवरील स्टिकर येथे दिसतील.";
+/* Button to redirect back to the manage sticker 'all' section */
+"STICKERS_MANAGE_VIEW_NO_INSTALLED_PACKS_BUTTON" = "स्टिकर समाविष्ट करा";
 
 /* Title for the 'manage stickers' view. */
 "STICKERS_MANAGE_VIEW_TITLE" = "स्टिकर";
 
+/* Default author for sticker packs. */
+"STICKERS_PACK_DEFAULT_AUTHOR" = "अज्ञात निर्माता";
+
 /* Default title for sticker packs. */
-"STICKERS_PACK_DEFAULT_TITLE" = "स्टिकर पॅक";
+"STICKERS_PACK_DEFAULT_TITLE" = "अज्ञात शीर्षक";
 
 /* The default title for the 'sticker pack' view. */
 "STICKERS_PACK_VIEW_DEFAULT_TITLE" = "स्टिकर पॅक";
@@ -10874,9 +11542,6 @@
 /* Description of how and why Signal iOS uses Touch ID/Face ID/Phone Passcode to transfer your account to a new device. */
 "TRANSFER_ACCOUNT_AUTHENTICATION_REASON" = "तुमचे खाते हस्तांतरित करण्यासाठी अधिस्वीकृती द्या";
 
-/* Button for bottom sheet shown when device transfer completes on the receiving device. Tapping will terminate the Signal app and trigger a notification to relaunch. */
-"TRANSFER_COMPLETE_SHEET_BUTTON" = "Signal बंद करा";
-
 /* Subtitle for bottom sheet shown when device transfer completes on the receiving device. */
 "TRANSFER_COMPLETE_SHEET_SUBTITLE" = "या डिव्हाइसवर आपले खाते वापरणे सुरू करण्यासाठी, Signal बंद करा आणि ते पुन्हा उघडा.";
 
@@ -10910,7 +11575,7 @@
 /* Message shown in conversation view that offers to block an unknown user. */
 "UNKNOWN_CONTACT_BLOCK_OFFER" = "वापरकर्ता आपल्या संपर्कांत नाही. ह्या वापरकर्त्याला आपणास अवरोधित करायला आवडेल?";
 
-/* Title shown for a group when it's name isn't known. Visible for blocked groups whose name isn't known. */
+/* Title shown for a group when its name isn't known. Visible for blocked groups whose name isn't known, and in the header of a private reply quoting a message from a group that isn't on this device. */
 "UNKNOWN_GROUP" = "अज्ञात गट";
 
 /* Info message recorded in conversation history when local user receives an unknown message from a linked device and needs to upgrade. */

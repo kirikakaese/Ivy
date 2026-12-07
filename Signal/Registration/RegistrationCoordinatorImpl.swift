@@ -19,6 +19,7 @@ public protocol RegistrationCoordinatorLoaderDelegate: AnyObject {
     ) -> RegistrationCoordinatorLoaderImpl.Mode.ChangeNumberState
 }
 
+@MainActor
 public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     /// Only `RegistrationCoordinatorLoaderImpl` can create a nested `Mode` instance,
@@ -93,15 +94,23 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         return .retryAfter(retryAfterTimeout)
     }
 
-    @MainActor
     public func nextStep() async -> RegistrationStep {
-        if deps.appExpiry.isExpired(now: deps.dateProvider()) {
-            return logStep(.appUpdateBanner)
+        let result: RegistrationStep
+        do {
+            result = try await _nextStep()
+        } catch {
+            Logger.warn("\(error)")
+            result = .showError(error)
         }
+        _ = logStep(result)
+        return result
+    }
 
+    private func _nextStep() async throws -> RegistrationStep {
+        try deps.appExpiry.checkExpiration(now: deps.dateProvider())
         // Always start by restoring state.
         await restoreStateIfNeeded()
-        return logStep(await nextStep(pathway: getPathway()))
+        return try await nextStep(pathway: getPathway())
     }
 
     private func logStep(_ step: RegistrationStep) -> RegistrationStep {
@@ -109,7 +118,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         return step
     }
 
-    @MainActor
     public func continueFromSplash() {
         logger.info("")
 
@@ -132,46 +140,16 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     public func registerWithoutNumber() {
         logger.info("")
-
-        deps.db.write { tx in
-            updatePersistedState(tx) {
-                $0.signalLoginState = .splash
-            }
-        }
+        setSignalLoginState(.splash(initialSelection: .purchaseLogin))
     }
 
-    @MainActor
-    public func exitSignalLogin() {
-        logger.info("")
-
-        deps.db.write { tx in
-            updatePersistedState(tx) {
-                $0.signalLoginState = nil
-            }
-        }
-    }
-
-    @MainActor
-    public func beginSignalLogin(useExisting: Bool) {
-        logger.info("")
-
-        deps.db.write { tx in
-            updatePersistedState(tx) {
-                $0.signalLoginState = useExisting ? .login : .purchase
-            }
-        }
-    }
-
-    @MainActor
     public func submitProspectiveChangeNumberE164(_ e164: E164) {
         logger.info("")
         self.inMemoryState.changeNumberProspectiveE164 = e164
     }
 
-    @MainActor
     public func submitE164(_ e164: E164) {
         logger.info("")
 
@@ -220,7 +198,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         inMemoryState.hasEnteredE164 = true
     }
 
-    @MainActor
     public func requestChangeE164() {
         logger.info("")
         db.write { tx in
@@ -238,7 +215,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         inMemoryState.changeNumberProspectiveE164 = nil
     }
 
-    @MainActor
     public func requestSMSCode() {
         logger.info("")
         switch getPathway() {
@@ -257,7 +233,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     public func requestVoiceCode() {
         logger.info("")
         switch getPathway() {
@@ -291,7 +266,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             owsFailBeta("Shouldn't be submitting verification code from non session paths.")
             return Guarantee.wrapAsync { await self.nextStep() }
         case .session(let session):
-            return Guarantee.wrapAsync { await self.submitSessionCode(session: session, code: code, failureCount: 0) }
+            return Guarantee.wrapAsync { await self.submitSessionCode(session: session, code: code) }
         }
     }
 
@@ -299,13 +274,11 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     /// This is due to the fact we either lack the necessary information (e.g. - device transfer info)
     /// and/or the user hasn't fully committed to the restore method yet (e.g. - they hit cancel on restore from
     /// backup and choose device transfer instead).
-    @MainActor
     public func updateRestoreMethod(method: RegistrationRestoreMethod) {
         logger.info("User chose restore method: \(method)")
 
         switch method {
         case .declined:
-            inMemoryState.hasSkippedRestoreFromMessageBackup = true
             inMemoryState.shouldRestoreSVRMasterKeyAfterRegistration = true
             inMemoryState.needsToAskForDeviceTransfer = false
             deps.db.write { tx in
@@ -315,7 +288,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 }
             }
         case .deviceTransfer:
-            inMemoryState.hasSkippedRestoreFromMessageBackup = true
             inMemoryState.needsToAskForDeviceTransfer = false
             deps.db.write { tx in
                 updatePersistedState(tx) {
@@ -324,7 +296,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 }
             }
         case .remote:
-            inMemoryState.hasSkippedRestoreFromMessageBackup = false
             inMemoryState.needsToAskForDeviceTransfer = false
             deps.db.write { tx in
                 updatePersistedState(tx) {
@@ -333,7 +304,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 }
             }
         case .local(let fileUrl):
-            inMemoryState.hasSkippedRestoreFromMessageBackup = false
             inMemoryState.needsToAskForDeviceTransfer = false
             deps.db.write { tx in
                 updatePersistedState(tx) {
@@ -345,7 +315,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     public func updateAccountEntropyPool(_ accountEntropyPool: SignalServiceKit.AccountEntropyPool) {
         logger.info("User provided a recovery key [\(accountEntropyPool.getLoggingKey())]")
 
@@ -369,7 +338,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     public func restoreFromRegistrationMessage(message: RegistrationProvisioningMessage) {
         logger.info(
             "Received registration message from old device."
@@ -385,11 +353,16 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         inMemoryState.pinFromDisk = message.pin
         inMemoryState.askForPinDuringReregistration = false
 
-        deps.db.write { tx in
-            updatePersistedState(tx) {
-                $0.e164 = message.phoneNumberState.phoneNumber
+        switch message.accountType {
+        case .phoneNumberfull(let phoneNumberState):
+            deps.db.write { tx in
+                updatePersistedState(tx) {
+                    $0.e164 = phoneNumberState.phoneNumber
+                }
+                updateMasterKeyAndLocalState(masterKey: message.accountEntropyPool.getMasterKey(), tx: tx)
             }
-            updateMasterKeyAndLocalState(masterKey: message.accountEntropyPool.getMasterKey(), tx: tx)
+        case .phoneNumberless:
+            owsFail("#less not supported")
         }
         // TODO: Display prompt for restore method selection
     }
@@ -409,13 +382,16 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             owsFailBeta("Shouldn't be submitting captcha from non session paths.")
             return Guarantee.wrapAsync { await self.nextStep() }
         case .session(let session):
-            return Guarantee.wrapAsync {
-                return await self.submit(challengeFulfillment: .captcha(token), for: session, failureCount: 0)
+            return Guarantee.wrapAsync { () async -> RegistrationStep in
+                do {
+                    return try await self.submit(challengeFulfillment: .captcha(token), for: session)
+                } catch {
+                    return .showError(error)
+                }
             }
         }
     }
 
-    @MainActor
     public func setHasOldDevice(_ hasOldDevice: Bool) {
         logger.info("User reported having their old device: \(hasOldDevice)")
 
@@ -427,13 +403,11 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     public func setPINCodeForConfirmation(_ blob: RegistrationPinConfirmationBlob) {
         logger.info("")
         inMemoryState.unconfirmedPinBlob = blob
     }
 
-    @MainActor
     public func resetUnconfirmedPINCode() {
         logger.info("")
         inMemoryState.unconfirmedPinBlob = nil
@@ -496,7 +470,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         return Guarantee.wrapAsync { await self.nextStep() }
     }
 
-    @MainActor
     public func skipPINCode() {
         logger.info("")
         let shouldGiveUpTryingToRestoreWithSVR: Bool = {
@@ -533,7 +506,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         self.wipeInMemoryStateToPreventSVRPathAttempts()
     }
 
-    @MainActor
     public func skipAndCreateNewPINCode() {
         logger.info("")
         switch getPathway() {
@@ -570,7 +542,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         self.wipeInMemoryStateToPreventSVRPathAttempts()
     }
 
-    @MainActor
     public func resetRestoreMode() {
         logger.info("User reset their restore mode")
 
@@ -587,7 +558,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         resetRestoreMethodChoice()
     }
 
-    @MainActor
     public func cancelRecoveryKeyEntry() {
         logger.info("User cancelled recovery key entry")
 
@@ -595,7 +565,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         resetRestoreMethodChoice()
     }
 
-    @MainActor
     public func resetRestoreMethodChoice() {
         logger.info("User reset their restore method choice")
 
@@ -620,7 +589,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     public func confirmRestoreFromBackup(
         progress: OWSSequentialProgressRootSink<BackupRestoreProgressPhase>,
         selectedBackup: RegistrationRestoreFromBackupConfirmationState.AvailableBackup,
@@ -638,7 +606,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     private func restoreFromMessageBackup(
         type: PersistedState.RestoreMethod.BackupType,
         accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        identity: AccountIdentity,
+        authedAccount: AuthedAccount.Explicit,
         progress: OWSSequentialProgressRootSink<BackupRestoreProgressPhase>?,
     ) async {
         logger.info("Restoring from a \(type) message backup [\(accountEntropyPool.getLoggingKey())]")
@@ -653,7 +621,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 unitCount: 100,
             )
 
-            let backupKey = MessageRootBackupKey(accountEntropyPool: accountEntropyPool, aci: identity.localIdentifiers.aci)
+            let backupKey = MessageRootBackupKey(accountEntropyPool: accountEntropyPool, aci: authedAccount.aci)
             let fileUrl: URL
             switch type {
             case .local:
@@ -721,7 +689,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 fileUrl = chosenBackup.appendingPathComponent(LocalFileBackupManager.FileStructure.backupFile.rawValue)
 
                 // Recover the original backup ID from the metadata file.
-                let recoveredBackupId = try await self.deps.localFileBackupManager.verifyVersionAndReadBackupId(
+                let recoveredBackupId = try self.deps.localFileBackupManager.verifyVersionAndReadBackupId(
                     fromBackupDirectory: chosenBackup,
                     backupKey: backupKey.backupKey,
                 )
@@ -743,7 +711,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
                 try await self.deps.backupArchiveManager.importEncryptedBackup(
                     fileUrl: fileUrl,
-                    localIdentifiers: identity.localIdentifiers,
+                    localIdentifiers: authedAccount.localIdentifiers,
                     isPrimaryDevice: true,
                     source: .local(backupKey: backupKey.backupKey, backupId: recoveredBackupId),
                     progress: importProgress,
@@ -757,10 +725,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             case .remote:
                 let backupServiceAuth = try await self.fetchBackupServiceAuth(
                     accountEntropyPool: accountEntropyPool,
-                    accountIdentity: identity,
+                    authedAccount: authedAccount,
                 )
                 fileUrl = try await self.deps.backupArchiveManager.downloadEncryptedBackup(
-                    backupKey: backupKey,
                     backupAuth: backupServiceAuth,
                     progress: downloadProgress,
                     logger: self.logger,
@@ -798,25 +765,24 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                     }
                 }
             } else if let metadataHeader = self.inMemoryState.backupMetadataHeader {
-                nonceSource = .svrB(header: metadataHeader, auth: identity.chatServiceAuth)
+                nonceSource = .svrB(header: metadataHeader, auth: authedAccount.chatServiceAuth)
             } else {
                 self.logger.info("Missing metadata header; refetching from cdn")
                 let backupServiceAuth = try await self.fetchBackupServiceAuth(
                     accountEntropyPool: accountEntropyPool,
-                    accountIdentity: identity,
+                    authedAccount: authedAccount,
                 )
                 let metadataHeader = try await self.deps.backupArchiveManager.backupCdnInfo(
-                    backupKey: backupKey,
                     backupAuth: backupServiceAuth,
                     logger: self.logger,
                 ).metadataHeader
                 self.inMemoryState.backupMetadataHeader = metadataHeader
-                nonceSource = .svrB(header: metadataHeader, auth: identity.chatServiceAuth)
+                nonceSource = .svrB(header: metadataHeader, auth: authedAccount.chatServiceAuth)
             }
 
             try await self.deps.backupArchiveManager.importEncryptedBackup(
                 fileUrl: fileUrl,
-                localIdentifiers: identity.localIdentifiers,
+                localIdentifiers: authedAccount.localIdentifiers,
                 isPrimaryDevice: true,
                 source: .remote(key: backupKey, nonceSource: nonceSource),
                 progress: importProgress,
@@ -825,18 +791,15 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    private func finalizeRestoreFromMessageBackup(
-        identity: AccountIdentity,
-    ) async {
+    private func finalizeRestoreFromMessageBackup() async {
         logger.info("Finalizing the backup import")
         return await _doBackupRestoreStep {
-            try await self.deps.backupArchiveManager.finalizeBackupImport(progress: nil)
+            await self.deps.backupArchiveManager.finalizeBackupImport(progress: nil)
         }
     }
 
-    @MainActor
     private func _doBackupRestoreStep(
-        _ block: () async throws -> Void,
+        _ block: @MainActor () async throws -> Void,
     ) async {
         do {
             try await block()
@@ -887,19 +850,17 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     public func setPhoneNumberDiscoverability(_ phoneNumberDiscoverability: PhoneNumberDiscoverability) {
         logger.info("User chose phone number discoverability: \(phoneNumberDiscoverability)")
 
-        let accountIdentity = persistedState.accountIdentity.owsFailUnwrap("must exist")
-
-        updatePhoneNumberDiscoverability(
-            accountIdentity: accountIdentity,
-            phoneNumberDiscoverability: phoneNumberDiscoverability,
+        let authedAccount = _authedAccount(
+            accountIdentity: persistedState.accountIdentity.owsFailUnwrap("must exist"),
+            accountState: persistedState.accountState,
         )
+
+        updatePhoneNumberDiscoverability(phoneNumberDiscoverability, authedAccount: authedAccount)
     }
 
-    @MainActor
     public func setProfileInfo(
         givenName: OWSUserProfile.NameComponent,
         familyName: OWSUserProfile.NameComponent?,
@@ -914,15 +875,15 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 + " discoverability: \(phoneNumberDiscoverability.map { $0.isDiscoverable ? "on" : "off" } ?? "none")",
         )
 
-        let accountIdentity = persistedState.accountIdentity.owsFailUnwrap("must exist")
+        let authedAccount = _authedAccount(
+            accountIdentity: persistedState.accountIdentity.owsFailUnwrap("must exist"),
+            accountState: persistedState.accountState,
+        )
 
         inMemoryState.pendingProfileInfo = (givenName: givenName, familyName: familyName, avatarData: avatarData)
 
         if let phoneNumberDiscoverability {
-            updatePhoneNumberDiscoverability(
-                accountIdentity: accountIdentity,
-                phoneNumberDiscoverability: phoneNumberDiscoverability,
-            )
+            updatePhoneNumberDiscoverability(phoneNumberDiscoverability, authedAccount: authedAccount)
         }
     }
 
@@ -970,10 +931,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     // Shortcuts for the commonly used ones.
     private var db: any DB { deps.db }
-
-    private func isAutoRetryable(_ error: any Error) -> Bool {
-        return autoRetryableAfter(error) != nil
-    }
 
     private func autoRetryableAfter(_ error: any Error) -> TimeInterval? {
         if
@@ -1046,12 +1003,14 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
         var session: RegistrationSession?
 
+        var signalLoginState: InMemorySignalLoginState?
+
         // If we try and resend a code (NOT the original SMS code automatically sent
         // at the start of every session), but hit a challenge, we write this var
         // so that when we complete the challenge we send the code right away.
         var pendingCodeTransport: Registration.CodeTransport?
 
-        var hasMarkedPinEnabled = false
+        var hasSetUpPinAndReglock = false
 
         var backupMetadataHeader: BackupNonce.MetadataHeader?
         var restoreFromBackupProgressSink: OWSSequentialProgressRootSink<BackupRestoreProgressPhase>?
@@ -1063,23 +1022,24 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         // If we are re-registering or changing number and
         // reglock was enabled, we should enable it again when done.
         var wasReglockEnabledBeforeStarting = false
-        var hasSetReglock = false
 
         var pendingProfileInfo: (givenName: OWSUserProfile.NameComponent, familyName: OWSUserProfile.NameComponent?, avatarData: Data?)?
 
+        // OWSIdentityManager state
+        var existingAciIdentityKey: IdentityKeyPair?
+        var existingPniIdentityKey: IdentityKeyPair?
+
         // TSAccountManager state
-        var isManualMessageFetchEnabled = false
+        var existingIsManualMessageFetchEnabled = false
         var phoneNumberDiscoverability: PhoneNumberDiscoverability?
 
         // OWSProfileManager state
-        var profileKey: Aes256Key!
-        var udAccessKey: SMKUDAccessKey!
+        var existingProfileKey: Aes256Key?
         var allowUnrestrictedUD = false
         var hasProfileName = false
 
         // Message Backup state
         var backupRestoreState: BackupRestoreState = .none
-        var hasSkippedRestoreFromMessageBackup = false
 
         // Once we have our SVR master key locally,
         // we can restore profile info from storage service.
@@ -1135,19 +1095,13 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             case manualRestore
         }
 
-        /// When re-registering, just before completing the actual create account
-        /// request, we wipe our local state for re-registration. We only do this once,
-        /// and once we do, there is no turning back, because we will have wiped
-        /// state thats needed to use the app outside of registration.
-        var hasResetForReRegistration = false
-
         /// The e164 the user has entered for this attempt at registration.
         /// Initially the e164 in the UI may be pre-populated (e.g. in re-reg)
         /// but this value is not set until the user accepts it or enters their own value.
         var e164: E164?
 
-        var aciRegistrationId: UInt32?
-        var pniRegistrationId: UInt32?
+        var deprecatedAciRegistrationId: UInt32?
+        var deprecatedPniRegistrationId: UInt32?
 
         /// If we ever get a response from a server where we failed reglock,
         /// we know the e164 the request was for has reglock enabled.
@@ -1210,6 +1164,17 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
 
         var deprecatedBackupKeyAccountEntropyPool: DeprecatedAccountEntropyPool?
+
+        /// The AEP in use by the "live" account.
+        ///
+        /// The "live" AEP is the one active on the account (e.g., the one from
+        /// which the RRP has been derived), and this is the one that continues to
+        /// be used after completing registration. This AEP is distinct from the
+        /// "backup" AEP (e.g., the one used to encrypt a particular backup).
+        ///
+        /// As of now, this is only used during the Signal Login purchase flow,
+        /// where it is essential that we maintain the same AEP.
+        var liveAccountEntropyPool: SignalServiceKit.AccountEntropyPool?
 
         struct SessionState: Codable {
             let sessionId: String
@@ -1306,64 +1271,17 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
         var sessionState: SessionState?
 
-        enum SignalLoginState: Codable {
-            /// The user chose "Register Without Number", but they haven't yet chosen to
-            /// purchase a new Signal Login or use an existing Signal Login.
-            case splash
-
-            /// The user chose to purchase a new Signal Login, so we must present the
-            /// StoreKit interface for completing a purchase. This state transitions
-            /// back to `splash` if the user cancels the purchase. This state
-            /// transitions to `redeemTransaction` if the purchase is successful.
-            case purchase
-
-            case login
-
-            /// We've successfully completed a purchase, and now we need to anonymously
-            /// and durably redeem it for a receipt credential. This state transitions
-            /// to `redeemCredential`.
-            case redeemTransaction(
-                transactionId: StoreKit.Transaction.ID,
-                purchaseDate: Date,
-                receiptLevel: CodableLoginReceiptLevel,
-                receiptCredentialRequestContext: ByteArrayCodable<ReceiptCredentialRequestContext>,
-            )
-
-            enum CodableLoginReceiptLevel: Int64, Codable {
-                case normal = 0
-                case sandbox = 1
-
-                init(wrappedValue: LoginReceiptLevel) {
-                    switch wrappedValue {
-                    case .normal: self = .normal
-                    case .sandbox: self = .sandbox
-                    }
-                }
-
-                var wrappedValue: LoginReceiptLevel {
-                    switch self {
-                    case .normal: .normal
-                    case .sandbox: .sandbox
-                    }
-                }
-            }
-
-            /// We have a receipt credential, and we need to redeem it for an account.
-            /// This state transitions to the account setup process (i.e., it sets
-            /// `accountIdentity` to the result from creating the account).
-            case redeemCredential(
-                accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-                receiptCredential: ByteArrayCodable<ReceiptCredential>,
-            )
-        }
-
-        var signalLoginState: SignalLoginState?
+        var signalLoginState: PersistedSignalLoginState?
 
         /// Once we get an account identity response from the server
         /// for registering, re-registering, or changing phone number,
         /// we remember it so we don't re-register when we quit the app
         /// before finishing post-registration steps.
         var accountIdentity: AccountIdentity?
+
+        /// Assorted state from the atomic account creation request that must be
+        /// persisted if we use `accountIdentity`.
+        var accountState: AccountState?
 
         /// When we try and register, the server gives us an error if its possible
         /// to execute a device-to-device transfer. The user can decline; if they
@@ -1411,10 +1329,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         enum CodingKeys: String, CodingKey {
             case hasShownSplash
             case shouldSkipRegistrationSplash
-            case hasResetForReRegistration
             case e164
-            case aciRegistrationId
-            case pniRegistrationId
+            case deprecatedAciRegistrationId = "aciRegistrationId"
+            case deprecatedPniRegistrationId = "pniRegistrationId"
             case e164WithKnownReglockEnabled
             case numLocalPinGuesses
             case hasSkippedPinEntry
@@ -1471,7 +1388,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     ///   recover our SVR data, but we'd want to stick to the SMS registration path and NOT revert to
     ///   the registration recovery password path, which would cause us to repeat work. So we only
     ///   grab a snapshot at the start and use that exclusively for state determination.
-    @MainActor
     private func restoreStateIfNeeded() async {
         if inMemoryState.hasRestoredState {
             return
@@ -1489,34 +1405,29 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             }
         }
 
-        // Ideally this would be in the below transaction, but OWSProfileManager
-        // isn't set up to do that and its a mess to untangle.
-        self.loadProfileState()
+        inMemoryState.signalLoginState = { () -> InMemorySignalLoginState? in
+            if let persistedSignalLoginState = persistedState.signalLoginState {
+                return InMemorySignalLoginState(persistedState: persistedSignalLoginState)
+            }
+            if case .reRegistering(.phoneNumberless(let aci)) = mode {
+                return .logIn(aci: aci, aep: nil)
+            }
+            return nil
+        }()
 
         db.write { tx in
+            loadProfileState(tx: tx)
+
+            inMemoryState.existingProfileKey = deps.profileManager.localUserProfile(tx: tx)?.profileKey
+
+            inMemoryState.existingAciIdentityKey = deps.identityManager.identityKeyPair(forIdentity: .aci, tx: tx)
+
+            inMemoryState.existingPniIdentityKey = deps.identityManager.identityKeyPair(forIdentity: .pni, tx: tx)
 
             var initialMasterKey: MasterKey?
             if let aep = deps.accountKeyStore.getAccountEntropyPool(tx: tx) {
                 inMemoryState.accountEntropyPool = aep
                 initialMasterKey = aep.getMasterKey()
-            }
-
-            // Generate new registration ids every time we register; until we set these on the server
-            // in the registration request, they are meaningless and can be swapped out. But, for
-            // simplicity, generate these once at the start of registration and persist that value
-            // through registration. The registration IDs are set at the time of the registration call,
-            // but these values aren't persisted to their final destination until the very end of
-            // registration, so persiting the these values once at the start is the easiest way to
-            // avoid problems.
-            // Note: We should generate new registration ids if we are reregistering
-            updatePersistedState(tx) {
-                if $0.aciRegistrationId == nil {
-                    $0.aciRegistrationId = RegistrationIdGenerator.generate()
-                }
-                // TODO: [#less] Don't generate this unless it's necessary.
-                if $0.pniRegistrationId == nil {
-                    $0.pniRegistrationId = RegistrationIdGenerator.generate()
-                }
             }
 
             self.updateMasterKeyAndLocalState(masterKey: initialMasterKey, tx: tx)
@@ -1529,7 +1440,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             }
 
             loadSVRAuthCredentialCandidates(tx)
-            inMemoryState.isManualMessageFetchEnabled = deps.tsAccountManager.isManualMessageFetchEnabled(tx: tx)
+            inMemoryState.existingIsManualMessageFetchEnabled = deps.tsAccountManager.isManualMessageFetchEnabled(tx: tx)
 
             inMemoryState.allowUnrestrictedUD = deps.udManager.shouldAllowUnrestrictedAccessLocal(transaction: tx)
 
@@ -1558,11 +1469,11 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
 
         await withTaskGroup { group in
-            group.addTask {
+            group.addTask { @MainActor in
                 let session = await self.deps.sessionManager.restoreSession(logger: self.logger)
-                await self.db.awaitableWrite { self.processSession(session, $0) }
+                self.db.write { tx in self.processSession(session, tx) }
             }
-            group.addTask {
+            group.addTask { @MainActor in
                 let needsPermissions = await self.requiresSystemPermissions()
                 self.inMemoryState.needsSomePermissions = needsPermissions
             }
@@ -1575,18 +1486,19 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     /// external classes so that the rest of the app has all our updated information.
     /// Once this is done, we can wipe the internal state of this class so that we get a fresh
     /// registration if we ever re-register while in the same app session.
-    @MainActor
     private func exportAndWipeState(
-        accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        accountIdentity: AccountIdentity,
+        accountState: AccountState?,
+        aep: SignalServiceKit.AccountEntropyPool,
+        authedAccount: AuthedAccount.Explicit,
     ) async {
         logger.info("")
 
         switch mode {
         case .registering:
             await self.finalize(
-                accountEntropyPool: accountEntropyPool,
-                accountIdentity: accountIdentity,
+                accountState: accountState,
+                aep: aep,
+                authedAccount: authedAccount,
             ) { tx in
                 /// For new registrations, we want to force-set some state.
                 if self.persistedState.restoreMethod?.backupType == nil {
@@ -1601,8 +1513,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
         case .reRegistering:
             await finalize(
-                accountEntropyPool: accountEntropyPool,
-                accountIdentity: accountIdentity,
+                accountState: accountState,
+                aep: aep,
+                authedAccount: authedAccount,
             )
 
         case .changingNumber:
@@ -1624,7 +1537,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     func restoreBackupIfNecessary(
         accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        accountIdentity: AccountIdentity,
+        authedAccount: AuthedAccount.Explicit,
         progress: OWSSequentialProgressRootSink<BackupRestoreProgressPhase>?,
     ) async {
         switch inMemoryState.backupRestoreState {
@@ -1632,25 +1545,23 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             break
         case .unfinalized:
             // Unconditionally finalize
-            return await finalizeRestoreFromMessageBackup(
-                identity: accountIdentity,
-            )
+            return await finalizeRestoreFromMessageBackup()
         case .none:
             if let backupType = persistedState.restoreMethod?.backupType {
                 return await restoreFromMessageBackup(
                     type: backupType,
                     accountEntropyPool: accountEntropyPool,
-                    identity: accountIdentity,
+                    authedAccount: authedAccount,
                     progress: progress,
                 )
             }
         }
     }
 
-    @MainActor
     private func finalize(
-        accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        accountIdentity: AccountIdentity,
+        accountState: AccountState?,
+        aep: SignalServiceKit.AccountEntropyPool,
+        authedAccount: AuthedAccount.Explicit,
         block: (DBWriteTransaction) -> Void = { _ in },
     ) async {
         await db.awaitableWrite { tx in
@@ -1661,29 +1572,40 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             // Persist the AEP. RegCoordinator manages all necessary side
             // effects, like updating Account Attributes and rotating the
             // Storage Service manifest.
-            deps.accountKeyStore.setAccountEntropyPool(
-                accountEntropyPool,
-                tx: tx,
-            )
-
-            deps.tsAccountManager.setRegistrationId(persistedState.aciRegistrationId!, for: .aci, tx: tx)
-            if accountIdentity.localIdentifiers.hasPhoneNumber {
-                deps.tsAccountManager.setRegistrationId(persistedState.pniRegistrationId!, for: .pni, tx: tx)
-            }
+            deps.accountKeyStore.setAccountEntropyPool(aep, tx: tx)
 
             block(tx)
 
-            // Regardless of whether or not we're going to use a PIN, we want to
-            // reconcile all enclaves. If we are switching devices, the prior device
-            // may have stored something, and we want to ensure we delete or update it.
-            deps.svr.invalidateBackupAttemptForEveryEnclave(tx: tx)
+            if authedAccount.localIdentifiers.hasPhoneNumber {
+                // Regardless of whether or not we're going to use a PIN, we want to
+                // reconcile all enclaves. If we are switching devices, the prior device
+                // may have stored something, and we want to ensure we delete or update it.
+                deps.svr.invalidateBackupAttemptForEveryEnclave(tx: tx)
+            }
 
             deps.preKeyManager.resetOneTimePreKeyCheckTimestamp()
-            deps.registrationStateChangeManager.didRegisterOrProvision(
-                account: accountIdentity.authedAccountExplicit,
-                tx: tx,
-            )
-            deps.tsAccountManager.setIsManualMessageFetchEnabled(inMemoryState.isManualMessageFetchEnabled, tx: tx)
+            deps.registrationStateChangeManager.didRegisterOrProvision(account: authedAccount, tx: tx)
+
+            guard let accountState else {
+                // New registrations don't set these values (accountState should always be
+                // set), but existing registration attempts may need to persist them.
+                deps.tsAccountManager.setRegistrationId(persistedState.deprecatedAciRegistrationId!, for: .aci, tx: tx)
+                deps.tsAccountManager.setRegistrationId(persistedState.deprecatedPniRegistrationId!, for: .pni, tx: tx)
+                return
+            }
+
+            let aciIdentity = accountState.aciIdentity
+            deps.registrationIdentityManager.saveGeneratedIdentity(aciIdentity.asRegistrationIdentity, forIdentity: .aci, tx: tx)
+
+            var pniIdentity = accountState.pniIdentity
+            if !authedAccount.localIdentifiers.hasPhoneNumber {
+                // When re-registering a numberless account, we provide an ephemeral PNI
+                // identity that we throw away. This is where we throw it away.
+                pniIdentity = nil
+            }
+            deps.registrationIdentityManager.saveGeneratedIdentity(pniIdentity?.asRegistrationIdentity, forIdentity: .pni, tx: tx)
+
+            deps.tsAccountManager.setIsManualMessageFetchEnabled(accountState.fetchesMessages, tx: tx)
         }
 
         await deps.registrationWebSocketManager.releaseRestrictedWebSocket(isRegistered: true)
@@ -1700,10 +1622,10 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
         try? await deps.storageServiceManager.rotateManifest(
             mode: .preservingRecordsIfPossible,
-            authedAccount: accountIdentity.authedAccount,
+            authedAccount: .implicit,
         )
 
-        await finish(accountIdentity: accountIdentity)
+        await finish()
     }
 
     private func lastLocalBackupDates(
@@ -1743,10 +1665,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     }
 
     private typealias AvailableBackup = RegistrationRestoreFromBackupConfirmationState.AvailableBackup
-    @MainActor
     private func fetchBackupCdnInfo(
         accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        accountIdentity: AccountIdentity,
+        authedAccount: AuthedAccount.Explicit,
     ) async -> RegistrationStep {
         logger.info("")
 
@@ -1757,13 +1678,11 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 availableBackups = dates.suffix(2).map { .local($0) }
             } else {
                 // For manual restore, fetch the backup info
-                let backupKey = MessageRootBackupKey(accountEntropyPool: accountEntropyPool, aci: accountIdentity.localIdentifiers.aci)
                 let backupServiceAuth = try await self.fetchBackupServiceAuth(
                     accountEntropyPool: accountEntropyPool,
-                    accountIdentity: accountIdentity,
+                    authedAccount: authedAccount,
                 )
                 let cdnInfo = try await self.deps.backupArchiveManager.backupCdnInfo(
-                    backupKey: backupKey,
                     backupAuth: backupServiceAuth,
                     logger: logger,
                 )
@@ -1810,16 +1729,16 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     /// If the fetch still fails, throw an error.
     private func fetchBackupServiceAuth(
         accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        accountIdentity: AccountIdentity,
+        authedAccount: AuthedAccount.Explicit,
     ) async throws -> BackupServiceAuth {
-        let backupKey = MessageRootBackupKey(accountEntropyPool: accountEntropyPool, aci: accountIdentity.localIdentifiers.aci)
+        let backupKey = MessageRootBackupKey(accountEntropyPool: accountEntropyPool, aci: authedAccount.aci)
         logger.info("Fetching backup auth [\(accountEntropyPool.getLoggingKey())]")
 
         func fetchBackupServiceAuth() async throws -> BackupServiceAuth {
             return try await self.deps.backupRequestManager.fetchBackupServiceAuthForRegistration(
                 key: backupKey,
-                localAci: accountIdentity.localIdentifiers.aci,
-                chatServiceAuth: accountIdentity.chatServiceAuth,
+                localAci: authedAccount.aci,
+                chatServiceAuth: authedAccount.chatServiceAuth,
                 logger: logger,
             )
         }
@@ -1829,15 +1748,14 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         } catch SignalError.verificationFailed {
             try await self.deps.backupIdService.updateMessageBackupIdForRegistration(
                 key: backupKey,
-                auth: accountIdentity.chatServiceAuth,
+                auth: authedAccount.chatServiceAuth,
                 logger: logger,
             )
             return try await fetchBackupServiceAuth()
         }
     }
 
-    @MainActor
-    private func finish(accountIdentity: AccountIdentity) async {
+    private func finish() async {
         logger.info("")
         // We are done! Wipe everything
         self.inMemoryState = InMemoryState()
@@ -1845,9 +1763,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             self.wipePersistedState(tx)
         }
         // Do any storage service backups we have pending.
-        self.deps.storageServiceManager.backupPendingChanges(
-            authedAccount: accountIdentity.authedAccount,
-        )
+        self.deps.storageServiceManager.backupPendingChanges(authedAccount: .implicit)
     }
 
     private func wipePersistedState(_ tx: DBWriteTransaction) {
@@ -1877,19 +1793,19 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         case manualRestore
         /// Attempting to register using the reg recovery password
         /// derived from the SVR master key.
-        case registrationRecoveryPassword(password: RegistrationRecoveryPassword)
+        case registrationRecoveryPassword(phoneNumber: E164, password: RegistrationRecoveryPassword)
         /// Attempting to recover from SVR auth credentials
         /// which let us talk to SVR server, recover the master key,
         /// and swap to the registrationRecoveryPassword path.
-        case svrAuthCredential(SVRAuthCredential)
+        case svrAuthCredential(phoneNumber: E164, authCredential: SVRAuthCredential)
         /// We might have un-verified SVR auth credentials
         /// synced from another device; first we need to check them
         /// with the server and then potentially go to the svrAuthCredential path.
-        case svrAuthCredentialCandidates([SVR2AuthCredential])
+        case svrAuthCredentialCandidates(phoneNumber: E164, authCredentials: [SVR2AuthCredential])
         /// Verifying via SMS code using a `RegistrationSession`.
         /// Used as a fallback if the above paths are unavailable or fail.
         case session(RegistrationSession)
-        case signalLogin(PersistedState.SignalLoginState)
+        case signalLogin(InMemorySignalLoginState)
         /// After registration is done, all the steps involving setting up
         /// profile state (which may not be needed). Profile name,
         /// setting up a PIN, etc.
@@ -1963,7 +1879,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             // to e.g. the profile setup, we _must_ clear out the session.
             return .session(session)
         }
-        if let signalLoginState = persistedState.signalLoginState {
+        if let signalLoginState = inMemoryState.signalLoginState {
             return .signalLogin(signalLoginState)
         }
         if let accountIdentity = persistedState.accountIdentity {
@@ -1975,20 +1891,20 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         // These paths are only available if the user knows their PIN.
         // If they skipped because they don't know it (or exhausted their guesses),
         // don't bother with them.
-        if !persistedState.hasSkippedPinEntry {
+        if !persistedState.hasSkippedPinEntry, let phoneNumber = persistedState.e164 {
             if let password = inMemoryState.regRecoveryPw {
                 // If we have a reg recover password (but no session), try using that
                 // to register.
                 // Once again, to get off this path and fall back to session (if it fails)
                 // or proceed to profile setup (if it succeeds) we must wipe this state.
-                return .registrationRecoveryPassword(password: password)
+                return .registrationRecoveryPassword(phoneNumber: phoneNumber, password: password)
             }
             if let credential = inMemoryState.svrAuthCredential {
                 // If we have a validated SVR auth credential, try using that
                 // to recover the SVR master key to register.
                 // Once again, to get off this path and fall back to session (if it fails)
                 // or proceed to reg recovery pw (if it succeeds) we must wipe this state.
-                return .svrAuthCredential(credential)
+                return .svrAuthCredential(phoneNumber: phoneNumber, authCredential: credential)
             }
             if
                 let svr2AuthCredentialCandidates = inMemoryState.svr2AuthCredentialCandidates,
@@ -1997,7 +1913,8 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 // If we have un-vetted candidates, try checking those first
                 // and then going to the svrAuthCredential path if one is valid.
                 return .svrAuthCredentialCandidates(
-                    svr2AuthCredentialCandidates,
+                    phoneNumber: phoneNumber,
+                    authCredentials: svr2AuthCredentialCandidates,
                 )
             }
         }
@@ -2007,38 +1924,37 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     }
 
-    @MainActor
-    private func nextStep(pathway: Pathway) async -> RegistrationStep {
+    private func nextStep(pathway: Pathway) async throws -> RegistrationStep {
         logger.info("Going to next step for \(pathway) pathway")
 
         switch pathway {
         case .opening:
-            return await nextStepForOpeningPath()
+            return try await nextStepForOpeningPath()
         case .quickRestore:
-            return nextStepForQuickRestore()
+            return try nextStepForQuickRestore()
         case .manualRestore:
             return nextStepForManualRestore()
-        case .registrationRecoveryPassword(let password):
-            return await nextStepForRegRecoveryPasswordPath(regRecoveryPw: password)
-        case .svrAuthCredential(let credential):
-            return await nextStepForSVRAuthCredentialPath(svrAuthCredential: credential)
-        case .svrAuthCredentialCandidates(let svr2Candidates):
+        case .registrationRecoveryPassword(let phoneNumber, let password):
+            return try await nextStepForRegRecoveryPasswordPath(phoneNumber: phoneNumber, regRecoveryPw: password)
+        case .svrAuthCredential(phoneNumber: _, let credential):
+            return try await nextStepForSVRAuthCredentialPath(svrAuthCredential: credential)
+        case .svrAuthCredentialCandidates(let phoneNumber, let credentials):
             return await nextStepForSVRAuthCredentialCandidatesPath(
-                svr2AuthCredentialCandidates: svr2Candidates,
+                phoneNumber: phoneNumber,
+                authCredentials: credentials,
             )
         case .session(let session):
-            return await nextStepForSessionPath(session)
+            return try await nextStepForSessionPath(session)
         case .signalLogin(let signalLoginState):
-            return await nextStepForSignalLogin(signalLoginState)
+            return try await nextStepForSignalLogin(signalLoginState)
         case .profileSetup(let accountIdentity):
-            return await nextStepForProfileSetup(accountIdentity)
+            return try await nextStepForProfileSetup(accountIdentity)
         }
     }
 
     // MARK: - Opening Pathway
 
-    @MainActor
-    private func nextStepForOpeningPath() async -> RegistrationStep {
+    private func nextStepForOpeningPath() async throws -> RegistrationStep {
         if let splashStep = splashStepToShow() {
             return splashStep
         }
@@ -2048,13 +1964,12 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             return .permissions
         }
         if inMemoryState.hasEnteredE164, let e164 = persistedState.e164 {
-            return await startSession(e164: e164, failureCount: 0)
+            return try await startSession(e164: e164)
         }
         return .phoneNumberEntry(phoneNumberEntryState())
     }
 
-    @MainActor
-    private func nextStepForQuickRestore() -> RegistrationStep {
+    private func nextStepForQuickRestore() throws -> RegistrationStep {
         guard
             inMemoryState.accountEntropyPool != nil,
             let registrationMessage = inMemoryState.registrationMessage
@@ -2078,22 +1993,18 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         switch persistedState.restoreMethod {
         case .deviceTransfer:
             if let restoreToken = registrationMessage.restoreMethodToken {
-                do {
-                    let deviceTransferCoordinator = try DeviceTransferCoordinator(
-                        db: deps.db,
-                        deviceSleepManager: deps.deviceSleepManager,
-                        deviceTransferRestore: deps.deviceTransferRestore,
-                        quickRestoreManager: deps.quickRestoreManager,
-                        registrationStateChangeManager: deps.registrationStateChangeManager,
-                        restoreMethodToken: restoreToken,
-                        restoreMode: .primary,
-                        tsAccountManager: deps.tsAccountManager,
-                        supportsWifiAware: useWifiAware,
-                    )
-                    return .deviceTransfer(deviceTransferCoordinator)
-                } catch {
-                    return .showErrorSheet(.genericError)
-                }
+                let deviceTransferCoordinator = try DeviceTransferCoordinator(
+                    db: deps.db,
+                    deviceSleepManager: deps.deviceSleepManager,
+                    deviceTransferRestore: deps.deviceTransferRestore,
+                    quickRestoreManager: deps.quickRestoreManager,
+                    registrationStateChangeManager: deps.registrationStateChangeManager,
+                    restoreMethodToken: restoreToken,
+                    restoreMode: .primary,
+                    tsAccountManager: deps.tsAccountManager,
+                    supportsWifiAware: useWifiAware,
+                )
+                return .deviceTransfer(deviceTransferCoordinator)
             } else {
                 return .scanQuickRegistrationQrCode
             }
@@ -2128,7 +2039,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     private func nextStepForManualRestore() -> RegistrationStep {
         if
             case .manualRestore = persistedState.restoreMode,
@@ -2172,13 +2082,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     /// If we have the SVR master key saved locally (e.g. this is re-registration), we can generate the
     /// "Registration Recovery Password" from it, which we can use as an alternative to a verified SMS code session
     /// to register. This path returns the steps to complete that flow.
-    @MainActor
-    private func nextStepForRegRecoveryPasswordPath(regRecoveryPw: RegistrationRecoveryPassword) async -> RegistrationStep {
-        // We need a phone number to proceed; ask the user if unavailable.
-        guard let e164 = persistedState.e164 else {
-            return .phoneNumberEntry(phoneNumberEntryState())
-        }
-
+    private func nextStepForRegRecoveryPasswordPath(phoneNumber e164: E164, regRecoveryPw: RegistrationRecoveryPassword) async throws -> RegistrationStep {
         if let askForPinStep = askForUserPINIfNeeded() {
             return askForPinStep
         }
@@ -2201,16 +2105,19 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
         // Attempt to register right away with the password.
         do {
-            return try await Retry.performWithBackoff(
+            return try await Retry.performWithMinimumBackoff(
                 maxAttempts: Constants.networkErrorRetries + 1,
-                preferredBackoffBlock: {
-                    return autoRetryableAfter($0)
-                },
-                isRetryable: {
-                    return $0.isNetworkFailureOrTimeout || isAutoRetryable($0)
-                },
                 block: {
                     return try await registerForRegRecoveryPwPath(regRecoveryPw: regRecoveryPw, e164: e164)
+                },
+                onError: {
+                    if $0.isNetworkFailureOrTimeout {
+                        return .retryAfterBackoff()
+                    }
+                    if let retryAfter = autoRetryableAfter($0) {
+                        return .retryAfterAtLeast(retryAfter)
+                    }
+                    throw $0
                 },
             )
         } catch where error.httpStatusCode == 429 {
@@ -2232,12 +2139,8 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 // accounts) is best effort.
                 logger.error("Rate limited when registering via recovery password; falling back to session.")
                 wipeInMemoryStateToPreventSVRPathAttempts()
-                return await startSession(e164: e164, failureCount: 0)
+                return try await startSession(e164: e164)
             }
-        } catch where error.isNetworkFailureOrTimeout {
-            return .showErrorSheet(.networkError)
-        } catch {
-            return .showErrorSheet(.genericError)
         }
     }
 
@@ -2276,46 +2179,50 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         regRecoveryPw: RegistrationRecoveryPassword,
         e164: E164,
     ) async throws -> RegistrationStep {
-        let reglockToken = self.reglockToken(for: e164)
-        return try await makeRegisterOrChangeNumberRequest(
-            .recoveryPassword(.phoneNumber(e164), regRecoveryPw),
-            reglockToken: reglockToken,
-            responseHandler: { accountResponse in
-                return await self.handleCreateAccountResponseFromRegRecoveryPassword(
-                    accountResponse,
-                    regRecoveryPw: regRecoveryPw,
-                    e164: e164,
-                    reglockToken: reglockToken,
-                )
-            },
-        )
-    }
-
-    @MainActor
-    private func handleCreateAccountResponseFromRegRecoveryPassword(
-        _ response: AccountResponse,
-        regRecoveryPw: RegistrationRecoveryPassword,
-        e164: E164,
-        reglockToken: RegistrationLock?,
-    ) async -> RegistrationStep {
+        let reglockToken = shouldUseReglock(forPhoneNumber: e164) ? inMemoryState.reglockToken : nil
         // NOTE: it is not possible for our e164 to be rejected here; the entire request
         // may be rejected for being malformed, but if the e164 is invalidly formatted
         // that will just look to the server like our reg recovery password is incorrect.
         // This shouldn't be possible in practice; we get here either by having had an
         // e164 from a previously registered account on this device, or by getting
         // confirmation from the auth credential check endpoint that the e164 was good.
-        switch response {
-        case .success(let identityResponse):
+        do {
+            let accountIdentity: AccountIdentity
+            let accountState: AccountState?
+            switch mode {
+            case .registering, .reRegistering:
+                (accountIdentity, accountState) = try await makeRegisterRequest(.recoveryPassword(
+                    phoneNumber: e164,
+                    recoveryPassword: regRecoveryPw,
+                    reglockToken: reglockToken,
+                ))
+            case .changingNumber(let changeNumberState):
+                if let pniState = changeNumberState.pniState {
+                    // We had an in flight change number that was interrupted, recover.
+                    try await recoverPendingPniChangeNumberState(
+                        changeNumberState: changeNumberState,
+                        pniState: pniState,
+                    )
+                    return await nextStep()
+                }
+                accountIdentity = try await makeChangeNumberRequest(
+                    newPhoneNumber: e164,
+                    requestContext: .recoveryPassword(regRecoveryPw),
+                    reglockToken: reglockToken,
+                    changeNumberState: changeNumberState,
+                )
+                accountState = nil
+            }
             // We have succeeded! Set the account identity response
             // so nextStep() will take us to the profile setup path.
             db.write { tx in
                 updatePersistedState(tx) {
-                    $0.accountIdentity = identityResponse
+                    $0.accountIdentity = accountIdentity
+                    $0.accountState = accountState
                 }
             }
             return await nextStep()
-
-        case .reglockFailure:
+        } catch is Registration.ReglockError {
             if reglockToken == nil {
                 // We failed reglock because we didn't even try it!
                 // Try again with reglock included this time.
@@ -2360,10 +2267,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
                 // Start a session so we go down that path to recovery, challenging
                 // the reglock we just failed so we can eventually get in.
-                return await startSession(e164: e164, failureCount: 0)
+                return try await startSession(e164: e164)
             }
-
-        case .rejectedVerificationMethod:
+        } catch is Registration.RecoveryPasswordRejectedError {
             // If the user attempted to register the account using an incorrect AEP (sourced either
             // from a QuickRestore registration message or manual entry), present an error, reset some
             // state, and route the user back to the key entry method used to get here.
@@ -2435,8 +2341,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             // local key, and can still fetch from SVR.  If we attempt to refetch SVR credentials and fail,
             // we'll implicitly end up in the startSession() state anyway.
             return await nextStep()
-
-        case .deviceTransferPossible:
+        } catch is Registration.DeviceTransferPossibleError {
             // Device transfer can happen, let the user pick.
             inMemoryState.needsToAskForDeviceTransfer = true
             return await nextStep()
@@ -2466,10 +2371,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     /// we can use it to talk to the SVR server and, together with the user-entered PIN, recover the
     /// full SVR master key. Then we use the Registration Recovery Password registration flow.
     /// (If we had the SVR master key saved locally to begin with, we would have just used it right away.)
-    @MainActor
     private func nextStepForSVRAuthCredentialPath(
         svrAuthCredential: SVRAuthCredential,
-    ) async -> RegistrationStep {
+    ) async throws -> RegistrationStep {
         guard let pin = inMemoryState.pinFromUser else {
             // We don't have a pin at all, ask the user for it.
             return .pinEntry(RegistrationPinState(
@@ -2480,25 +2384,27 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             ))
         }
 
-        return await restoreSVRMasterSecretForAuthCredentialPath(
+        return try await restoreSVRMasterSecretForAuthCredentialPath(
             pin: pin,
             credential: svrAuthCredential,
-            failureCount: 0,
         )
     }
 
-    @MainActor
     private func restoreSVRMasterSecretForAuthCredentialPath(
         pin: String,
         credential: SVRAuthCredential,
-        failureCount: Int,
-    ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
-
-        let result = await deps.svr.restoreKeys(pin: pin, authMethod: .svrAuth(credential, backup: nil))
-
-        switch result {
-        case .success(let masterKey):
+    ) async throws -> RegistrationStep {
+        do {
+            let masterKey = try await Retry.performWithBackoff(
+                maxAttempts: Constants.networkErrorRetries + 1,
+                isRetryable: { !($0 is SVR.RestoreMasterKeyError) },
+                block: {
+                    return try await deps.svr.restoreMasterKey(
+                        pin: pin,
+                        authMethod: .svrAuth(credential, backup: nil),
+                    )
+                },
+            )
             db.write {
                 updatePersistedState($0) { state in
                     state.recoveredSVRMasterKey = masterKey
@@ -2507,7 +2413,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 updateMasterKeyAndLocalState(masterKey: masterKey, tx: $0)
             }
             return await nextStep()
-        case let .invalidPin(remainingAttempts):
+        } catch SVR.RestoreMasterKeyError.wrongPin(let remainingAttempts) {
             return .pinEntry(RegistrationPinState(
                 operation: .enteringExistingPin(
                     skippability: .canSkip,
@@ -2517,7 +2423,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 contactSupportMode: contactSupportRegistrationPINMode(),
                 exitConfiguration: pinCodeEntryExitConfiguration(),
             ))
-        case .backupMissing:
+        } catch SVR.RestoreMasterKeyError.notFound {
             // If we are unable to talk to SVR, it got wiped and we can't
             // recover. Give it all up and wipe our SVR info.
             wipeInMemoryStateToPreventSVRPathAttempts()
@@ -2530,46 +2436,30 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             return .pinAttemptsExhaustedWithoutReglock(
                 .init(mode: .restoringRegistrationRecoveryPassword),
             )
-        case .networkError:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await restoreSVRMasterSecretForAuthCredentialPath(
-                    pin: pin,
-                    credential: credential,
-                    failureCount: failureCount + 1,
-                )
-            }
-            return .showErrorSheet(.networkError)
-        case .genericError:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await restoreSVRMasterSecretForAuthCredentialPath(
-                    pin: pin,
-                    credential: credential,
-                    failureCount: failureCount + 1,
-                )
-            } else {
-                inMemoryState.pinFromUser = nil
-                return .pinEntry(RegistrationPinState(
-                    operation: .enteringExistingPin(skippability: .canSkip, remainingAttempts: nil),
-                    error: .serverError,
-                    contactSupportMode: contactSupportRegistrationPINMode(),
-                    exitConfiguration: pinCodeEntryExitConfiguration(),
-                ))
-            }
+        } catch where !error.isNetworkFailureOrTimeout {
+            inMemoryState.pinFromUser = nil
+            return .pinEntry(RegistrationPinState(
+                operation: .enteringExistingPin(skippability: .canSkip, remainingAttempts: nil),
+                error: .serverError,
+                contactSupportMode: contactSupportRegistrationPINMode(),
+                exitConfiguration: pinCodeEntryExitConfiguration(),
+            ))
         }
+    }
+
+    private func updateLogger(masterKey: MasterKey?) {
+        let logSuffix: String
+        if let masterKey {
+            logSuffix = "[\(String(masterKey.deriveLoggingKey().rawData.hexadecimalString.suffix(4)))]"
+        } else {
+            logSuffix = "[NoKey]"
+        }
+        self.logger = baseLogger.suffixed(with: logSuffix)
     }
 
     private func updateMasterKeyAndLocalState(masterKey: MasterKey?, tx: DBWriteTransaction) {
         let localMasterKey = masterKey
-        let logSuffix = if let masterKey {
-            "[\(String(masterKey.deriveLoggingKey().rawData.hexadecimalString.suffix(4)))]"
-        } else {
-            "[NoKey]"
-        }
-        self.logger = baseLogger.suffixed(with: logSuffix)
+        updateLogger(masterKey: masterKey)
         let regRecoveryPw = localMasterKey?.deriveRegistrationRecoveryPassword()
         inMemoryState.regRecoveryPw = regRecoveryPw
         if regRecoveryPw != nil {
@@ -2584,101 +2474,61 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     // MARK: - SVR Auth Credential Candidates Pathway
 
-    @MainActor
     private func nextStepForSVRAuthCredentialCandidatesPath(
-        svr2AuthCredentialCandidates: [SVR2AuthCredential],
+        phoneNumber e164: E164,
+        authCredentials: [SVR2AuthCredential],
     ) async -> RegistrationStep {
-        guard let e164 = persistedState.e164 else {
-            // If we haven't entered a phone number but we have auth
-            // credential candidates to check, enter it now.
-            return .phoneNumberEntry(phoneNumberEntryState())
-        }
-        return await makeSVR2AuthCredentialCheckRequest(
-            svr2AuthCredentialCandidates: svr2AuthCredentialCandidates,
-            e164: e164,
-            failureCount: 0,
+        // Regardless of whether this succeeds or fails, we want to move on to the
+        // next step, so wipe the candidates so we don't re-check them.
+        self.inMemoryState.svr2AuthCredentialCandidates = nil
+        self.inMemoryState.svrAuthCredential = try? await Retry.performWithBackoff(
+            maxAttempts: Constants.networkErrorRetries + 1,
+            isRetryable: { $0.isNetworkFailureOrTimeout },
+            block: {
+                return try await makeSVR2AuthCredentialCheckRequest(
+                    svr2AuthCredentialCandidates: authCredentials,
+                    e164: e164,
+                )
+            },
         )
+        return await nextStep()
     }
 
-    @MainActor
     private func makeSVR2AuthCredentialCheckRequest(
         svr2AuthCredentialCandidates: [SVR2AuthCredential],
         e164: E164,
-        failureCount: Int,
-    ) async -> RegistrationStep {
-        let response = await Service.makeSVR2AuthCheckRequest(
+    ) async throws -> SVR2AuthCredential? {
+        let response = try await Service.makeSVR2AuthCheckRequest(
             e164: e164,
             candidateCredentials: svr2AuthCredentialCandidates,
             networkManager: deps.networkManager,
             logger: logger,
         )
-        return await self.handleSVR2AuthCredentialCheckResponse(
-            response,
-            svr2AuthCredentialCandidates: svr2AuthCredentialCandidates,
-            e164: e164,
-            failureCount: failureCount,
-        )
-    }
-
-    @MainActor
-    private func handleSVR2AuthCredentialCheckResponse(
-        _ response: Service.SVR2AuthCheckResponse,
-        svr2AuthCredentialCandidates: [SVR2AuthCredential],
-        e164: E164,
-        failureCount: Int,
-    ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
-
         var matchedCredential: SVR2AuthCredential?
-        var credentialsToDelete = [SVR2AuthCredential]()
-        switch response {
-        case .networkError:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await makeSVR2AuthCredentialCheckRequest(
-                    svr2AuthCredentialCandidates: svr2AuthCredentialCandidates,
-                    e164: e164,
-                    failureCount: failureCount + 1,
-                )
-            }
-            self.inMemoryState.svr2AuthCredentialCandidates = nil
-            return await nextStep()
-        case .genericError:
-            // If we failed to verify, wipe the candidates so we don't try again
-            // and keep going.
-            self.inMemoryState.svr2AuthCredentialCandidates = nil
-            return await nextStep()
-        case .success(let response):
-            for candidate in svr2AuthCredentialCandidates {
-                let result: RegistrationServiceResponses.SVR2AuthCheckResponse.Result? = response.result(for: candidate)
-                switch result {
-                case .match:
-                    matchedCredential = candidate
-                case .notMatch:
-                    // Still valid, keep it around but don't use it.
-                    continue
-                case .invalid, .none:
-                    credentialsToDelete.append(candidate)
-                }
+        var invalidCredentials = [SVR2AuthCredential]()
+        for candidate in svr2AuthCredentialCandidates {
+            let result = response.result(for: candidate)
+            switch result {
+            case .match:
+                matchedCredential = candidate
+            case .notMatch:
+                // Still valid, keep it around but don't use it.
+                continue
+            case .invalid, .none:
+                invalidCredentials.append(candidate)
             }
         }
-        // Wipe the candidates so we don't re-check them.
-        self.inMemoryState.svr2AuthCredentialCandidates = nil
-        // If this is nil, the next time we call `nextStepForSVRAuthCredentialPath`
-        // will just return an empty promise.
-
-        self.inMemoryState.svrAuthCredential = matchedCredential
-        self.db.write { tx in
-            self.deps.svrAuthCredentialManager.deleteInvalidCredentials(credentialsToDelete, tx)
+        if !invalidCredentials.isEmpty {
+            self.db.write { tx in
+                self.deps.svrAuthCredentialManager.deleteInvalidCredentials(invalidCredentials, tx)
+            }
         }
-        return await nextStep()
+        return matchedCredential
     }
 
     // MARK: - RegistrationSession Pathway
 
-    @MainActor
-    private func nextStepForSessionPath(_ session: RegistrationSession) async -> RegistrationStep {
+    private func nextStepForSessionPath(_ session: RegistrationSession) async throws -> RegistrationStep {
         switch persistedState.sessionState?.reglockState ?? .none {
         case .none:
             break
@@ -2715,7 +2565,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             } else if let pinFromUser = inMemoryState.pinFromUser {
                 // Otherwise, if the user has a PIN, restore the master key from SVR
                 logger.info("Reglocked; restoring the master key from SVR with the user's PIN")
-                return await restoreSVRMasterSecretForSessionPathReglock(
+                return try await restoreSVRMasterSecretForSessionPathReglock(
                     session: session,
                     pin: pinFromUser,
                     svrAuthCredential: svrAuthCredential,
@@ -2761,15 +2611,20 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             // We have to complete registration.
             let sessionFromBeforeRequest = session
             do {
-                return try await Retry.performWithBackoff(
+                return try await Retry.performWithMinimumBackoff(
                     maxAttempts: Constants.networkErrorRetries + 1,
-                    preferredBackoffBlock: {
-                        return autoRetryableAfter($0)
+                    block: {
+                        return try await makeRegisterOrChangeNumberRequestFromSession(session)
                     },
-                    isRetryable: {
-                        return $0.isNetworkFailureOrTimeout || isAutoRetryable($0)
+                    onError: {
+                        if $0.isNetworkFailureOrTimeout {
+                            return .retryAfterBackoff()
+                        }
+                        if let retryAfter = autoRetryableAfter($0) {
+                            return .retryAfterAtLeast(retryAfter)
+                        }
+                        throw $0
                     },
-                    block: { try await makeRegisterOrChangeNumberRequestFromSession(session) },
                 )
             } catch where error.httpStatusCode == 429 {
                 let timeInterval = error.httpResponseHeaders?.retryAfterTimeInterval
@@ -2784,10 +2639,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                     db.write { self.resetSession($0) }
                 }
                 return await nextStep()
-            } catch where error.isNetworkFailureOrTimeout {
-                return .showErrorSheet(.networkError)
-            } catch {
-                return .showErrorSheet(.genericError)
             }
         }
 
@@ -2835,14 +2686,14 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         // try and do that, regardless of other state.
         if let pendingCodeTransport {
             guard session.allowedToRequestCode else {
-                return await attemptToFulfillAvailableChallengesWaitingIfNeeded(for: session)
+                return try await attemptToFulfillAvailableChallengesWaitingIfNeeded(for: session)
             }
 
             // If we have pending transport and can send, send.
             switch pendingCodeTransport {
             case .sms:
                 if let nextSMSDate = session.nextSMSDate, nextSMSDate <= deps.dateProvider() {
-                    return await requestSessionCode(session: session, transport: pendingCodeTransport, failureCount: 0)
+                    return try await requestSessionCode(session: session, transport: pendingCodeTransport)
                 } else {
                     // Inability to send puts on the verification entry screen, so the
                     // user can try the alternate transport manually.
@@ -2853,7 +2704,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 }
             case .voice:
                 if let nextCallDate = session.nextCallDate, nextCallDate <= deps.dateProvider() {
-                    return await requestSessionCode(session: session, transport: pendingCodeTransport, failureCount: 0)
+                    return try await requestSessionCode(session: session, transport: pendingCodeTransport)
                 } else {
                     // Inability to send puts on the verification entry screen, so the
                     // user can try the alternate transport manually.
@@ -2969,7 +2820,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         self.deps.sessionManager.clearPersistedSession(transaction)
     }
 
-    @MainActor
     private func makeRegisterOrChangeNumberRequestFromSession(_ session: RegistrationSession) async throws -> RegistrationStep {
         if
             let timeoutDate = persistedState.sessionState?.createAccountTimeout,
@@ -2982,34 +2832,41 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 )),
             ))
         }
-        let reglockToken = reglockToken(for: session.e164)
-        return try await makeRegisterOrChangeNumberRequest(
-            .sessionId(session.e164, session.id),
-            reglockToken: reglockToken,
-            responseHandler: { accountResponse in
-                return await self.handleCreateAccountResponseFromSession(
-                    accountResponse,
-                    sessionFromBeforeRequest: session,
-                    reglockTokenUsedInRequest: reglockToken,
+        let reglockToken = shouldUseReglock(forPhoneNumber: session.e164) ? inMemoryState.reglockToken : nil
+        do {
+            let accountIdentity: AccountIdentity
+            let accountState: AccountState?
+            switch mode {
+            case .registering, .reRegistering:
+                (accountIdentity, accountState) = try await makeRegisterRequest(.sessionId(
+                    phoneNumber: session.e164,
+                    sessionId: session.id,
+                    reglockToken: reglockToken,
+                ))
+            case .changingNumber(let changeNumberState):
+                if let pniState = changeNumberState.pniState {
+                    // We had an in flight change number that was interrupted, recover.
+                    try await recoverPendingPniChangeNumberState(
+                        changeNumberState: changeNumberState,
+                        pniState: pniState,
+                    )
+                    return await nextStep()
+                }
+                accountIdentity = try await makeChangeNumberRequest(
+                    newPhoneNumber: session.e164,
+                    requestContext: .sessionId(session.id),
+                    reglockToken: reglockToken,
+                    changeNumberState: changeNumberState,
                 )
-            },
-        )
-    }
-
-    @MainActor
-    private func handleCreateAccountResponseFromSession(
-        _ response: AccountResponse,
-        sessionFromBeforeRequest: RegistrationSession,
-        reglockTokenUsedInRequest: RegistrationLock?,
-    ) async -> RegistrationStep {
-        switch response {
-        case .success(let identityResponse):
+                accountState = nil
+            }
             inMemoryState.session = nil
             db.write { tx in
                 // We can clear the session now!
                 deps.sessionManager.clearPersistedSession(tx)
                 updatePersistedState(tx) {
-                    $0.accountIdentity = identityResponse
+                    $0.accountIdentity = accountIdentity
+                    $0.accountState = accountState
                     $0.sessionState = nil
                     // If PIN entry was skipped before registering,
                     // reset this to false so the user is asked to create a
@@ -3020,12 +2877,13 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             // Should take us to the profile setup flow since
             // the identity response is set.
             return await nextStep()
-        case .reglockFailure(let reglockFailure):
+        } catch let error as Registration.ReglockError {
+            let reglockFailure = error.failureResponse
             let reglockExpirationDate = self.deps.dateProvider().addingTimeInterval(TimeInterval(reglockFailure.timeRemainingMs / 1000))
             logger.warn(
                 "Registration rejected by reglock."
                     + " expiresIn: \(reglockFailure.timeRemainingMs / 1000)s,"
-                    + " sentReglockToken: \(reglockTokenUsedInRequest != nil),"
+                    + " sentReglockToken: \(reglockToken != nil),"
                     + " haveRecoveryKey: \(inMemoryState.accountEntropyPool != nil),"
                     + " hasGivenUpTryingToRestoreWithSVR: \(persistedState.hasGivenUpTryingToRestoreWithSVR)",
             )
@@ -3039,11 +2897,11 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 // If we haven't set an AEP, and have already exhausted our SVR backup attempts, we are stuck.
                 logger.warn("No recovery key left to try and SVR restore already given up on; waiting out the lock")
                 db.write { tx in
-                    self.updatePersistedSessionState(session: sessionFromBeforeRequest, tx) {
+                    self.updatePersistedSessionState(session: session, tx) {
                         $0.reglockState = .waitingTimeout(expirationDate: reglockExpirationDate)
                     }
                     self.updatePersistedState(tx) {
-                        $0.e164WithKnownReglockEnabled = sessionFromBeforeRequest.e164
+                        $0.e164WithKnownReglockEnabled = session.e164
                     }
                 }
                 return await nextStep()
@@ -3051,12 +2909,12 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             // We need the user to enter their PIN so we can get through reglock.
             // So we set up the state we need (the SVR credential)
             // and go to the next step which should look at the state and take us to the right place.
-            if let reglockTokenUsedInRequest {
+            if let reglockToken {
                 // if we have a an AEP, and it matches we sent previously, we need to ask
                 // the user to re-enter the AEP.
                 if
                     let masterKey = inMemoryState.accountEntropyPool?.getMasterKey(),
-                    reglockTokenUsedInRequest == masterKey.deriveRegistrationLock()
+                    reglockToken == masterKey.deriveRegistrationLock()
                 {
                     logger.info("The recovery key we have is the one reglock rejected; asking for a different one")
                     return .enterRecoveryKey(RegistrationEnterAccountEntropyPoolState(
@@ -3069,11 +2927,11 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 // that means the whole thing is stuck. wait out the reglock.
                 logger.warn("The reglock token we sent was wrong and we have no better one; waiting out the lock")
                 db.write { tx in
-                    self.updatePersistedSessionState(session: sessionFromBeforeRequest, tx) {
+                    self.updatePersistedSessionState(session: session, tx) {
                         $0.reglockState = .waitingTimeout(expirationDate: reglockExpirationDate)
                     }
                     self.updatePersistedState(tx) {
-                        $0.e164WithKnownReglockEnabled = sessionFromBeforeRequest.e164
+                        $0.e164WithKnownReglockEnabled = session.e164
                     }
                 }
                 return await nextStep()
@@ -3083,150 +2941,155 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                     svr2: reglockFailure.svr2AuthCredential,
                 )
                 db.write { tx in
-                    self.updatePersistedSessionState(session: sessionFromBeforeRequest, tx) {
+                    self.updatePersistedSessionState(session: session, tx) {
                         $0.reglockState = .reglocked(
                             credential: persistedCredential,
                             expirationDate: reglockExpirationDate,
                         )
                     }
                     self.updatePersistedState(tx) {
-                        $0.e164WithKnownReglockEnabled = sessionFromBeforeRequest.e164
+                        $0.e164WithKnownReglockEnabled = session.e164
                         // If we skipped for reg recovery, unskip now.
                         $0.hasSkippedPinEntry = false
                     }
                 }
                 return await nextStep()
             }
-        case .rejectedVerificationMethod:
+        } catch is Registration.SessionRejectedError {
             // The session is invalid; we have to wipe it and potentially start again.
             db.write { self.resetSession($0) }
             return await nextStep()
-        case .deviceTransferPossible:
+        } catch is Registration.DeviceTransferPossibleError {
             inMemoryState.needsToAskForDeviceTransfer = true
-            return .chooseRestoreMethod(.unspecified)
+            return await nextStep()
         }
     }
 
-    @MainActor
     private func startSession(
         e164: E164,
-        failureCount: Int,
-    ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
-
-        let tokenResult = await deps.pushRegistrationManager.requestPushToken()
-        let apnsToken: String?
-        switch tokenResult {
-        case .success(let tokens):
-            apnsToken = tokens.apnsToken
-        case .pushUnsupported, .timeout, .genericError:
-            apnsToken = nil
-        }
-        let response = await deps.sessionManager.beginOrRestoreSession(
-            e164: e164,
-            apnsToken: apnsToken,
-            logger: logger,
-        )
-
-        switch response {
-        case .success(let session):
-            if sessionCanNeverRequestVerificationCode(session) {
-                db.write { resetSession($0) }
-                return .showErrorSheet(.sessionCanNeverRequestVerificationCode)
-            }
-
-            db.write { transaction in
-                self.processSession(session, transaction)
-
-                if apnsToken == nil {
-                    self.noPreAuthChallengeTokenWillArrive(
-                        session: session,
-                        transaction: transaction,
-                    )
-                } else {
-                    self.prepareToReceivePreAuthChallengeToken(
-                        session: session,
-                        transaction: transaction,
-                    )
-                }
-            }
-
+    ) async throws -> RegistrationStep {
+        do {
+            try await Retry.performWithMinimumBackoff(
+                maxAttempts: Constants.networkErrorRetries + 1,
+                block: {
+                    return try await _startSession(e164: e164)
+                },
+                onError: {
+                    if $0.isNetworkFailureOrTimeout {
+                        return .retryAfterBackoff()
+                    }
+                    if let retryAfter = autoRetryableAfter($0) {
+                        return .retryAfterAtLeast(retryAfter)
+                    }
+                    throw $0
+                },
+            )
             return await nextStep()
-        case .invalidArgument:
+        } catch where error.httpStatusCode == 400 || error.httpStatusCode == 422 {
             return .phoneNumberEntry(phoneNumberEntryState(
                 validationError: .invalidE164(.init(invalidE164: e164)),
             ))
-        case .retryAfter(let timeInterval):
-            if failureCount < maxAutomaticRetries, let timeInterval, timeInterval < Constants.autoRetryInterval {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: max(timeInterval, minimumBackoff).clampedNanoseconds)
-                return await startSession(e164: e164, failureCount: failureCount + 1)
-            }
+        } catch where error.httpStatusCode == 429 {
+            let timeInterval = error.httpResponseHeaders?.retryAfterTimeInterval
             return .phoneNumberEntry(phoneNumberEntryState(
                 validationError: .rateLimited(.init(
                     expiration: deps.dateProvider().addingTimeInterval(max(timeInterval ?? 15, 15)),
                     e164: e164,
                 )),
             ))
-        case .networkFailure:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await startSession(e164: e164, failureCount: failureCount + 1)
-            }
-            return .showErrorSheet(.networkError)
-        case .genericError:
-            return .showErrorSheet(.genericError)
         }
     }
 
-    @MainActor
-    private func requestSessionCode(
-        session: RegistrationSession,
-        transport: Registration.CodeTransport,
-        failureCount: Int,
-    ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
+    private func _startSession(e164: E164) async throws {
+        let tokenResult = try? await deps.pushRegistrationManager.requestPushToken()
 
-        let result = await self.deps.sessionManager.requestVerificationCode(
-            for: session,
-            transport: transport,
+        let session = try await deps.sessionManager.beginOrRestoreSession(
+            e164: e164,
+            apnsToken: tokenResult?.apnsToken,
             logger: logger,
         )
 
-        switch result {
-        case .success(let session):
+        if sessionCanNeverRequestVerificationCode(session) {
+            db.write { resetSession($0) }
+            throw Registration.VerificationCodeError.providerFailure
+        }
+
+        db.write { tx in
+            self.processSession(session, tx)
+
+            if tokenResult == nil {
+                self.noPreAuthChallengeTokenWillArrive(session: session, transaction: tx)
+            } else {
+                self.prepareToReceivePreAuthChallengeToken(session: session, transaction: tx)
+            }
+        }
+    }
+
+    private func requestSessionCode(
+        session: RegistrationSession,
+        transport: Registration.CodeTransport,
+    ) async throws -> RegistrationStep {
+        var session = session
+        do {
+            try await Retry.performWithMinimumBackoff(
+                maxAttempts: Constants.networkErrorRetries + 1,
+                block: {
+                    try await self.deps.sessionManager.requestVerificationCode(
+                        for: &session,
+                        transport: transport,
+                        logger: logger,
+                    )
+                },
+                onError: {
+                    if $0.isNetworkFailureOrTimeout {
+                        return .retryAfterBackoff()
+                    }
+                    if $0.httpStatusCode == Registration.RequestVerificationCodeErrorCode.rateLimited.rawValue {
+                        let timeInterval: TimeInterval?
+                        switch transport {
+                        case .sms:
+                            timeInterval = session.nextSMS
+                        case .voice:
+                            timeInterval = session.nextCall
+                        }
+                        if
+                            session.allowedToRequestCode,
+                            let timeInterval,
+                            timeInterval < Constants.autoRetryInterval,
+                            let retryAfterHeader = $0.httpResponseHeaders?.retryAfterTimeInterval,
+                            retryAfterHeader < Constants.autoRetryInterval
+                        {
+                            self.db.write { self.processSession(session, $0) }
+                            return .retryAfterAtLeast(max(timeInterval, retryAfterHeader))
+                        }
+                    }
+                    throw $0
+                },
+            )
             inMemoryState.pendingCodeTransport = nil
             db.write {
                 self.processSession(session, initialCodeRequestState: .requested, $0)
             }
             return await nextStep()
-        case .rejectedArgument(let session):
-            logger.error("Should never get rejected argument error from requesting code. E164 already set on session.")
-            // Wipe the pending code request, so we don't retry.
-            inMemoryState.pendingCodeTransport = nil
-            db.write {
-                self.processSession(session, initialCodeRequestState: .failedToRequest, $0)
-            }
-            return await nextStep()
-        case .disallowed(let session):
+        } catch where error.httpStatusCode == Registration.RequestVerificationCodeErrorCode.notYetAllowed.rawValue {
             // Whatever caused this should be represented on the session itself,
             // and once we unblock we should retry sending so don't clear the pending
             // code transport.
             db.write { self.processSession(session, $0) }
             return await nextStep()
-        case .transportError(let session):
+        } catch where error.httpStatusCode == Registration.RequestVerificationCodeErrorCode.notEverSupported.rawValue {
             // We failed with the current transport, but another transport
             // might work.
             db.write { self.processSession(session, initialCodeRequestState: .smsTransportFailed, $0) }
             // Wipe the pending code request, so we don't auto-retry.
             inMemoryState.pendingCodeTransport = nil
             return await nextStep()
-        case .invalidSession:
+        } catch let error as Registration.MissingSessionError {
             self.inMemoryState.pendingCodeTransport = nil
             self.db.write { self.resetSession($0) }
-            return .showErrorSheet(.sessionInvalidated)
-        case .serverFailure(let failureResponse):
+            throw error
+        } catch let error as Registration.RequestRejectedByProviderError {
+            let failureResponse = error.failureResponse
             db.write { tx in
                 self.processSession(
                     session,
@@ -3239,7 +3102,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             // Wipe the pending code request, so we don't auto-retry.
             inMemoryState.pendingCodeTransport = nil
             return await nextStep()
-        case .retryAfterTimeout(let session, let retryAfterHeader):
+        } catch where error.httpStatusCode == Registration.RequestVerificationCodeErrorCode.rateLimited.rawValue {
             let timeInterval: TimeInterval?
             switch transport {
             case .sms:
@@ -3247,23 +3110,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             case .voice:
                 timeInterval = session.nextCall
             }
-            if
-                failureCount < maxAutomaticRetries,
-                session.allowedToRequestCode,
-                let timeInterval,
-                timeInterval < Constants.autoRetryInterval,
-                let retryAfterHeader,
-                retryAfterHeader < Constants.autoRetryInterval
-            {
-                self.db.write { self.processSession(session, $0) }
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: max(timeInterval, retryAfterHeader, minimumBackoff).clampedNanoseconds)
-                return await requestSessionCode(
-                    session: session,
-                    transport: transport,
-                    failureCount: failureCount + 1,
-                )
-            } else {
+            do {
                 inMemoryState.pendingCodeTransport = nil
                 if session.nextVerificationAttemptDate != nil {
                     db.write {
@@ -3293,30 +3140,15 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 } else {
                     // Can't send a code, session is useless.
                     db.write { self.resetSession($0) }
-                    return .showErrorSheet(.sessionInvalidated)
+                    throw error
                 }
             }
-        case .networkFailure:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await requestSessionCode(
-                    session: session,
-                    transport: transport,
-                    failureCount: failureCount + 1,
-                )
-            }
+        } catch {
             inMemoryState.pendingCodeTransport = nil
             db.write {
                 self.processSession(session, initialCodeRequestState: .failedToRequest, $0)
             }
-            return .showErrorSheet(.networkError)
-        case .genericError:
-            inMemoryState.pendingCodeTransport = nil
-            db.write {
-                self.processSession(session, initialCodeRequestState: .failedToRequest, $0)
-            }
-            return .showErrorSheet(.genericError)
+            throw error
         }
     }
 
@@ -3376,10 +3208,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     private func attemptToFulfillAvailableChallengesWaitingIfNeeded(
         for session: RegistrationSession,
-    ) async -> RegistrationStep {
+    ) async throws -> RegistrationStep {
         logger.info("Found \(session.requestedInformation.count) challenge(s)")
 
         var requestsPushChallenge = false
@@ -3403,18 +3234,16 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
         if requestsPushChallenge, let unfulfilledPushChallengeToken {
             logger.info("Attempting to fulfill push challenge with a token we already have")
-            return await submit(
+            return try await submit(
                 challengeFulfillment: .pushChallenge(unfulfilledPushChallengeToken),
                 for: session,
-                failureCount: 0,
             )
         }
 
-        @MainActor
         func waitForPushTokenChallenge(
             timeout: TimeInterval,
             failChallengeIfTimedOut: Bool,
-        ) async -> RegistrationStep {
+        ) async throws -> RegistrationStep {
             logger.info("Attempting to fulfill push challenge with a token we don't have yet")
             do {
                 let challengeToken = try await withUncooperativeTimeout(seconds: timeout) {
@@ -3427,31 +3256,29 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                         transaction: transaction,
                     )
                 }
-                return await submit(
+                return try await submit(
                     challengeFulfillment: .pushChallenge(challengeToken),
                     for: session,
-                    failureCount: 0,
                 )
             } catch {
                 switch error {
                 case is UncooperativeTimeoutError where failChallengeIfTimedOut:
                     logger.warn("No challenge token received in time. Resetting")
                     db.write { self.resetSession($0) }
-                    return .showErrorSheet(.sessionInvalidated)
+                    throw error
                 default:
                     logger.warn("No challenge token received in time, falling back to next challenge")
-                    return await tryNonImmediatePushChallenge()
+                    return try await tryNonImmediatePushChallenge()
                 }
             }
         }
 
-        @MainActor
-        func tryNonImmediatePushChallenge() async -> RegistrationStep {
+        func tryNonImmediatePushChallenge() async throws -> RegistrationStep {
             // Our third choice: a captcha challenge
             if requestsCaptchaChallenge {
                 logger.info("Showing the CAPTCHA challenge to the user")
                 db.write { transaction in
-                    SupportKeyValueStore().setLastChallengeDate(value: Date(), transaction: transaction)
+                    deps.supportKeyValueStore.setLastChallengeDate(value: deps.dateProvider(), tx: transaction)
                 }
                 return .captchaChallenge
             }
@@ -3463,7 +3290,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 deps.dateProvider() < timeToWaitUntil
             {
                 let timeout = timeToWaitUntil.timeIntervalSince(deps.dateProvider())
-                return await waitForPushTokenChallenge(
+                return try await waitForPushTokenChallenge(
                     timeout: timeout,
                     failChallengeIfTimedOut: true,
                 )
@@ -3476,7 +3303,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 db.write { tx in
                     self.processSession(session, initialCodeRequestState: .failedToRequest, tx)
                 }
-                return .appUpdateBanner
+                throw Registration.UnknownChallengeError()
             } else {
                 logger.warn("Couldn't fulfill any challenges. Resetting the session")
                 db.write { resetSession($0) }
@@ -3500,20 +3327,18 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             deps.dateProvider() < timeToWaitUntil
         {
             let timeout = timeToWaitUntil.timeIntervalSince(deps.dateProvider())
-            return await waitForPushTokenChallenge(timeout: timeout, failChallengeIfTimedOut: false)
+            return try await waitForPushTokenChallenge(timeout: timeout, failChallengeIfTimedOut: false)
         }
 
         // Try the next choices.
-        return await tryNonImmediatePushChallenge()
+        return try await tryNonImmediatePushChallenge()
     }
 
-    @MainActor
     private func submit(
         challengeFulfillment fulfillment: Registration.ChallengeFulfillment,
         for session: RegistrationSession,
-        failureCount: Int,
-    ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
+    ) async throws -> RegistrationStep {
+        var session = session
 
         switch fulfillment {
         case .captcha:
@@ -3522,17 +3347,21 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             logger.info("Submitting push challenge fulfillment")
         }
 
-        let result = await deps.sessionManager.fulfillChallenge(
-            for: session,
-            fulfillment: fulfillment,
-            logger: logger,
-        )
+        do {
+            try await Retry.performWithBackoff(
+                maxAttempts: Constants.networkErrorRetries + 1,
+                isRetryable: { $0.isNetworkFailureOrTimeout },
+            ) {
+                try await deps.sessionManager.fulfillChallenge(
+                    for: &session,
+                    fulfillment: fulfillment,
+                    logger: logger,
+                )
+            }
 
-        switch result {
-        case .success(let session):
             if sessionCanNeverRequestVerificationCode(session) {
                 db.write { resetSession($0) }
-                return .showErrorSheet(.sessionCanNeverRequestVerificationCode)
+                throw Registration.VerificationCodeError.providerFailure
             }
 
             db.write { tx in
@@ -3546,65 +3375,25 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 }
             }
             return await nextStep()
-        case .rejectedArgument(let session):
+        } catch where error.httpStatusCode == Registration.challengeRejectedErrorCode {
             db.write { tx in
                 self.processSession(session, tx)
                 self.updatePersistedSessionState(session: session, tx) {
                     $0.pushChallengeState = .rejected
                 }
             }
-            return .showErrorSheet(.genericError)
-        case .disallowed(let session):
-            logger.warn("Disallowed to complete a challenge which should be impossible.")
-            // Don't keep trying to send a code.
-            inMemoryState.pendingCodeTransport = nil
-            db.write { self.processSession(session, initialCodeRequestState: .failedToRequest, $0) }
-            return .showErrorSheet(.genericError)
-        case .invalidSession:
+            throw error
+        } catch let error as Registration.MissingSessionError {
             db.write { self.resetSession($0) }
-            return .showErrorSheet(.sessionInvalidated)
-        case .serverFailure(let failureResponse):
-            if failureResponse.isPermanent {
-                return .showErrorSheet(.genericError)
-            } else {
-                return .showErrorSheet(.networkError)
-            }
-        case .retryAfterTimeout(let session, retryAfterHeader: _):
-            logger.error("Should not have to retry a captcha challenge request")
-            // Clear the pending code; we want the user to press again
-            // once the timeout expires.
-            inMemoryState.pendingCodeTransport = nil
-            db.write { self.processSession(session, initialCodeRequestState: .failedToRequest, $0) }
-            db.write { self.processSession(session, $0) }
-            return await nextStep()
-        case .networkFailure:
-            if failureCount < maxAutomaticRetries {
-                return await submit(
-                    challengeFulfillment: fulfillment,
-                    for: session,
-                    failureCount: failureCount + 1,
-                )
-            }
-            return .showErrorSheet(.networkError)
-        case .transportError(let session):
-            logger.error("Should not get a transport error for a challenge request")
-            // Clear the pending code; we want the user to press again
-            // once the timeout expires.
-            inMemoryState.pendingCodeTransport = nil
-            db.write { self.processSession(session, initialCodeRequestState: .failedToRequest, $0) }
-            return await nextStep()
-        case .genericError:
-            return .showErrorSheet(.genericError)
+            throw error
         }
     }
 
-    @MainActor
     private func submitSessionCode(
         session: RegistrationSession,
         code: String,
-        failureCount: Int,
     ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
+        var session = session
 
         logger.info("")
 
@@ -3614,21 +3403,41 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             }
         }
 
-        let result = await deps.sessionManager.submitVerificationCode(
-            for: session,
-            code: code,
-            logger: logger,
-        )
-
-        switch result {
-        case .success(let session):
-            if !session.verified {
-                // The code must have been wrong.
-                fallthrough
+        do {
+            try await Retry.performWithMinimumBackoff(
+                maxAttempts: Constants.networkErrorRetries + 1,
+                block: {
+                    try await deps.sessionManager.submitVerificationCode(
+                        for: &session,
+                        code: code,
+                        logger: logger,
+                    )
+                },
+                onError: {
+                    if $0.isNetworkFailureOrTimeout {
+                        return .retryAfterBackoff()
+                    }
+                    if
+                        let statusCode = $0.httpStatusCode,
+                        let errorCode = Registration.SubmitVerificationCodeErrorCode(rawValue: statusCode),
+                        errorCode == .rateLimited || errorCode == .notAllowed,
+                        let timeInterval = session.nextVerificationAttempt,
+                        timeInterval < Constants.autoRetryInterval,
+                        let retryAfterHeader = $0.httpResponseHeaders?.retryAfterTimeInterval,
+                        retryAfterHeader < Constants.autoRetryInterval
+                    {
+                        db.write { self.processSession(session, $0) }
+                        return .retryAfterAtLeast(max(timeInterval, retryAfterHeader))
+                    }
+                    throw $0
+                },
+            )
+            guard session.verified else {
+                throw Registration.CodeRejectedError()
             }
             db.write { self.processSession(session, $0) }
             return await nextStep()
-        case .rejectedArgument(let session):
+        } catch is Registration.CodeRejectedError {
             if session.nextVerificationAttemptDate != nil {
                 db.write { self.processSession(session, $0) }
                 return .verificationCodeEntry(self.verificationCodeEntryState(
@@ -3638,40 +3447,16 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             } else {
                 // Something went wrong, we can't submit again.
                 db.write { self.processSession(session, initialCodeRequestState: .exhaustedCodeAttempts, $0) }
-                return verificationCodeSubmissionRejectedError
+                return .showError(verificationCodeSubmissionRejectedError())
             }
-        case .disallowed(let session):
-            // This state means the session state is updated
-            // such that what comes next has changed, e.g. we can't send a verification
-            // code and will kick the user back to sending an sms code.
-            db.write { self.processSession(session, $0) }
-            return verificationCodeSubmissionRejectedError
-        case .invalidSession:
+        } catch let error as Registration.MissingSessionError {
             db.write { self.resetSession($0) }
-            return .showErrorSheet(.sessionInvalidated)
-        case .serverFailure(let failureResponse):
-            if failureResponse.isPermanent {
-                return .showErrorSheet(.genericError)
-            } else {
-                return .showErrorSheet(.networkError)
-            }
-        case .retryAfterTimeout(let session, let retryAfterHeader):
+            return .showError(error)
+        } catch where (
+            error.httpStatusCode == Registration.SubmitVerificationCodeErrorCode.notAllowed.rawValue
+                || error.httpStatusCode == Registration.SubmitVerificationCodeErrorCode.rateLimited.rawValue
+        ) {
             db.write { self.processSession(session, $0) }
-            if
-                failureCount < maxAutomaticRetries,
-                let timeInterval = session.nextVerificationAttempt,
-                timeInterval < Constants.autoRetryInterval,
-                let retryAfterHeader,
-                retryAfterHeader < Constants.autoRetryInterval
-            {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: max(timeInterval, retryAfterHeader, minimumBackoff).clampedNanoseconds)
-                return await self.submitSessionCode(
-                    session: session,
-                    code: code,
-                    failureCount: failureCount + 1,
-                )
-            }
             if session.nextVerificationAttemptDate != nil {
                 return .verificationCodeEntry(verificationCodeEntryState(
                     session: session,
@@ -3679,47 +3464,33 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 ))
             } else {
                 // Something went wrong, we can't submit again.
-                return verificationCodeSubmissionRejectedError
+                return .showError(verificationCodeSubmissionRejectedError())
             }
-        case .networkFailure:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await submitSessionCode(
-                    session: session,
-                    code: code,
-                    failureCount: failureCount + 1,
-                )
-            }
-            return .showErrorSheet(.networkError)
-        case .transportError(let session):
-            logger.error("Should not get transport error when submitting verification code")
-            db.write { self.processSession(session, $0) }
-            return .showErrorSheet(.genericError)
-        case .genericError:
-            return .showErrorSheet(.genericError)
+        } catch {
+            return .showError(error)
         }
     }
 
-    @MainActor
     private func restoreSVRMasterSecretForSessionPathReglock(
         session: RegistrationSession,
         pin: String,
         svrAuthCredential: SVRAuthCredential,
         reglockExpirationDate: Date,
         failureCount: Int,
-    ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
-
+    ) async throws -> RegistrationStep {
         logger.info("Restoring the master key from SVR to get past reglock")
 
-        let result = await deps.svr.restoreKeys(
-            pin: pin,
-            authMethod: .svrAuth(svrAuthCredential, backup: nil),
-        )
-
-        switch result {
-        case .success(let masterKey):
+        do {
+            let masterKey = try await Retry.performWithBackoff(
+                maxAttempts: Constants.networkErrorRetries + 1,
+                isRetryable: { $0.isNetworkFailureOrTimeout },
+                block: {
+                    return try await deps.svr.restoreMasterKey(
+                        pin: pin,
+                        authMethod: .svrAuth(svrAuthCredential, backup: nil),
+                    )
+                },
+            )
             logger.info("Restored the master key from SVR; retrying registration with a reglock token")
             self.db.write { tx in
                 self.updateMasterKeyAndLocalState(masterKey: masterKey, tx: tx)
@@ -3733,7 +3504,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 }
             }
             return await nextStep()
-        case let .invalidPin(remainingAttempts):
+        } catch SVR.RestoreMasterKeyError.wrongPin(let remainingAttempts) {
             logger.warn("Wrong PIN for the SVR restore; \(remainingAttempts) attempt(s) left")
             return .pinEntry(RegistrationPinState(
                 operation: .enteringExistingPin(
@@ -3744,7 +3515,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 contactSupportMode: contactSupportRegistrationPINMode(),
                 exitConfiguration: pinCodeEntryExitConfiguration(),
             ))
-        case .backupMissing:
+        } catch SVR.RestoreMasterKeyError.notFound {
             // If we are unable to talk to SVR, it got wiped, probably
             // because we used up our guesses. We can't get past reglock.
             logger.warn(
@@ -3762,189 +3533,266 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 }
             }
             return await nextStep()
-        case .networkError:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await restoreSVRMasterSecretForSessionPathReglock(
-                    session: session,
-                    pin: pin,
-                    svrAuthCredential: svrAuthCredential,
-                    reglockExpirationDate: reglockExpirationDate,
-                    failureCount: failureCount + 1,
-                )
-            }
-            return .showErrorSheet(.networkError)
-        case .genericError:
-            return .showErrorSheet(.genericError)
         }
     }
 
     // MARK: - Receipt Credential Pathway
 
     private func setSignalLoginState(
-        _ signalLoginState: PersistedState.SignalLoginState,
-        in localValue: inout PersistedState.SignalLoginState,
+        _ signalLoginState: InMemorySignalLoginState?,
     ) {
-        localValue = signalLoginState
+        inMemoryState.signalLoginState = signalLoginState
+        let persistedState: PersistedSignalLoginState?
+        if let signalLoginState {
+            guard let _persistedState = signalLoginState.asPersistedState else {
+                return
+            }
+            persistedState = _persistedState
+        } else {
+            persistedState = nil
+        }
         deps.db.write { tx in
             updatePersistedState(tx) {
-                $0.signalLoginState = signalLoginState
+                $0.signalLoginState = persistedState
             }
         }
     }
 
-    @MainActor
-    private func nextStepForSignalLogin(_ currentState: PersistedState.SignalLoginState) async -> RegistrationStep {
+    private func setSignalLoginState(
+        _ signalLoginState: InMemorySignalLoginState?,
+        alsoUpdating persistedState: inout PersistedState,
+    ) {
+        inMemoryState.signalLoginState = signalLoginState
+        persistedState.signalLoginState = signalLoginState?.asPersistedState
+    }
+
+    private func nextStepForSignalLogin(_ currentState: InMemorySignalLoginState) async throws -> RegistrationStep {
         var currentState = currentState
         while true {
-            switch currentState {
-            case .splash:
-                let product: StoreKit.Product
-                do {
-                    product = try await fetchSignalLoginProduct()
-                } catch {
-                    owsFailDebug("couldn't fetch product")
-                    return .showErrorSheet(.genericError)
-                }
-                return .signalLoginSplash(RegistrationSignalLoginSplashState(
-                    formattedPrice: product.displayPrice,
-                ))
-
-            case .login:
-                return .promptForLogin(RegistrationSignalLoginState(aci: nil, aep: nil))
-
-            case .purchase:
-                let product: StoreKit.Product
-                do {
-                    product = try await fetchSignalLoginProduct()
-                } catch {
-                    owsFailDebug("couldn't fetch product")
-                    return .showErrorSheet(.genericError)
-                }
-                let purchaseResult: StoreKit.Product.PurchaseResult
-                do {
-                    purchaseResult = try await product.purchase()
-                } catch Product.PurchaseError.purchaseNotAllowed {
-                    owsFail("purchase not allowed")
-                } catch Product.PurchaseError.productUnavailable, StoreKitError.notAvailableInStorefront {
-                    owsFail("purchase not available")
-                } catch StoreKitError.userCancelled {
-                    setSignalLoginState(.splash, in: &currentState)
-                    continue
-                } catch {
-                    owsFail("unknown error: \(error)")
-                }
-                let verificationResult: StoreKit.VerificationResult<StoreKit.Transaction>
-                switch purchaseResult {
-                case .success(let _verificationResult):
-                    verificationResult = _verificationResult
-                case .userCancelled:
-                    setSignalLoginState(.splash, in: &currentState)
-                    continue
-                case .pending:
-                    return .showErrorSheet(.genericError)
-                @unknown default:
-                    owsFailDebug("couldn't complete purchase due to unknown error")
-                    return .showErrorSheet(.genericError)
-                }
-                // Create (and persist!) the receipt credential request context. We must
-                // use the same context when retrying `createLoginReceiptCredential`
-                // requests for the same `transactionId`.
-                let serverParams = TSConstants.serverPublicParams()
-                let receiptSerial = failIfThrows { try ReceiptSerial(contents: Randomness.generateRandomBytes(UInt(ReceiptSerial.SIZE))) }
-                let receiptOperations = ClientZkReceiptOperations(serverPublicParams: serverParams)
-                let requestContext = failIfThrows { try receiptOperations.createReceiptCredentialRequestContext(receiptSerial: receiptSerial) }
-                let receiptLevel = fetchReceiptLevel(forTransaction: verificationResult.unsafePayloadValue)
-                setSignalLoginState(.redeemTransaction(
-                    transactionId: verificationResult.unsafePayloadValue.id,
-                    purchaseDate: verificationResult.unsafePayloadValue.purchaseDate,
-                    receiptLevel: PersistedState.SignalLoginState.CodableLoginReceiptLevel(wrappedValue: receiptLevel),
-                    receiptCredentialRequestContext: ByteArrayCodable(requestContext),
-                ), in: &currentState)
-
-            case .redeemTransaction(let transactionId, let purchaseDate, let receiptLevel, let receiptCredentialRequestContext):
-                let product: StoreKit.Product
-                do {
-                    product = try await fetchSignalLoginProduct()
-                } catch {
-                    owsFailDebug("couldn't fetch product")
-                    return .showErrorSheet(.genericError)
-                }
-                // We've now persisted the transaction ID, so we no longer need access to
-                // the payment. We do this as the first step of this state rather than the
-                // last step of the prior state to ensure it happens if the app crashes
-                // while it's in progress (i.e., after we call setSignalLoginState).
-                if let latestTransaction = await product.latestTransaction, latestTransaction.unsafePayloadValue.id == transactionId {
-                    await latestTransaction.unsafePayloadValue.finish()
-                }
-                let receiptLevel = receiptLevel.wrappedValue
-                let receiptCredentialRequestContext = receiptCredentialRequestContext.wrappedValue
-                let receiptCredential: ReceiptCredential
-                do {
-                    receiptCredential = try await deps.serviceProvider.withUnauthService(.loginPurchase) {
-                        return try await $0.createLoginReceiptCredential(
-                            paymentProcessor: .appleAppStore,
-                            purchaseIdentifier: String(transactionId),
-                            receiptCredentialRequestContext: receiptCredentialRequestContext,
-                            serverParams: TSConstants.serverPublicParams(),
-                            purchaseTime: purchaseDate,
-                            expectedLevel: receiptLevel,
-                        )
-                    }
-                } catch {
-                    owsFail("\(error)")
-                }
-                // We need a durable AEP to ensure idempotency for retries when creating
-                // the account. We store it in Signal Login-scoped state to avoid
-                // intefering with other registration flows that store AEPs.
-                let accountEntropyPool = getOrGenerateAccountEntropyPool()
-                setSignalLoginState(.redeemCredential(
-                    accountEntropyPool: accountEntropyPool,
-                    receiptCredential: ByteArrayCodable(receiptCredential),
-                ), in: &currentState)
-
-            case .redeemCredential(let accountEntropyPool, let receiptCredential):
-                let receiptCredential = receiptCredential.wrappedValue
-                // If we crash, we need to restore the AEP before retrying the request.
-                inMemoryState.accountEntropyPool = accountEntropyPool
-                deps.db.write { tx in
-                    updateMasterKeyAndLocalState(masterKey: accountEntropyPool.getMasterKey(), tx: tx)
-                }
-                let serverParams = TSConstants.serverPublicParams()
-                let receiptOperations = ClientZkReceiptOperations(serverPublicParams: serverParams)
-                let receiptCredentialPresentation: ReceiptCredentialPresentation
-                do {
-                    receiptCredentialPresentation = try receiptOperations.createReceiptCredentialPresentation(receiptCredential: receiptCredential)
-                } catch {
-                    owsFailDebug("couldn't present credential: \(error)")
-                    return .showErrorSheet(.genericError)
-                }
-                do {
-                    return try await Retry.performWithBackoff(maxAttempts: Constants.networkErrorRetries + 1) {
-                        return try await makeRegisterOrChangeNumberRequest(
-                            .receiptCredential(receiptCredentialPresentation),
-                            reglockToken: nil,
-                            responseHandler: { response in
-                                switch response {
-                                case .success(let accountIdentity):
-                                    deps.db.write { tx in
-                                        updatePersistedState(tx) {
-                                            $0.signalLoginState = nil
-                                            $0.accountIdentity = accountIdentity
-                                        }
-                                    }
-                                    return await nextStep()
-                                default:
-                                    owsFail("couldn't create account: \(response)")
-                                }
-                            },
-                        )
-                    }
-                } catch {
-                    owsFail("couldn't create account: \(error)")
-                }
+            let nextAction = try await _nextStepForSignalLogin(currentState)
+            switch nextAction {
+            case .setSignalLoginState(let newState):
+                currentState = newState
+                setSignalLoginState(newState)
+            case .registrationStep(let result):
+                return result
+            case .done:
+                return await nextStep()
             }
+        }
+    }
+
+    private enum NextSignalLoginAction {
+        case setSignalLoginState(InMemorySignalLoginState)
+        case registrationStep(RegistrationStep)
+        case done
+    }
+
+    private func _nextStepForSignalLogin(_ currentState: InMemorySignalLoginState) async throws -> NextSignalLoginAction {
+        switch currentState {
+        case .splash(let initialSelection):
+            let product = try await fetchSignalLoginProduct()
+            return .registrationStep(.signalLoginSplash(RegistrationSignalLoginSplashState(
+                formattedPrice: product.displayPrice,
+                initialSelection: initialSelection,
+                goBack: { [self] in
+                    setSignalLoginState(nil)
+                },
+                purchaseLogin: { [self] in
+                    setSignalLoginState(.purchase)
+                },
+                useExistingLogin: { [self] in
+                    setSignalLoginState(.logIn(aci: nil, aep: nil))
+                },
+            )))
+
+        case .purchase:
+            let product = try await fetchSignalLoginProduct()
+            let purchaseResult: StoreKit.Product.PurchaseResult
+            do {
+                purchaseResult = try await product.purchase()
+            } catch Product.PurchaseError.purchaseNotAllowed {
+                owsFail("purchase not allowed")
+            } catch Product.PurchaseError.productUnavailable, StoreKitError.notAvailableInStorefront {
+                owsFail("purchase not available")
+            } catch StoreKitError.userCancelled {
+                return .setSignalLoginState(.splash(initialSelection: .purchaseLogin))
+            }
+            let verificationResult: StoreKit.VerificationResult<StoreKit.Transaction>
+            switch purchaseResult {
+            case .success(let _verificationResult):
+                verificationResult = _verificationResult
+            case .userCancelled:
+                return .setSignalLoginState(.splash(initialSelection: .purchaseLogin))
+            case .pending:
+                throw OWSGenericError("purchase pending")
+            @unknown default:
+                throw OWSAssertionError("couldn't complete purchase due to unknown error")
+            }
+            // Create (and persist!) the receipt credential request context. We must
+            // use the same context when retrying `createLoginReceiptCredential`
+            // requests for the same `transactionId`.
+            let serverParams = TSConstants.serverPublicParams()
+            let receiptSerial = failIfThrows { try ReceiptSerial(contents: Randomness.generateRandomBytes(UInt(ReceiptSerial.SIZE))) }
+            let receiptOperations = ClientZkReceiptOperations(serverPublicParams: serverParams)
+            let requestContext = failIfThrows { try receiptOperations.createReceiptCredentialRequestContext(receiptSerial: receiptSerial) }
+            let receiptLevel = fetchReceiptLevel(forTransaction: verificationResult.unsafePayloadValue)
+            return .setSignalLoginState(.redeemTransaction(
+                transactionId: verificationResult.unsafePayloadValue.id,
+                purchaseDate: verificationResult.unsafePayloadValue.purchaseDate,
+                receiptLevel: receiptLevel,
+                receiptCredentialRequestContext: requestContext,
+            ))
+
+        case .redeemTransaction(let transactionId, let purchaseDate, let receiptLevel, let receiptCredentialRequestContext):
+            let product = try await fetchSignalLoginProduct()
+            // We've now persisted the transaction ID, so we no longer need access to
+            // the payment. We do this as the first step of this state rather than the
+            // last step of the prior state to ensure it happens if the app crashes
+            // while it's in progress (i.e., after we call setSignalLoginState).
+            if let latestTransaction = await product.latestTransaction, latestTransaction.unsafePayloadValue.id == transactionId {
+                await latestTransaction.unsafePayloadValue.finish()
+            }
+            let receiptCredential = try await deps.serviceProvider.withUnauthService(.loginPurchase) {
+                return try await $0.createLoginReceiptCredential(
+                    paymentProcessor: .appleAppStore,
+                    purchaseIdentifier: String(transactionId),
+                    receiptCredentialRequestContext: receiptCredentialRequestContext,
+                    serverParams: TSConstants.serverPublicParams(),
+                    purchaseTime: purchaseDate,
+                    expectedLevel: receiptLevel,
+                )
+            }
+            // We need a durable AEP to ensure idempotency for retries when creating
+            // the account. We store it in Signal Login-scoped state to avoid
+            // intefering with other registration flows that store AEPs.
+            let aep = deps.accountEntropyPoolGenerator()
+            return .setSignalLoginState(.redeemCredential(
+                aep: aep,
+                receiptCredential: receiptCredential,
+            ))
+
+        case .redeemCredential(let aep, let receiptCredential):
+            let serverParams = TSConstants.serverPublicParams()
+            let receiptOperations = ClientZkReceiptOperations(serverPublicParams: serverParams)
+            let receiptCredentialPresentation = try receiptOperations.createReceiptCredentialPresentation(receiptCredential: receiptCredential)
+            let recoveryPassword = aep.getMasterKey().deriveRegistrationRecoveryPassword()
+            let (accountIdentity, accountState) = try await Retry.performWithBackoff(maxAttempts: Constants.networkErrorRetries + 1) {
+                return try await makeRegisterRequest(.receiptCredential(
+                    receiptCredentialPresentation: receiptCredentialPresentation,
+                    recoveryPassword: recoveryPassword,
+                ))
+            }
+            return .setSignalLoginState(.reviewAndConfirmLogin(
+                aep: aep,
+                accountIdentity: accountIdentity,
+                accountState: accountState,
+            ))
+
+        case .reviewAndConfirmLogin(let aep, let accountIdentity, let accountState):
+            return .registrationStep(.reviewAndConfirmSignalLogin(RegistrationSignalLoginDetailsState(
+                aci: accountIdentity.localIdentifiers.aci,
+                aep: aep,
+                hideBackButton: true,
+                confirmLogin: { [self] in
+                    exportSignalLoginState(accountIdentity: accountIdentity, accountState: accountState, aep: aep)
+                },
+                passwordManager: { [self] in self.deps.passwordManager },
+            )))
+
+        case .logIn(let aci, let aep):
+            return .registrationStep(.promptForLogin(RegistrationSignalLoginState(
+                aci: aci,
+                canEditAci: !isReregisteringSignalLogin(),
+                aep: aep,
+                backAction: isReregisteringSignalLogin() ? .exitRegistration : .updateStateAndGoToNextStep({ [self] in
+                    setSignalLoginState(.splash(initialSelection: .existingLogin))
+                }),
+                submitLogin: { [self] newAci, newAep in
+                    setSignalLoginState(.reRegister(aci: newAci, aep: newAep, mfa: nil))
+                    return true
+                },
+            )))
+
+        case .completeMfa(
+            let aci,
+            let aep,
+            let error,
+            let method,
+        ):
+            let response = error.failureResponse
+            // If we choose TOTP or can only use TOTP...
+            if response.hasTotpKey, method == .totp || response.webAuthnParameters == nil {
+                return .registrationStep(.promptForTotp(RegistrationTotpState(
+                    submitCode: { [self] code in
+                        setSignalLoginState(.reRegister(aci: aci, aep: aep, mfa: .totp(code: code)))
+                    },
+                )))
+            }
+            // If we chose WebAuthn or can only use WebAuthn...
+            if let webAuthnParameters = response.webAuthnParameters, method == .webAuthn || !response.hasTotpKey {
+                return .registrationStep(.promptForWebAuthn(RegistrationWebAuthnState(
+                    authenticationParameters: WebAuthnAuthenticationParameters(
+                        challenge: webAuthnParameters.challenge,
+                        timeout: TimeInterval(webAuthnParameters.timeoutSeconds),
+                        allowedCredentialIds: webAuthnParameters.allowedCredentialIds,
+                    ),
+                    submitResponse: { [self] response in
+                        setSignalLoginState(.reRegister(aci: aci, aep: aep, mfa: .webAuthn(response: response)))
+                    },
+                )))
+            }
+            // If both are available, ask.
+            if response.hasTotpKey, response.webAuthnParameters != nil {
+                owsAssertDebug(method == nil)
+                return .registrationStep(.promptForMfa(RegistrationMfaState(
+                    chooseTotp: { [self] in
+                        setSignalLoginState(.completeMfa(aci: aci, aep: aep, error: error, method: .totp))
+                    },
+                    chooseWebAuthn: { [self] in
+                        setSignalLoginState(.completeMfa(aci: aci, aep: aep, error: error, method: .webAuthn))
+                    },
+                )))
+            }
+            // If neither is available, throw an error.
+            setSignalLoginState(.logIn(aci: aci, aep: aep))
+            throw error
+
+        case .reRegister(let aci, let aep, let mfa):
+            let recoveryPassword = aep.getMasterKey().deriveRegistrationRecoveryPassword()
+            let accountIdentity: AccountIdentity
+            let accountState: AccountState
+            do {
+                (accountIdentity, accountState) = try await Retry.performWithBackoff(maxAttempts: Constants.networkErrorRetries + 1) {
+                    return try await makeRegisterRequest(.signalLogin(
+                        aci: aci,
+                        recoveryPassword: recoveryPassword,
+                        mfa: mfa,
+                    ))
+                }
+            } catch is Registration.DeviceTransferPossibleError where !isReregisteringSignalLogin() {
+                return .registrationStep(.chooseRestoreMethod(.unspecified))
+            } catch let error as Registration.MfaError {
+                if let mfa {
+                    // We submitted MFA but it was rejected; show an error and try again.
+                    setSignalLoginState(.completeMfa(aci: aci, aep: aep, error: error, method: .fromRegistrationMfa(mfa)))
+                    throw error
+                }
+                // We didn't try any MFA mechanism, but the server indicates one is
+                // necessary. Ask for one and try again.
+                return .setSignalLoginState(.completeMfa(aci: aci, aep: aep, error: error, method: nil))
+            } catch let error as Registration.RecoveryPasswordRejectedError {
+                // TODO: [#less] Show error on RegistrationSignalLoginViewController.
+                setSignalLoginState(.logIn(aci: aci, aep: aep))
+                throw error
+            } catch {
+                // TODO: [#less] Handle other errors.
+                // For other errors, show it, but don't automatically retry.
+                setSignalLoginState(.logIn(aci: aci, aep: aep))
+                throw error
+            }
+            exportSignalLoginState(accountIdentity: accountIdentity, accountState: accountState, aep: aep)
+            return .done
         }
     }
 
@@ -3961,6 +3809,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     }
 
     private func fetchReceiptLevel(forTransaction transaction: StoreKit.Transaction) -> LoginReceiptLevel {
+        guard TSConstants.isUsingProductionService else {
+            return .normal
+        }
         if #available(iOS 16, *) {
             return transaction.environment == .sandbox ? .sandbox : .normal
         } else {
@@ -3968,29 +3819,47 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
+    /// True if we're re-registering an account that didn't have a phone number.
+    private func isReregisteringSignalLogin() -> Bool {
+        switch mode {
+        case .reRegistering(.phoneNumberless):
+            return true
+        case .reRegistering(.phoneNumberfull), .registering, .changingNumber:
+            return false
+        }
+    }
+
+    private func exportSignalLoginState(
+        accountIdentity: AccountIdentity,
+        accountState: AccountState,
+        aep: SignalServiceKit.AccountEntropyPool,
+    ) {
+        inMemoryState.shouldRestoreSVRMasterKeyAfterRegistration = false
+        deps.db.write { tx in
+            updatePersistedState(tx) {
+                setSignalLoginState(nil, alsoUpdating: &$0)
+                $0.accountIdentity = accountIdentity
+                $0.accountState = accountState
+                $0.liveAccountEntropyPool = aep
+            }
+        }
+    }
+
     // MARK: - Profile Setup Pathway
 
     /// Returns the next step the user needs to go through _after_ the actual account
     /// registration or change number is complete (e.g. profile setup).
-    @MainActor
     private func nextStepForProfileSetup(
         _ accountIdentity: AccountIdentity,
-    ) async -> RegistrationStep {
+    ) async throws -> RegistrationStep {
         switch mode {
-        case .registering, .reRegistering:
-            if !inMemoryState.hasOpenedConnection {
-                await deps.registrationWebSocketManager.acquireRestrictedWebSocket(chatServiceAuth: accountIdentity.chatServiceAuth)
-                inMemoryState.hasOpenedConnection = true
-            }
-
         case .changingNumber(let changeNumberState):
             if let pniState = changeNumberState.pniState {
                 guard
                     let newPhoneNumber = E164(accountIdentity.localIdentifiers.phoneNumber),
                     let newPni = accountIdentity.localIdentifiers.pni
                 else {
-                    owsFailDebug("can't change number without E164/PNI")
-                    return .showErrorSheet(.genericError)
+                    throw OWSAssertionError("can't change number without E164/PNI")
                 }
                 await finalizeChangeNumberPniState(
                     changeNumberState: changeNumberState,
@@ -3999,8 +3868,18 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                     newPhoneNumber: LocalIdentifiers.PhoneNumber(e164: newPhoneNumber, pni: newPni),
                 )
             }
-            await finish(accountIdentity: accountIdentity)
+            await finish()
             return .done
+        case .registering, .reRegistering:
+            break
+        }
+
+        let accountState = persistedState.accountState
+        let authedAccount = _authedAccount(accountIdentity: accountIdentity, accountState: accountState)
+
+        if !inMemoryState.hasOpenedConnection {
+            await deps.registrationWebSocketManager.acquireRestrictedWebSocket(chatServiceAuth: authedAccount.chatServiceAuth)
+            inMemoryState.hasOpenedConnection = true
         }
 
         if
@@ -4009,13 +3888,20 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         {
             // Need to preserve the key recovered by registration and use this for storage service restore
             // If already restored due to AEP change, this step will be skipped
-            return await restoreFromStorageService(
-                accountIdentity: accountIdentity,
+            return try await restoreFromStorageService(
                 masterKeySource: .explicit(restoredKey),
+                authedAccount: authedAccount,
             )
         }
 
         let isBackup = persistedState.restoreMethod?.isBackup == true
+
+        let mightHaveDataInSvr: Bool
+        if let accountState {
+            mightHaveDataInSvr = accountState.storageCapable
+        } else {
+            mightHaveDataInSvr = accountIdentity.deprecatedHasPreviouslyUsedSVR.owsFailUnwrap("must exist")
+        }
 
         // This step is here to attempt to restore the PIN after an SMS-based registration, and then possibly
         // restore from storage service. If the user is attempting a backup restore, skip restoring from
@@ -4023,7 +3909,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         // the entered/generated AEP.
         // (See comment below for more details)
         if !isBackup {
-            if let restoreStepNextStep = await performSVRRestoreStepsIfNeeded(accountIdentity: accountIdentity) {
+            if let restoreStepNextStep = try await performSVRRestoreStepsIfNeeded(mightHaveDataInSvr: mightHaveDataInSvr, authedAccount: authedAccount) {
                 return restoreStepNextStep
             }
         }
@@ -4033,18 +3919,23 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             accountEntropyPool = aep
         } else if let aep = inMemoryState.accountEntropyPool {
             accountEntropyPool = aep
+        } else if let _aep = persistedState.liveAccountEntropyPool {
+            accountEntropyPool = _aep
+        } else if isBackup {
+            // If the user wants to restore from backup, ask for the key
+            return .enterRecoveryKey(RegistrationEnterAccountEntropyPoolState(
+                canShowBackButton: false,
+                canShowNoKeyHelpButton: true,
+            ))
+        } else if let _aep = db.read(block: { tx in deps.accountKeyStore.getAccountEntropyPool(tx: tx) }) {
+            accountEntropyPool = _aep
         } else {
-            if isBackup {
-                // If the user want's to restore from backup, ask for the key
-                return .enterRecoveryKey(RegistrationEnterAccountEntropyPoolState(
-                    canShowBackButton: false,
-                    canShowNoKeyHelpButton: true,
-                ))
-            } else {
-                // If the AccountEntropyPool doesn't exist yet, create one.
-                accountEntropyPool = getOrGenerateAccountEntropyPool()
-            }
+            // If the AccountEntropyPool doesn't exist yet, create one.
+            accountEntropyPool = deps.accountEntropyPoolGenerator()
+            inMemoryState.accountEntropyPool = accountEntropyPool
         }
+
+        updateLogger(masterKey: accountEntropyPool.getMasterKey())
 
         // ***************
         // After this point, there should be an AEP present, so the AEP should no longer
@@ -4065,8 +3956,8 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             if
                 let backupStepNextStep = await performSVRBackupStepsIfNeeded(
                     resetPINReminderInterval: true,
-                    accountEntropyPool: accountEntropyPool,
-                    accountIdentity: accountIdentity,
+                    mightHaveDataInSvr: mightHaveDataInSvr,
+                    authedAccount: authedAccount,
                 )
             {
                 return backupStepNextStep
@@ -4075,9 +3966,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
         // This will restore after backup, _or_ it will rotate to the new AEP derived key
         if shouldRestoreFromStorageService() {
-            return await restoreFromStorageService(
-                accountIdentity: accountIdentity,
+            return try await restoreFromStorageService(
                 masterKeySource: .explicit(accountEntropyPool.getMasterKey()),
+                authedAccount: authedAccount,
             )
         }
 
@@ -4091,7 +3982,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                         givenName: profileInfo.givenName,
                         familyName: profileInfo.familyName,
                         avatarData: profileInfo.avatarData,
-                        authedAccount: accountIdentity.authedAccount,
+                        authedAccount: .explicit(authedAccount),
                         tx: tx,
                     )
                 }
@@ -4124,13 +4015,16 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         let finalizeProgress: OWSProgressSource?
         switch await self.confirmAndRestoreFromBackupIfNeeded(
             accountEntropyPool: accountEntropyPool,
-            accountIdentity: accountIdentity,
+            mightHaveDataInSvr: mightHaveDataInSvr,
+            authedAccount: authedAccount,
         ) {
         case .restored:
             finalizeProgress = inMemoryState.restoreFromBackupProgressSink?
                 .child(for: .finishing)
                 .addSource(withLabel: "", unitCount: 100)
-            loadProfileState()
+            db.read { tx in
+                loadProfileState(tx: tx)
+            }
         case .stepRequired(let stepGuarantee):
             return stepGuarantee
         case .skipped:
@@ -4148,8 +4042,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         // so we can re-register later if desired.
         let finalStep = {
             await self.exportAndWipeState(
-                accountEntropyPool: accountEntropyPool,
-                accountIdentity: accountIdentity,
+                accountState: accountState,
+                aep: accountEntropyPool,
+                authedAccount: authedAccount,
             )
         }
 
@@ -4164,6 +4059,21 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         return .done
     }
 
+    private func _authedAccount(accountIdentity: AccountIdentity, accountState: AccountState?) -> AuthedAccount.Explicit {
+        let authPassword: String
+        if let accountState {
+            authPassword = accountState.authPassword
+        } else {
+            authPassword = accountIdentity.deprecatedAuthPassword.owsFailUnwrap("must exist")
+        }
+        return AuthedAccount.Explicit(
+            aci: accountIdentity.localIdentifiers.aci,
+            accountType: accountIdentity.localIdentifiers.accountType,
+            deviceId: .primary,
+            authPassword: authPassword,
+        )
+    }
+
     private enum BackupResult {
         case restored
         case stepRequired(RegistrationStep)
@@ -4172,7 +4082,8 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     private func confirmAndRestoreFromBackupIfNeeded(
         accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        accountIdentity: AccountIdentity,
+        mightHaveDataInSvr: Bool,
+        authedAccount: AuthedAccount.Explicit,
     ) async -> BackupResult {
 
         if
@@ -4181,7 +4092,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         {
             let step = await fetchBackupCdnInfo(
                 accountEntropyPool: accountEntropyPool,
-                accountIdentity: accountIdentity,
+                authedAccount: authedAccount,
             )
             return .stepRequired(step)
         }
@@ -4189,7 +4100,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         if needsToRestoreBackup() {
             await self.restoreBackupIfNecessary(
                 accountEntropyPool: accountEntropyPool,
-                accountIdentity: accountIdentity,
+                authedAccount: authedAccount,
                 progress: inMemoryState.restoreFromBackupProgressSink,
             )
 
@@ -4212,8 +4123,8 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         if
             let step = await performSVRBackupStepsIfNeeded(
                 resetPINReminderInterval: false,
-                accountEntropyPool: accountEntropyPool,
-                accountIdentity: accountIdentity,
+                mightHaveDataInSvr: mightHaveDataInSvr,
+                authedAccount: authedAccount,
             )
         {
             return .stepRequired(step)
@@ -4222,32 +4133,12 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         return .skipped
     }
 
-    @MainActor
-    private func getOrGenerateAccountEntropyPool() -> SignalServiceKit.AccountEntropyPool {
-        // If the AccountEntropyPool doesn't exist yet, create one.
-        return db.write { tx in
-            let accountEntropyPool: SignalServiceKit.AccountEntropyPool
-            if let _accountEntropyPool = deps.accountKeyStore.getAccountEntropyPool(tx: tx) {
-                accountEntropyPool = _accountEntropyPool
-            } else {
-                accountEntropyPool = deps.accountEntropyPoolGenerator()
-            }
-
-            inMemoryState.accountEntropyPool = accountEntropyPool
-            let newMasterKey = accountEntropyPool.getMasterKey()
-            updateMasterKeyAndLocalState(masterKey: newMasterKey, tx: tx)
-            return accountEntropyPool
-        }
-    }
-
     // returns nil if no steps performed.
-    private func showPinEntryIfNeeded(
-        accountIdentity: AccountIdentity,
-    ) -> RegistrationStep? {
+    private func showPinEntryIfNeeded(mightHaveDataInSvr: Bool) -> RegistrationStep? {
         logger.info("")
 
         let isRestoringPinBackup: Bool = (
-            accountIdentity.hasPreviouslyUsedSVR &&
+            mightHaveDataInSvr &&
                 !persistedState.hasGivenUpTryingToRestoreWithSVR &&
                 persistedState.restoreMethod?.isBackup != true,
         )
@@ -4284,107 +4175,97 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     // returns nil if no steps performed.
     private func performSVRRestoreStepsIfNeeded(
-        accountIdentity: AccountIdentity,
-    ) async -> RegistrationStep? {
+        mightHaveDataInSvr: Bool,
+        authedAccount: AuthedAccount.Explicit,
+    ) async throws -> RegistrationStep? {
         guard inMemoryState.shouldRestoreSVRMasterKeyAfterRegistration else {
             return nil
         }
 
-        guard accountIdentity.localIdentifiers.hasPhoneNumber else {
+        guard authedAccount.localIdentifiers.hasPhoneNumber else {
             owsFailDebug("shouldn't be trying to restore SVR without a phone number")
             return nil
         }
 
         logger.info("")
         guard let pin = inMemoryState.pinFromUser ?? inMemoryState.pinFromDisk else {
-            return showPinEntryIfNeeded(accountIdentity: accountIdentity)
+            return showPinEntryIfNeeded(mightHaveDataInSvr: mightHaveDataInSvr)
         }
 
         if
             !persistedState.hasSkippedPinEntry,
-            accountIdentity.hasPreviouslyUsedSVR,
+            mightHaveDataInSvr,
             !persistedState.hasGivenUpTryingToRestoreWithSVR
         {
             // If we have no SVR data, fetch it.
-            return await self.restoreSVRBackupPostRegistration(pin: pin, accountIdentity: accountIdentity, failureCount: 0)
+            return try await self.restoreSVRBackupPostRegistration(pin: pin, authedAccount: authedAccount)
         }
         return nil
     }
 
     // returns nil if no steps performed.
-    @MainActor
     private func performSVRBackupStepsIfNeeded(
         resetPINReminderInterval: Bool,
-        accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-        accountIdentity: AccountIdentity,
+        mightHaveDataInSvr: Bool,
+        authedAccount: AuthedAccount.Explicit,
     ) async -> RegistrationStep? {
         logger.info("")
 
-        guard let phoneNumber = accountIdentity.localIdentifiers.phoneNumber else {
+        guard let phoneNumber = authedAccount.localIdentifiers.phoneNumber else {
             logger.info("[SVR] Skip: no phone number")
             return nil
         }
 
         guard let pin = inMemoryState.pinFromUser ?? inMemoryState.pinFromDisk else {
             logger.info("[SVR] Show PIN entry")
-            return showPinEntryIfNeeded(accountIdentity: accountIdentity)
+            return showPinEntryIfNeeded(mightHaveDataInSvr: mightHaveDataInSvr)
         }
 
         if !persistedState.hasSkippedPinEntry {
-            if !inMemoryState.hasMarkedPinEnabled {
-                markPinEnabled(
-                    pin: pin,
-                    resetReminderInterval: resetPINReminderInterval,
-                    accountEntropyPool: accountEntropyPool,
-                )
-                inMemoryState.hasMarkedPinEnabled = true
+            if !inMemoryState.hasSetUpPinAndReglock {
                 logger.info("[SVR] Mark PIN enabled")
-                return await nextStep()
-            }
-
-            if let phoneNumber = E164(phoneNumber), self.reglockToken(for: phoneNumber) != nil {
-                logger.info("[SVR] Mark RegLock enabled")
-                if !inMemoryState.hasSetReglock {
+                markPinEnabled(pin: pin, resetReminderInterval: resetPINReminderInterval)
+                if let phoneNumber = E164(phoneNumber), shouldUseReglock(forPhoneNumber: phoneNumber) {
+                    logger.info("[SVR] Mark RegLock enabled")
                     markRegistrationLockEnabled()
-                    inMemoryState.hasSetReglock = true
                 }
-            } else {
-                logger.info("[SVR] Not enabling reglock because it wasn't enabled to begin with")
+                inMemoryState.hasSetUpPinAndReglock = true
             }
         }
         return nil
     }
 
-    @MainActor
     private func restoreSVRBackupPostRegistration(
         pin: String,
-        accountIdentity: AccountIdentity,
-        failureCount: Int,
-    ) async -> RegistrationStep {
-        let maxAutomaticRetries = Constants.networkErrorRetries
-
+        authedAccount: AuthedAccount.Explicit,
+    ) async throws -> RegistrationStep {
         logger.info("")
 
-        let backupAuthMethod = SVR.AuthMethod.chatServerAuth(accountIdentity.authedAccount)
+        let backupAuthMethod = SVR.AuthMethod.chatServerAuth(.explicit(authedAccount))
         let authMethod: SVR.AuthMethod
         if let svrAuthCredential = inMemoryState.svrAuthCredential {
             authMethod = .svrAuth(svrAuthCredential, backup: backupAuthMethod)
         } else {
             authMethod = backupAuthMethod
         }
-        let result = await deps.svr.restoreKeys(
-            pin: pin,
-            authMethod: authMethod,
-        )
 
-        switch result {
-        case .success(let masterKey):
+        do {
+            let masterKey = try await Retry.performWithBackoff(
+                maxAttempts: Constants.networkErrorRetries + 1,
+                isRetryable: { !($0.isPostRegDeregisteredError || $0 is SVR.RestoreMasterKeyError) },
+                block: {
+                    return try await deps.svr.restoreMasterKey(
+                        pin: pin,
+                        authMethod: authMethod,
+                    )
+                },
+            )
             inMemoryState.shouldRestoreSVRMasterKeyAfterRegistration = false
             await db.awaitableWrite { tx in
                 updatePersistedState(tx) { $0.recoveredSVRMasterKey = masterKey }
             }
             return await nextStep()
-        case let .invalidPin(remainingAttempts):
+        } catch SVR.RestoreMasterKeyError.wrongPin(let remainingAttempts) {
             return .pinEntry(RegistrationPinState(
                 operation: .enteringExistingPin(
                     skippability: .canSkipAndCreateNew,
@@ -4394,7 +4275,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 contactSupportMode: contactSupportRegistrationPINMode(),
                 exitConfiguration: pinCodeEntryExitConfiguration(),
             ))
-        case .backupMissing:
+        } catch SVR.RestoreMasterKeyError.notFound {
             // If we are unable to talk to SVR, it got wiped and we can't
             // recover. Keep going like if nothing happened.
             inMemoryState.pinFromUser = nil
@@ -4405,56 +4286,27 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             return .pinAttemptsExhaustedWithoutReglock(
                 .init(mode: .restoringBackup),
             )
-        case .networkError:
-            if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await restoreSVRBackupPostRegistration(
-                    pin: pin,
-                    accountIdentity: accountIdentity,
-                    failureCount: failureCount + 1,
-                )
-            }
-            return .showErrorSheet(.networkError)
-        case .genericError(let error):
-            if error.isPostRegDeregisteredError {
-                return await becameDeregisteredBeforeCompleting(accountIdentity: accountIdentity)
-            } else if failureCount < maxAutomaticRetries {
-                let minimumBackoff = OWSOperation.retryIntervalForExponentialBackoff(failureCount: failureCount + 1)
-                try? await Task.sleep(nanoseconds: minimumBackoff.clampedNanoseconds)
-                return await restoreSVRBackupPostRegistration(
-                    pin: pin,
-                    accountIdentity: accountIdentity,
-                    failureCount: failureCount + 1,
-                )
-            } else {
-                self.inMemoryState.pinFromUser = nil
-                return .pinEntry(RegistrationPinState(
-                    operation: .enteringExistingPin(
-                        skippability: .canSkipAndCreateNew,
-                        remainingAttempts: nil,
-                    ),
-                    error: .serverError,
-                    contactSupportMode: self.contactSupportRegistrationPINMode(),
-                    exitConfiguration: self.pinCodeEntryExitConfiguration(),
-                ))
-            }
+        } catch where error.isNetworkFailureOrTimeout {
+            throw error
+        } catch where error.isPostRegDeregisteredError {
+            throw await becameDeregisteredBeforeCompleting(authedAccount: authedAccount)
+        } catch {
+            self.inMemoryState.pinFromUser = nil
+            return .pinEntry(RegistrationPinState(
+                operation: .enteringExistingPin(
+                    skippability: .canSkipAndCreateNew,
+                    remainingAttempts: nil,
+                ),
+                error: .serverError,
+                contactSupportMode: self.contactSupportRegistrationPINMode(),
+                exitConfiguration: self.pinCodeEntryExitConfiguration(),
+            ))
         }
     }
 
-    @MainActor
-    private func markPinEnabled(
-        pin: String,
-        resetReminderInterval: Bool,
-        accountEntropyPool: SignalServiceKit.AccountEntropyPool,
-    ) {
+    private func markPinEnabled(pin: String, resetReminderInterval: Bool) {
         logger.info("storing pin code")
-        let masterKey = accountEntropyPool.getMasterKey()
         db.write { tx in
-            updateMasterKeyAndLocalState(
-                masterKey: masterKey,
-                tx: tx,
-            )
             // TODO: Persist this in finalize().
             deps.ows2FAManager.markPinEnabled(
                 pin: pin,
@@ -4464,11 +4316,10 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    @MainActor
     private func restoreFromStorageService(
-        accountIdentity: AccountIdentity,
         masterKeySource: StorageService.MasterKeySource,
-    ) async -> RegistrationStep {
+        authedAccount: AuthedAccount.Explicit,
+    ) async throws -> RegistrationStep {
         switch mode {
         case .registering, .reRegistering:
             break
@@ -4480,21 +4331,22 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         do {
             try await withUncooperativeTimeout(seconds: 120) {
                 try await self.deps.storageServiceManager.restoreOrCreateManifestIfNecessary(
-                    authedAccount: accountIdentity.authedAccount,
+                    authedAccount: .explicit(authedAccount),
                     masterKeySource: masterKeySource,
                 )
             }
-            loadProfileState()
+            db.read { tx in
+                loadProfileState(tx: tx)
+            }
             if inMemoryState.hasProfileName {
                 db.write { tx in
-                    scheduleReuploadProfileState(accountIdentity: accountIdentity, tx: tx)
+                    scheduleReuploadProfileState(authedAccount: authedAccount, tx: tx)
                 }
             }
             inMemoryState.hasRestoredFromStorageService = true
+        } catch where error.isPostRegDeregisteredError {
+            throw await becameDeregisteredBeforeCompleting(authedAccount: authedAccount)
         } catch {
-            if error.isPostRegDeregisteredError {
-                return await becameDeregisteredBeforeCompleting(accountIdentity: accountIdentity)
-            }
             inMemoryState.hasSkippedRestoreFromStorageService = true
         }
         return await nextStep()
@@ -4524,7 +4376,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     /// If the reclamation attempt fails for a non-network reason, or exhausts
     /// network retries, we will simply move on. Any further recovery will
     /// happen via the username validation job and interactive recovery flows.
-    @MainActor
     private func reclaimUsername(
         accountIdentity: AccountIdentity,
         localUsernameState: Usernames.LocalUsernameState,
@@ -4579,7 +4430,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         logger.info("confirmed username")
     }
 
-    @MainActor
     private func markRegistrationLockEnabled() {
         self.inMemoryState.wasReglockEnabledBeforeStarting = true
         // TODO: Persist this in finalize().
@@ -4588,35 +4438,29 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    private func scheduleReuploadProfileState(accountIdentity: AccountIdentity, tx: DBWriteTransaction) {
+    private func scheduleReuploadProfileState(authedAccount: AuthedAccount.Explicit, tx: DBWriteTransaction) {
         // if we don't have a `localGivenName`, there's nothing to upload, and trying
         // to upload would fail.
 
         // Note we *don't* block on the update. There's no need to block registration on
         // it completing, and if there are any errors, it's durable.
-        self.deps.profileManager
-            .scheduleReuploadLocalProfile(authedAccount: accountIdentity.authedAccount, tx: tx)
+        self.deps.profileManager.scheduleReuploadLocalProfile(authedAccount: .explicit(authedAccount), tx: tx)
     }
 
-    private func loadProfileState() {
+    private func loadProfileState(tx: DBReadTransaction) {
         logger.info("")
 
-        db.read { tx in
-            let localProfile = deps.profileManager.localUserProfile(tx: tx)
-            inMemoryState.hasProfileName = localProfile?.hasNonEmptyFilteredGivenName == true
-            inMemoryState.profileKey = localProfile?.profileKey
+        inMemoryState.hasProfileName = deps.profileManager.localUserProfile(tx: tx)?.hasNonEmptyFilteredGivenName == true
 
-            inMemoryState.phoneNumberDiscoverability =
-                deps.phoneNumberDiscoverabilityManager.phoneNumberDiscoverability(tx: tx)
+        inMemoryState.phoneNumberDiscoverability = deps.phoneNumberDiscoverabilityManager.phoneNumberDiscoverability(tx: tx)
 
-            inMemoryState.usernameReclamationState =
-                .localUsernameStateLoaded(deps.localUsernameManager.usernameState(tx: tx))
-        }
-        let udAccessKey = SMKUDAccessKey(profileKey: inMemoryState.profileKey)
-        inMemoryState.udAccessKey = udAccessKey
+        inMemoryState.usernameReclamationState = .localUsernameStateLoaded(deps.localUsernameManager.usernameState(tx: tx))
     }
 
-    private func updatePhoneNumberDiscoverability(accountIdentity: AccountIdentity, phoneNumberDiscoverability: PhoneNumberDiscoverability) {
+    private func updatePhoneNumberDiscoverability(
+        _ phoneNumberDiscoverability: PhoneNumberDiscoverability,
+        authedAccount: AuthedAccount.Explicit,
+    ) {
         logger.info("")
 
         self.inMemoryState.phoneNumberDiscoverability = phoneNumberDiscoverability
@@ -4627,7 +4471,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 phoneNumberDiscoverability,
                 updateAccountAttributes: false,
                 updateStorageService: false,
-                authedAccount: accountIdentity.authedAccount,
+                authedAccount: .explicit(authedAccount),
                 tx: tx,
             )
         }
@@ -4666,7 +4510,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 """,
             )
 
-            // TODO: Maybe move this to the "export state" method.
             self.deps.registrationStateChangeManager.didUpdateLocalPhoneNumber(
                 aci: aci,
                 phoneNumber: newPhoneNumber,
@@ -4697,131 +4540,195 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     // MARK: - Register/Change Number Requests
 
-    @MainActor
-    private func makeRegisterOrChangeNumberRequest(
-        _ method: RegistrationRequestFactory.VerificationMethod,
-        reglockToken: RegistrationLock?,
-        responseHandler: @MainActor (AccountResponse) async -> RegistrationStep,
-    ) async throws -> RegistrationStep {
+    /// Context necessary to invoke `makeRegisterRequest`.
+    ///
+    /// This is typically "what verification method should we use to prove
+    /// ownership of the account?", but it also carries additional fields that
+    /// are needed for each of those methods.
+    private enum RegistrationContext {
+        case sessionId(phoneNumber: E164, sessionId: String, reglockToken: RegistrationLock?)
+        case recoveryPassword(phoneNumber: E164, recoveryPassword: RegistrationRecoveryPassword, reglockToken: RegistrationLock?)
+        case signalLogin(aci: Aci, recoveryPassword: RegistrationRecoveryPassword, mfa: Registration.Mfa?)
+        case receiptCredential(receiptCredentialPresentation: ReceiptCredentialPresentation, recoveryPassword: RegistrationRecoveryPassword)
+    }
+
+    private func makeRegisterRequest(_ registrationContext: RegistrationContext) async throws -> (AccountIdentity, AccountState) {
         logger.info("")
 
         switch mode {
-        case .reRegistering(let localIdentifiers):
-            if !persistedState.hasResetForReRegistration {
-                db.write { tx in
-                    deps.registrationStateChangeManager.resetForReregistration(
-                        localIdentifiers: localIdentifiers,
-                        isPrimaryDevice: true,
-                        tx: tx,
-                    )
-                    updatePersistedState(tx) {
-                        $0.hasResetForReRegistration = true
-                    }
-                }
-            }
-            fallthrough
+        case .registering, .reRegistering:
+            break
+        case .changingNumber:
+            owsFail("not supported")
+        }
 
-        case .registering:
-            // The auth token we use going forwards for chat server auth headers
-            // is generated by the client. We do that here and put it on the
-            // AccountIdentity we generate after success so that we eventually
-            // write it to TSAccountManager when all is said and done, and use
-            // it for requests we need to make between now and then.
-            let authToken = generateServerAuthToken()
-            let apnResult = await fetchApnRegistrationId()
+        db.write { tx in
+            deps.registrationStateChangeManager.resetForRegistration(isPrimaryDevice: true, tx: tx)
+        }
 
-            // Either manual message fetch is true, or apns tokens are set.
-            // Otherwise the request will fail.
-            let isManualMessageFetchEnabled: Bool
-            let apnRegistrationId: RegistrationRequestFactory.ApnRegistrationId?
-            switch apnResult {
-            case .success(let tokens):
-                isManualMessageFetchEnabled = false
-                apnRegistrationId = tokens
-            case .pushUnsupported:
-                logger.info("Push unsupported; enabling manual message fetch.")
-                isManualMessageFetchEnabled = true
-                apnRegistrationId = nil
-            case .timeout:
-                logger.error("Timed out waiting for apns token")
-                return .showErrorSheet(.genericError)
-            case .genericError:
-                return .showErrorSheet(.genericError)
+        if let registrationMessage = inMemoryState.registrationMessage {
+            db.write { tx in
+                deps.accountKeyStore.setAccountEntropyPool(registrationMessage.accountEntropyPool, tx: tx)
             }
-            inMemoryState.isManualMessageFetchEnabled = isManualMessageFetchEnabled
-            if isManualMessageFetchEnabled {
-                db.write { tx in
-                    self.deps.tsAccountManager.setIsManualMessageFetchEnabled(true, tx: tx)
-                }
-            }
-            let accountAttributes = makeAccountAttributes(
-                verificationMethod: method,
-                isManualMessageFetchEnabled: isManualMessageFetchEnabled,
+        }
+
+        let authToken = generateServerAuthToken()
+
+        let profileKey = ProfileKey(inMemoryState.existingProfileKey.owsFailUnwrap("non-optional because OWSProfileManager generates a random key if one doesn't already exist"))
+
+        let apnRegistrationId: RegistrationRequestFactory.ApnRegistrationId?
+        if inMemoryState.existingIsManualMessageFetchEnabled {
+            apnRegistrationId = nil
+        } else {
+            apnRegistrationId = try await fetchApnRegistrationId()
+        }
+        // We must set exactly one of apnRegistrationId or isManualMessageFetchEnabled.
+        let isManualMessageFetchEnabled = apnRegistrationId == nil
+
+        try await sendRestoreMethodIfNecessary()
+
+        let aciIdentity = deps.registrationIdentityManager.generateIdentity(signedBy: getOrGenerateAciIdentityKey())
+        let pniIdentity: RegistrationIdentity?
+
+        let requestContext: RegistrationRequestFactory.CreateAccountRequestContext
+        let reglockToken: RegistrationLock?
+        let recoveryPassword: RegistrationRecoveryPassword?
+        switch registrationContext {
+        case .sessionId(let phoneNumber, let sessionId, let _reglockToken):
+            let _pniIdentity = deps.registrationIdentityManager.generateIdentity(signedBy: getOrGeneratePniIdentityKey())
+            pniIdentity = _pniIdentity
+            requestContext = .sessionId(
+                phoneNumber: phoneNumber,
+                sessionId: sessionId,
+                pniPreKeyBundle: _pniIdentity.preKeyBundle,
+            )
+            reglockToken = _reglockToken
+            recoveryPassword = inMemoryState.regRecoveryPw
+        case .recoveryPassword(let phoneNumber, let _recoveryPassword, let _reglockToken):
+            let _pniIdentity = deps.registrationIdentityManager.generateIdentity(signedBy: getOrGeneratePniIdentityKey())
+            pniIdentity = _pniIdentity
+            requestContext = .recoveryPassword(
+                accountIdentifier: .phoneNumber(phoneNumber),
+                recoveryPassword: _recoveryPassword,
+                pniPreKeyBundle: _pniIdentity.preKeyBundle,
+                mfa: nil,
+            )
+            reglockToken = _reglockToken
+            recoveryPassword = _recoveryPassword
+        case .signalLogin(let aci, let _recoveryPassword, let mfa):
+            let _pniIdentity = deps.registrationIdentityManager.generateIdentity(signedBy: getOrGeneratePniIdentityKey())
+            pniIdentity = _pniIdentity
+            requestContext = .recoveryPassword(
+                accountIdentifier: .aci(aci),
+                recoveryPassword: _recoveryPassword,
+                pniPreKeyBundle: _pniIdentity.preKeyBundle,
+                mfa: mfa,
+            )
+            reglockToken = nil
+            recoveryPassword = _recoveryPassword
+        case .receiptCredential(let receiptCredentialPresentation, let _recoveryPassword):
+            pniIdentity = nil
+            requestContext = .receiptCredential(
+                receiptCredentialPresentation: receiptCredentialPresentation,
+            )
+            reglockToken = nil
+            // Required to be provided atomically when purchasing a Signal Login.
+            recoveryPassword = _recoveryPassword
+        }
+
+        let accountAttributes = makeAccountAttributes(
+            isManualMessageFetchEnabled: isManualMessageFetchEnabled,
+            aciRegistrationId: aciIdentity.registrationId,
+            pniRegistrationId: pniIdentity?.registrationId,
+            profileKey: profileKey,
+            reglockToken: reglockToken,
+            recoveryPassword: recoveryPassword,
+        )
+        let accountIdentityResponse = try await Service.makeCreateAccountRequest(
+            requestContext,
+            authPassword: authToken,
+            accountAttributes: accountAttributes,
+            skipDeviceTransfer: shouldSkipDeviceTransfer(),
+            apnRegistrationId: apnRegistrationId,
+            aciPreKeyBundle: aciIdentity.preKeyBundle,
+            networkManager: deps.networkManager,
+            logger: logger,
+        )
+        let accountIdentity = AccountIdentity(
+            localIdentifiers: accountIdentityResponse.localIdentifiers,
+        )
+        let accountState = AccountState(
+            aciIdentity: AccountState.SignalProtocolIdentity(registrationIdentity: aciIdentity),
+            pniIdentity: pniIdentity.map { AccountState.SignalProtocolIdentity(registrationIdentity: $0) },
+            authPassword: authToken,
+            fetchesMessages: isManualMessageFetchEnabled,
+            storageCapable: accountIdentityResponse.storageCapable,
+        )
+        return (accountIdentity, accountState)
+    }
+
+    private func getOrGenerateAciIdentityKey() -> IdentityKeyPair {
+        return (
+            inMemoryState.registrationMessage?.aciIdentityKeyPair
+                ?? inMemoryState.existingAciIdentityKey
+                ?? .generate(),
+        )
+    }
+
+    private func getOrGeneratePniIdentityKey() -> IdentityKeyPair {
+        switch inMemoryState.registrationMessage?.accountType {
+        case .some(.phoneNumberfull(let phoneNumberState)):
+            return phoneNumberState.pniIdentityKeyPair
+        case .some(.phoneNumberless), .none:
+            break
+        }
+        return inMemoryState.existingPniIdentityKey ?? .generate()
+    }
+
+    private func makeChangeNumberRequest(
+        newPhoneNumber: E164,
+        requestContext: RegistrationRequestFactory.ChangeNumberRequestContext,
+        reglockToken: RegistrationLock?,
+        changeNumberState: RegistrationCoordinatorLoaderImpl.Mode.ChangeNumberState,
+    ) async throws -> AccountIdentity {
+        logger.info("")
+
+        do {
+            let accountIdentityResponse = try await generatePniStateAndMakeChangeNumberRequest(
+                newPhoneNumber: newPhoneNumber,
+                requestContext: requestContext,
                 reglockToken: reglockToken,
+                changeNumberState: changeNumberState,
             )
-
-            do {
-                try await sendRestoreMethodIfNecessary()
-            } catch {
-                return .showErrorSheet(.genericError)
-            }
-            let accountResponse = try await makeCreateAccountRequestAndFinalizePreKeys(
-                verificationMethod: method,
-                authPassword: authToken,
-                accountAttributes: accountAttributes,
-                skipDeviceTransfer: shouldSkipDeviceTransfer(),
-                apnRegistrationId: apnRegistrationId,
+            return AccountIdentity(
+                localIdentifiers: accountIdentityResponse.localIdentifiers,
             )
-            return await responseHandler(accountResponse)
-
-        case .changingNumber(let changeNumberState):
-            if let pniState = changeNumberState.pniState {
-                // We had an in flight change number that was interrupted, recover.
-                try await recoverPendingPniChangeNumberState(
-                    changeNumberState: changeNumberState,
-                    pniState: pniState,
-                )
-                return await nextStep()
+        } catch
+            where error.httpStatusCode == 429,
+            where error is Registration.ReglockError,
+            where error is Registration.SessionRejectedError,
+            where error is Registration.RecoveryPasswordRejectedError
+        {
+            // Explicit rejection by the server, we can safely wipe our local PNI state
+            // and regenerate when we retry.
+            db.write { tx in
+                self._unsafeToModify_mode = .changingNumber(loader.savePendingChangeNumber(
+                    oldState: changeNumberState,
+                    pniState: nil,
+                    transaction: tx,
+                ))
             }
-            let accountResponse = await Result(catching: {
-                return try await generatePniStateAndMakeChangeNumberRequest(
-                    verificationMethod: method,
-                    reglockToken: reglockToken,
-                    changeNumberState: changeNumberState,
-                )
-            })
-            switch accountResponse {
-            case .success(.success):
-                // Pni state will get finalized and cleaned up later in the normal course
-                // of action.
-                break
-            case .failure(let error) where error.httpStatusCode == 429:
-                fallthrough
-            case .success(.reglockFailure), .success(.rejectedVerificationMethod):
-                // Explicit rejection by the server, we can safely wipe our local PNI state
-                // and regenerate when we retry.
-                db.write { tx in
-                    self._unsafeToModify_mode = .changingNumber(loader.savePendingChangeNumber(
-                        oldState: changeNumberState,
-                        pniState: nil,
-                        transaction: tx,
-                    ))
-                }
-            case .success(.deviceTransferPossible):
-                owsFail("can't get device transfer response on change number request")
-            case .failure:
-                // We don't know what went wrong, so PNI state may be set server side.
-                // Don't wipe PNI state so we try and recover.
-                break
-            }
-            return await responseHandler(try accountResponse.get())
+            throw error
+        } catch {
+            // We don't know what went wrong, so PNI state may be set server side.
+            // Don't wipe PNI state so we try and recover.
+            throw error
         }
     }
 
     /// Send the restore method back to the other device in non-transfer restore scenarios.
     /// Device transfer is handled outside the registration flow, so sending that
     /// method is intentionally skipped here.
-    @MainActor
     private func sendRestoreMethodIfNecessary() async throws {
         let restoreMethod: QuickRestoreManager.RestoreMethodType? = switch persistedState.restoreMethod {
         case .declined: .decline
@@ -4842,90 +4749,25 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    private func persistRegistrationMessage(_ registrationMessage: RegistrationProvisioningMessage) {
-        db.write { tx in
-            deps.identityManager.setIdentityKeyPair(
-                registrationMessage.aciIdentityKeyPair.asECKeyPair,
-                for: .aci,
-                tx: tx,
-            )
-            deps.identityManager.setIdentityKeyPair(
-                registrationMessage.phoneNumberState.pniIdentityKeyPair.asECKeyPair,
-                for: .pni,
-                tx: tx,
-            )
-            deps.accountKeyStore.setAccountEntropyPool(
-                registrationMessage.accountEntropyPool,
-                tx: tx,
-            )
-        }
-    }
-
-    @MainActor
-    private func makeCreateAccountRequestAndFinalizePreKeys(
-        verificationMethod: RegistrationRequestFactory.VerificationMethod,
-        authPassword: String,
-        accountAttributes: AccountAttributes,
-        skipDeviceTransfer: Bool,
-        apnRegistrationId: RegistrationRequestFactory.ApnRegistrationId?,
-    ) async throws -> AccountResponse {
-        // If there are identity keys, we have to persist them before generating prekeys
-        if let registrationMessage = inMemoryState.registrationMessage {
-            persistRegistrationMessage(registrationMessage)
-        }
-
-        let aciPreKeyBundle = await deps.preKeyManager.createPreKeysForRegistration(forIdentity: .aci)
-        var pniPreKeyBundle: RegistrationPreKeyUploadBundle?
-        if verificationMethod.shouldIncludePniMaterial {
-            pniPreKeyBundle = await deps.preKeyManager.createPreKeysForRegistration(forIdentity: .pni)
-        }
-
-        let shouldSkipDeviceTransfer = self.shouldSkipDeviceTransfer()
-        let accountResponse = try await Service.makeCreateAccountRequest(
-            verificationMethod,
-            authPassword: authPassword,
-            accountAttributes: accountAttributes,
-            skipDeviceTransfer: shouldSkipDeviceTransfer,
-            apnRegistrationId: apnRegistrationId,
-            aciPreKeyBundle: aciPreKeyBundle,
-            pniPreKeyBundle: pniPreKeyBundle,
-            networkManager: deps.networkManager,
-            logger: logger,
-        )
-        if case .success = accountResponse {
-            await deps.preKeyManager.finalizeRegistrationPreKeyBundle(aciPreKeyBundle)
-            if let pniPreKeyBundle {
-                await deps.preKeyManager.finalizeRegistrationPreKeyBundle(pniPreKeyBundle)
-            }
-        }
-        return accountResponse
-    }
-
     private func generatePniStateAndMakeChangeNumberRequest(
-        verificationMethod: RegistrationRequestFactory.VerificationMethod,
+        newPhoneNumber: E164,
+        requestContext: RegistrationRequestFactory.ChangeNumberRequestContext,
         reglockToken: RegistrationLock?,
         changeNumberState: RegistrationCoordinatorLoaderImpl.Mode.ChangeNumberState,
-    ) async throws -> AccountResponse {
+    ) async throws -> AccountIdentityResponse {
         logger.info("")
 
-        let newPhoneNumber: E164
-        switch verificationMethod {
-        case .sessionId(let _newPhoneNumber, _):
-            newPhoneNumber = _newPhoneNumber
-        case .recoveryPassword(.phoneNumber(let _newPhoneNumber), _):
-            newPhoneNumber = _newPhoneNumber
-        case .receiptCredential:
-            owsFail("not supported")
-        }
+        let registeredState = try deps.tsAccountManager.registeredStateWithMaybeSneakyTransaction()
 
         let (pniParams, pniPendingState) = try await deps.changeNumberPniManager.generatePniIdentity(
             forNewE164: newPhoneNumber,
-            localAci: changeNumberState.localAci,
+            localIdentifiers: registeredState.localIdentifiers,
             localDeviceId: changeNumberState.localDeviceId,
         )
 
-        return try await makeChangeNumberRequest(
-            verificationMethod: verificationMethod,
+        return try await _makeChangeNumberRequest(
+            newPhoneNumber: newPhoneNumber,
+            requestContext: requestContext,
             reglockToken: reglockToken,
             changeNumberState: changeNumberState,
             pniPendingState: pniPendingState,
@@ -4933,14 +4775,14 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         )
     }
 
-    @MainActor
-    private func makeChangeNumberRequest(
-        verificationMethod: RegistrationRequestFactory.VerificationMethod,
+    private func _makeChangeNumberRequest(
+        newPhoneNumber: E164,
+        requestContext: RegistrationRequestFactory.ChangeNumberRequestContext,
         reglockToken: RegistrationLock?,
         changeNumberState: RegistrationCoordinatorLoaderImpl.Mode.ChangeNumberState,
         pniPendingState: ChangePhoneNumberPni.PendingState,
         pniParams: PniDistribution.Parameters,
-    ) async throws -> AccountResponse {
+    ) async throws -> AccountIdentityResponse {
         logger.info("")
 
         // Process all messages first. The caller doesn't invoke this method when
@@ -4957,42 +4799,40 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
 
         return try await Service.makeChangeNumberRequest(
-            verificationMethod,
+            requestContext,
+            newPhoneNumber: newPhoneNumber,
             reglockToken: reglockToken,
-            authPassword: changeNumberState.oldAuthToken,
             pniChangeNumberParameters: pniParams,
             networkManager: deps.networkManager,
             logger: logger,
         )
     }
 
-    @MainActor
     private func recoverPendingPniChangeNumberState(
         changeNumberState: Mode.ChangeNumberState,
         pniState: Mode.ChangeNumberState.PendingPniState,
     ) async throws {
         logger.info("")
 
-        let whoAmIResponse = try await Service.makeWhoAmIRequest(
-            auth: ChatServiceAuth.explicit(
-                aci: changeNumberState.localAci,
-                deviceId: .primary,
-                password: changeNumberState.oldAuthToken,
-            ),
-            networkManager: deps.networkManager,
-        )
+        let accountIdentity = try await deps.serviceProvider.withAuthService(.accounts) {
+            return try await $0.getAccountIdentity()
+        }
 
-        if whoAmIResponse.localIdentifiers.phoneNumber == pniState.newE164.stringValue {
+        if accountIdentity.e164 == pniState.newE164.stringValue {
             // Success! Fake us getting the success response.
+            guard let pni = accountIdentity.pni else {
+                throw OWSAssertionError("missing pni")
+            }
+            let localIdentifiers = LocalIdentifiers(
+                aci: accountIdentity.aci,
+                accountType: .phoneNumberfull(
+                    phoneNumber: pniState.newE164.stringValue,
+                    pni: pni,
+                ),
+            )
+            let accountIdentity = AccountIdentity(localIdentifiers: localIdentifiers)
             db.write { tx in
-                handleSuccessfulAccountResponse(
-                    identity: AccountIdentity(
-                        localIdentifiers: whoAmIResponse.localIdentifiers,
-                        authPassword: changeNumberState.oldAuthToken,
-                        hasPreviouslyUsedSVR: inMemoryState.didHaveSVRBackupsPriorToReg,
-                    ),
-                    tx,
-                )
+                handleSuccessfulAccountResponse(identity: accountIdentity, tx)
             }
         } else {
             // We had an in progress change number, but we aren't on that number now.
@@ -5021,10 +4861,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
 
     // MARK: - Becoming deregistered while registering
 
-    @MainActor
     private func becameDeregisteredBeforeCompleting(
-        accountIdentity: AccountIdentity,
-    ) async -> RegistrationStep {
+        authedAccount: AuthedAccount.Explicit,
+    ) async -> Registration.BecameDeregisteredError {
         logger.info("")
 
         switch mode {
@@ -5044,47 +4883,39 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         await deps.registrationWebSocketManager.releaseRestrictedWebSocket(isRegistered: false)
         inMemoryState.hasOpenedConnection = false
 
-        return .showErrorSheet(.becameDeregistered(localIdentifiers: EquatableReregisteringLocalIdentifiers(accountIdentity.localIdentifiers.asReregisteringLocalIdentifiers)))
+        return Registration.BecameDeregisteredError(localIdentifiers: authedAccount.localIdentifiers.asReregisteringLocalIdentifiers)
     }
 
     // MARK: - Account objects
 
-    private func reglockToken(for e164: E164) -> RegistrationLock? {
-        if
-            inMemoryState.wasReglockEnabledBeforeStarting || persistedState.e164WithKnownReglockEnabled == e164,
-            let reglockToken = inMemoryState.reglockToken
-        {
-            return reglockToken
-        }
-
-        return nil
+    private func shouldUseReglock(forPhoneNumber phoneNumber: E164) -> Bool {
+        return inMemoryState.wasReglockEnabledBeforeStarting || persistedState.e164WithKnownReglockEnabled == phoneNumber
     }
 
     private func makeAccountAttributes(
-        verificationMethod: RegistrationRequestFactory.VerificationMethod,
         isManualMessageFetchEnabled: Bool,
+        aciRegistrationId: UInt32,
+        pniRegistrationId: UInt32?,
+        profileKey: ProfileKey,
         reglockToken: RegistrationLock?,
+        recoveryPassword: RegistrationRecoveryPassword?,
     ) -> AccountAttributes {
         return AccountAttributes(
             isManualMessageFetchEnabled: isManualMessageFetchEnabled,
-            registrationId: persistedState.aciRegistrationId!,
-            pniRegistrationId: verificationMethod.shouldIncludePniMaterial ? persistedState.pniRegistrationId! : nil,
-            unidentifiedAccessKey: inMemoryState.udAccessKey.keyData.base64EncodedString(),
+            registrationId: aciRegistrationId,
+            pniRegistrationId: pniRegistrationId,
+            unidentifiedAccessKey: profileKey.deriveAccessKey().base64EncodedString(),
             unrestrictedUnidentifiedAccess: inMemoryState.allowUnrestrictedUD,
             reglockToken: reglockToken?.canonicalStringRepresentation,
-            registrationRecoveryPassword: inMemoryState.regRecoveryPw?.canonicalStringRepresentation,
+            registrationRecoveryPassword: recoveryPassword?.canonicalStringRepresentation,
             encryptedDeviceName: nil, // This class only deals in primary devices, which have no name
             discoverableByPhoneNumber: inMemoryState.phoneNumberDiscoverability,
             capabilities: AccountAttributes.Capabilities(hasSVRBackups: inMemoryState.didHaveSVRBackupsPriorToReg),
         )
     }
 
-    @MainActor
-    private func fetchApnRegistrationId() async -> Registration.RequestPushTokensResult {
-        guard !inMemoryState.isManualMessageFetchEnabled else {
-            return .pushUnsupported(description: "Manual fetch pre-enabled")
-        }
-        return await self.deps.pushRegistrationManager.requestPushToken()
+    private func fetchApnRegistrationId() async throws -> RegistrationRequestFactory.ApnRegistrationId? {
+        return try await self.deps.pushRegistrationManager.requestPushToken()
     }
 
     private func generateServerAuthToken() -> String {
@@ -5096,17 +4927,13 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         /// The auth token used to communicate with the server.
         /// We create this locally and include it in the create account request,
         /// then use it to authenticate subsequent requests.
-        let authPassword: String
-        let hasPreviouslyUsedSVR: Bool
+        let deprecatedAuthPassword: String?
+        let deprecatedHasPreviouslyUsedSVR: Bool?
 
-        init(
-            localIdentifiers: LocalIdentifiers,
-            authPassword: String,
-            hasPreviouslyUsedSVR: Bool,
-        ) {
+        init(localIdentifiers: LocalIdentifiers) {
             self.localIdentifiers = localIdentifiers
-            self.authPassword = authPassword
-            self.hasPreviouslyUsedSVR = hasPreviouslyUsedSVR
+            self.deprecatedAuthPassword = nil
+            self.deprecatedHasPreviouslyUsedSVR = nil
         }
 
         enum CodingKeys: String, CodingKey {
@@ -5114,8 +4941,8 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             case e164
             case pni
             case authCredentialSalt
-            case authPassword
-            case hasPreviouslyUsedSVR
+            case deprecatedAuthPassword = "authPassword"
+            case deprecatedHasPreviouslyUsedSVR = "hasPreviouslyUsedSVR"
         }
 
         init(from decoder: any Decoder) throws {
@@ -5130,8 +4957,8 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
                 accountType = .phoneNumberless(authCredentialSalt)
             }
             self.localIdentifiers = LocalIdentifiers(aci: aci, accountType: accountType)
-            self.authPassword = try container.decode(String.self, forKey: .authPassword)
-            self.hasPreviouslyUsedSVR = try container.decode(Bool.self, forKey: .hasPreviouslyUsedSVR)
+            self.deprecatedAuthPassword = try container.decodeIfPresent(String.self, forKey: .deprecatedAuthPassword)
+            self.deprecatedHasPreviouslyUsedSVR = try container.decodeIfPresent(Bool.self, forKey: .deprecatedHasPreviouslyUsedSVR)
         }
 
         func encode(to encoder: any Encoder) throws {
@@ -5144,39 +4971,46 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             case .phoneNumberless(let authCredentialSalt):
                 try container.encode(authCredentialSalt, forKey: .authCredentialSalt)
             }
-            try container.encode(self.authPassword, forKey: .authPassword)
-            try container.encode(self.hasPreviouslyUsedSVR, forKey: .hasPreviouslyUsedSVR)
-        }
-
-        var authUsername: String {
-            return self.localIdentifiers.aci.serviceIdString
-        }
-
-        var authedAccount: AuthedAccount {
-            return .explicit(authedAccountExplicit)
-        }
-
-        var authedAccountExplicit: AuthedAccount.Explicit {
-            return AuthedAccount.Explicit(
-                aci: self.localIdentifiers.aci,
-                accountType: self.localIdentifiers.accountType,
-                deviceId: .primary,
-                authPassword: self.authPassword,
-            )
-        }
-
-        var chatServiceAuth: ChatServiceAuth {
-            return authedAccount.chatServiceAuth
+            try container.encodeIfPresent(self.deprecatedAuthPassword, forKey: .deprecatedAuthPassword)
+            try container.encodeIfPresent(self.deprecatedHasPreviouslyUsedSVR, forKey: .deprecatedHasPreviouslyUsedSVR)
         }
     }
 
-    enum AccountResponse {
-        case success(AccountIdentity)
-        case reglockFailure(RegistrationServiceResponses.RegistrationLockFailureResponse)
-        /// The verification method attempted was rejected.
-        /// Either the session was invalid/expired or the registration recovery password was wrong.
-        case rejectedVerificationMethod
-        case deviceTransferPossible
+    struct AccountState: Codable {
+        let aciIdentity: SignalProtocolIdentity
+
+        let pniIdentity: SignalProtocolIdentity?
+
+        struct SignalProtocolIdentity: Codable {
+            let identityKey: IdentityKeyPairCodable
+            let registrationId: UInt32
+            let ecSignedPreKey: SignedPreKeyRecordCodable
+            let kemLastResortPreKey: KyberPreKeyRecordCodable
+
+            init(registrationIdentity: RegistrationIdentity) {
+                self.identityKey = IdentityKeyPairCodable(registrationIdentity.preKeyBundle.identityKey)
+                self.registrationId = registrationIdentity.registrationId
+                self.ecSignedPreKey = SignedPreKeyRecordCodable(registrationIdentity.preKeyBundle.signedPreKey)
+                self.kemLastResortPreKey = KyberPreKeyRecordCodable(registrationIdentity.preKeyBundle.lastResortPreKey)
+            }
+
+            var asRegistrationIdentity: RegistrationIdentity {
+                return RegistrationIdentity(
+                    registrationId: registrationId,
+                    preKeyBundle: RegistrationPreKeyBundle(
+                        identityKey: identityKey.wrappedValue,
+                        signedPreKey: ecSignedPreKey.wrappedValue,
+                        lastResortPreKey: kemLastResortPreKey.wrappedValue,
+                    ),
+                )
+            }
+        }
+
+        let authPassword: String
+
+        let fetchesMessages: Bool
+
+        let storageCapable: Bool
     }
 
     // MARK: - Step State Generation Helpers
@@ -5330,7 +5164,7 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
         }
     }
 
-    private var verificationCodeSubmissionRejectedError: RegistrationStep {
+    private func verificationCodeSubmissionRejectedError() -> Registration.VerificationCodeError {
         switch persistedState.sessionState?.initialCodeRequestState {
         case
             .none,
@@ -5339,9 +5173,9 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             .permanentProviderFailure,
             .transientProviderFailure,
             .smsTransportFailed:
-            return .showErrorSheet(.submittingVerificationCodeBeforeAnyCodeSent)
+            return .wrongCode
         case .exhaustedCodeAttempts, .requested:
-            return .showErrorSheet(.verificationCodeSubmissionUnavailable)
+            return .tooManyAttempts
         }
     }
 
@@ -5356,19 +5190,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             }
         case .changingNumber:
             return nil
-        }
-    }
-
-    private func shouldRestoreFromMessageBackup() -> Bool {
-        switch mode {
-        case .registering:
-            return
-                inMemoryState.accountEntropyPool != nil
-                    && inMemoryState.hasMarkedPinEnabled
-                    && inMemoryState.backupRestoreState == .none
-                    && !inMemoryState.hasSkippedRestoreFromMessageBackup
-        case .changingNumber, .reRegistering:
-            return false
         }
     }
 
@@ -5444,10 +5265,6 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
     private func canExitRegistrationFlow() -> RegExitState {
         switch mode {
         case .registering:
-            if persistedState.hasResetForReRegistration {
-                // Once you have reset its too late.
-                return .notAllowed
-            }
             // If we had a bug that puts you into the reg flow despite being registered,
             // we make that bug worse by keeping you in the reg flow forever. So allow
             // exiting only if the reg state was registered. Doing so should wipe your state.
@@ -5456,14 +5273,15 @@ public class RegistrationCoordinatorImpl: RegistrationCoordinator {
             }
             return .allowed(shouldWipeState: true)
         case .reRegistering:
-            if persistedState.hasResetForReRegistration {
-                // Once you have reset its too late.
+            if persistedState.accountIdentity != nil {
+                // If you already have an accountIdentity, we've created an account, and we
+                // should see this registration attempt to its completion.
                 return .notAllowed
             }
             // Wipe if you were previously registered, so we don't send you here
             // on every app launch. If you were deregistered, we _want_ to send
             // you here by default and save your progress, so don't wipe state.
-            return .allowed(shouldWipeState: inMemoryState.tsRegistrationState?.isRegistered == true)
+            return .allowed(shouldWipeState: inMemoryState.tsRegistrationState?.isRegistered == true || inMemoryState.signalLoginState != nil)
         case .changingNumber(let state):
             return state.pniState == nil ? .allowed(shouldWipeState: true) : .notAllowed
         }
@@ -5500,6 +5318,182 @@ extension Error {
             return true
         default:
             return false
+        }
+    }
+}
+
+private enum InMemorySignalLoginState {
+    /// The user chose "Register Without Number", but they haven't yet chosen to
+    /// purchase a new Signal Login or use an existing Signal Login.
+    case splash(initialSelection: RegistrationSignalLoginSelection)
+
+    /// The user chose to purchase a new Signal Login, so we must present the
+    /// StoreKit interface for completing a purchase. This state transitions
+    /// back to `splash` if the user cancels the purchase. This state
+    /// transitions to `redeemTransaction` if the purchase is successful.
+    case purchase
+
+    /// We've successfully completed a purchase, and now we need to anonymously
+    /// and durably redeem it for a receipt credential. This state transitions
+    /// to `redeemCredential`.
+    case redeemTransaction(
+        transactionId: StoreKit.Transaction.ID,
+        purchaseDate: Date,
+        receiptLevel: LoginReceiptLevel,
+        receiptCredentialRequestContext: ReceiptCredentialRequestContext,
+    )
+
+    /// We have a receipt credential, and we need to redeem it for an account.
+    /// This state transitions to the account setup process (i.e., it sets
+    /// `accountIdentity` to the result from creating the account).
+    case redeemCredential(
+        aep: SignalServiceKit.AccountEntropyPool,
+        receiptCredential: ReceiptCredential,
+    )
+
+    case reviewAndConfirmLogin(
+        aep: SignalServiceKit.AccountEntropyPool,
+        accountIdentity: RegistrationCoordinatorImpl.AccountIdentity,
+        accountState: RegistrationCoordinatorImpl.AccountState,
+    )
+
+    /// The user chose to use an existing Signal Login.
+    case logIn(
+        aci: Aci?,
+        aep: SignalServiceKit.AccountEntropyPool?,
+    )
+
+    /// The server requires MFA to succeed before proceeding.
+    case completeMfa(
+        aci: Aci,
+        aep: SignalServiceKit.AccountEntropyPool,
+        error: Registration.MfaError,
+        method: MfaMethod?,
+    )
+
+    enum MfaMethod {
+        case totp
+        case webAuthn
+
+        static func fromRegistrationMfa(_ mfa: Registration.Mfa) -> Self {
+            switch mfa {
+            case .totp:
+                return .totp
+            case .webAuthn:
+                return .webAuthn
+            }
+        }
+    }
+
+    /// The user submitted their existing Signal Login.
+    case reRegister(
+        aci: Aci,
+        aep: SignalServiceKit.AccountEntropyPool,
+        mfa: Registration.Mfa?,
+    )
+
+    init(persistedState: PersistedSignalLoginState) {
+        switch persistedState {
+        case .purchase:
+            self = .purchase
+        case .redeemTransaction(let state):
+            self = .redeemTransaction(
+                transactionId: state.transactionId,
+                purchaseDate: state.purchaseDate,
+                receiptLevel: state.receiptLevel.wrappedValue,
+                receiptCredentialRequestContext: state.receiptCredentialRequestContext.wrappedValue,
+            )
+        case .redeemCredential(let state):
+            self = .redeemCredential(
+                aep: state.aep,
+                receiptCredential: state.receiptCredential.wrappedValue,
+            )
+        case .reviewAndConfirmLogin(let state):
+            self = .reviewAndConfirmLogin(
+                aep: state.aep,
+                accountIdentity: state.accountIdentity,
+                accountState: state.accountState,
+            )
+        }
+    }
+
+    var asPersistedState: PersistedSignalLoginState? {
+        switch self {
+        case .splash:
+            return nil
+        case .purchase:
+            return .purchase
+        case .redeemTransaction(let transactionId, let purchaseDate, let receiptLevel, let receiptCredentialRequestContext):
+            return .redeemTransaction(PersistedSignalLoginState.RedeemTransaction(
+                transactionId: transactionId,
+                purchaseDate: purchaseDate,
+                receiptLevel: CodableLoginReceiptLevel(wrappedValue: receiptLevel),
+                receiptCredentialRequestContext: ByteArrayCodable(receiptCredentialRequestContext),
+            ))
+        case .redeemCredential(let aep, let receiptCredential):
+            return .redeemCredential(PersistedSignalLoginState.RedeemCredential(
+                aep: aep,
+                receiptCredential: ByteArrayCodable(receiptCredential),
+            ))
+        case .reviewAndConfirmLogin(let aep, let accountIdentity, let accountState):
+            return .reviewAndConfirmLogin(PersistedSignalLoginState.ReviewAndConfirmLogin(
+                aep: aep,
+                accountIdentity: accountIdentity,
+                accountState: accountState,
+            ))
+        case .logIn:
+            return nil
+        case .completeMfa:
+            return nil
+        case .reRegister:
+            return nil
+        }
+    }
+}
+
+enum PersistedSignalLoginState: Codable {
+    case purchase
+
+    case redeemTransaction(RedeemTransaction)
+
+    struct RedeemTransaction: Codable {
+        let transactionId: StoreKit.Transaction.ID
+        let purchaseDate: Date
+        let receiptLevel: CodableLoginReceiptLevel
+        let receiptCredentialRequestContext: ByteArrayCodable<ReceiptCredentialRequestContext>
+    }
+
+    case redeemCredential(RedeemCredential)
+
+    struct RedeemCredential: Codable {
+        let aep: SignalServiceKit.AccountEntropyPool
+        let receiptCredential: ByteArrayCodable<ReceiptCredential>
+    }
+
+    case reviewAndConfirmLogin(ReviewAndConfirmLogin)
+
+    struct ReviewAndConfirmLogin: Codable {
+        let aep: SignalServiceKit.AccountEntropyPool
+        let accountIdentity: RegistrationCoordinatorImpl.AccountIdentity
+        let accountState: RegistrationCoordinatorImpl.AccountState
+    }
+}
+
+enum CodableLoginReceiptLevel: Int64, Codable {
+    case normal = 0
+    case sandbox = 1
+
+    init(wrappedValue: LoginReceiptLevel) {
+        switch wrappedValue {
+        case .normal: self = .normal
+        case .sandbox: self = .sandbox
+        }
+    }
+
+    var wrappedValue: LoginReceiptLevel {
+        switch self {
+        case .normal: .normal
+        case .sandbox: .sandbox
         }
     }
 }

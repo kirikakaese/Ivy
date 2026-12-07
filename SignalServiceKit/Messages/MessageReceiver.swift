@@ -255,7 +255,7 @@ public final class MessageReceiver {
         // was delivered. We use the current time as a good-enough guess. We could
         // also use the envelope's serverTimestamp.
         let deliveryTimestamp = NSDate.ows_millisecondTimeStamp()
-        guard SDS.fitsInInt64(deliveryTimestamp) else {
+        guard Timestamp.isValid(deliveryTimestamp) else {
             owsFailDebug("Invalid timestamp.")
             return
         }
@@ -303,21 +303,15 @@ public final class MessageReceiver {
     private func saveSpamReportingToken(for decryptedEnvelope: DecryptedIncomingEnvelope, tx: DBWriteTransaction) {
         guard
             let rawSpamReportingToken = decryptedEnvelope.envelope.spamReportingToken,
-            let spamReportingToken = SpamReportingToken(data: rawSpamReportingToken)
+            let spamReportingToken = SpamReportingToken.fromProtoValue(rawSpamReportingToken)
         else {
             return
         }
 
-        do {
-            try SpamReportingTokenRecord(
-                sourceAci: decryptedEnvelope.sourceAci,
-                spamReportingToken: spamReportingToken,
-            ).upsert(tx.database)
-        } catch {
-            owsFailBeta(
-                "Couldn't save spam reporting token record. Continuing on, to avoid interrupting message processing. Error: \(error)",
-            )
-        }
+        SpamReportingTokenRecord(
+            sourceAci: decryptedEnvelope.sourceAci,
+            spamReportingToken: spamReportingToken,
+        ).upsert(tx: tx)
     }
 
     /// Clear any remaining placeholders for a fully-processed message.
@@ -381,7 +375,7 @@ public final class MessageReceiver {
 
         let envelope = decryptedEnvelope.envelope
         if let sent = syncMessage.sent {
-            guard SDS.fitsInInt64(sent.timestamp) else {
+            guard Timestamp.isValid(sent.timestamp) else {
                 owsFailDebug("Invalid timestamp.")
                 return
             }
@@ -389,7 +383,7 @@ public final class MessageReceiver {
             if let dataMessage = sent.message {
                 let groupId: GroupIdentifier? = groupId(for: dataMessage)
 
-                guard SDS.fitsInInt64(sent.expirationStartTimestamp) else {
+                guard Timestamp.isValid(sent.expirationStartTimestamp) else {
                     owsFailDebug("Invalid expirationStartTimestamp.")
                     return
                 }
@@ -448,6 +442,7 @@ public final class MessageReceiver {
                         expiresInSeconds: dataMessage.expireTimer,
                         expireTimerVersion: dataMessage.expireTimerVersion,
                         sentTranscript: transcript,
+                        registeredState: registeredState,
                         transaction: tx,
                     )
                     switch result {
@@ -730,7 +725,7 @@ public final class MessageReceiver {
         } else if !syncMessage.stickerPackOperation.isEmpty {
             Logger.info("Received sticker pack operation(s): \(syncMessage.stickerPackOperation.count)")
             for packOperationProto in syncMessage.stickerPackOperation {
-                StickerManager.processIncomingStickerPackOperation(packOperationProto, transaction: tx)
+                DependenciesBridge.shared.stickerManager.processIncomingStickerPackOperation(packOperationProto, transaction: tx)
             }
         } else if let viewOnceOpen = syncMessage.viewOnceOpen {
             Logger.info("Received view-once read receipt sync message")
@@ -886,6 +881,7 @@ public final class MessageReceiver {
         let blockingManager = SSKEnvironment.shared.blockingManagerRef
         let syncManager = SSKEnvironment.shared.syncManagerRef
         let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+        let stickerManager = DependenciesBridge.shared.stickerManager
 
         guard
             let registeredState = try? tsAccountManager.registeredState(tx: tx),
@@ -929,7 +925,7 @@ public final class MessageReceiver {
         case .configuration:
             // We send _two_ responses to the "configuration request".
             syncManager.sendConfigurationSyncMessage(tx: tx)
-            StickerManager.syncAllInstalledPacks(transaction: tx)
+            stickerManager.syncAllInstalledPacks(transaction: tx)
 
         case .keys:
             syncManager.sendKeysSyncMessage(tx: tx)
@@ -1039,7 +1035,7 @@ public final class MessageReceiver {
         registeredState: RegisteredState,
         tx: DBWriteTransaction,
     ) {
-        guard SDS.fitsInInt64(dataMessage.timestamp) else {
+        guard Timestamp.isValid(dataMessage.timestamp) else {
             Logger.warn("Ignoring dataMessage with too-large timestamp.")
             return
         }
@@ -1200,6 +1196,7 @@ public final class MessageReceiver {
                 expiresInSeconds: dataMessage.expireTimer,
                 expireTimerVersion: dataMessage.expireTimerVersion,
                 sentTranscript: nil,
+                registeredState: registeredState,
                 transaction: tx,
             )
             switch result {
@@ -1379,7 +1376,8 @@ public final class MessageReceiver {
                 let quotedReplyManager = DependenciesBridge.shared.quotedReplyManager
                 validatedQuotedReply = try quotedReplyManager.validateAndBuildQuotedReply(
                     from: quoteProto,
-                    threadUniqueId: thread.uniqueId,
+                    thread: thread,
+                    expectedPrivateReplyQuoteAuthor: registeredState.localIdentifiers.aci,
                     tx: tx,
                 )
             } catch {
@@ -1468,7 +1466,7 @@ public final class MessageReceiver {
             storyContext.hasSentTimestamp,
             storyContext.hasAuthorAci || storyContext.hasAuthorAciBinary
         {
-            guard SDS.fitsInInt64(storyContext.sentTimestamp) else {
+            guard Timestamp.isValid(storyContext.sentTimestamp) else {
                 Logger.warn("Discarding story reply with too-large storyTimestamp.")
                 return nil
             }
@@ -2043,7 +2041,7 @@ public final class MessageReceiver {
 
         let sentTimestamps = receiptMessage.timestamp
         for sentTimestamp in sentTimestamps {
-            guard SDS.fitsInInt64(sentTimestamp) else {
+            guard Timestamp.isValid(sentTimestamp) else {
                 owsFailDebug("Invalid timestamp.")
                 return
             }
@@ -2132,7 +2130,7 @@ public final class MessageReceiver {
 
             let errorMessage = try DecryptionErrorMessage(bytes: decryptionErrorMessage)
 
-            guard SDS.fitsInInt64(errorMessage.timestamp) else {
+            guard Timestamp.isValid(errorMessage.timestamp) else {
                 Logger.warn("Received a DecryptionError message with an invalid timestamp. Ignoring.")
                 return
             }
@@ -2230,7 +2228,7 @@ public final class MessageReceiver {
         transaction tx: DBWriteTransaction,
     ) -> EditProcessingResult {
 
-        guard SDS.fitsInInt64(editMessage.targetSentTimestamp) else {
+        guard Timestamp.isValid(editMessage.targetSentTimestamp) else {
             Logger.error("Edit message target was invalid timestamp!")
             return .invalidEdit
         }
@@ -2295,7 +2293,7 @@ public final class MessageReceiver {
         editMessage: SSKProtoEditMessage,
         tx: DBWriteTransaction,
     ) -> EditProcessingResult {
-        guard SDS.fitsInInt64(editMessage.targetSentTimestamp) else {
+        guard Timestamp.isValid(editMessage.targetSentTimestamp) else {
             Logger.error("Edit message target was invalid timestamp!")
             return .invalidEdit
         }
@@ -2376,7 +2374,7 @@ public final class MessageReceiver {
         guard let dataMessage = editMessage.dataMessage else {
             throw OWSAssertionError("Missing dataMessage in edit")
         }
-        guard SDS.fitsInInt64(dataMessage.timestamp) else {
+        guard Timestamp.isValid(dataMessage.timestamp) else {
             throw OWSAssertionError("dataMessage in edit had too-large timestamp! \(dataMessage.timestamp)")
         }
 

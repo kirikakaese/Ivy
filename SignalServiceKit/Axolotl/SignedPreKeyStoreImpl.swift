@@ -10,12 +10,16 @@ private let lastPreKeyRotationDate = "lastKeyRotationDate"
 
 public class SignedPreKeyStoreImpl {
     private let identity: OWSIdentity
-    private let metadataStore: KeyValueStore
+    private let metadataStore: NewKeyValueStore
     private let preKeyStore: PreKeyStore
+
+    private enum Constants {
+        static let lastKeyId = "TSStorageInternalSettingsNextPreKeyId"
+    }
 
     init(for identity: OWSIdentity, preKeyStore: PreKeyStore) {
         self.identity = identity
-        self.metadataStore = KeyValueStore(
+        self.metadataStore = NewKeyValueStore(
             collection: {
                 switch identity {
                 case .aci: "TSStorageManagerSignedPreKeyMetadataCollection"
@@ -38,21 +42,21 @@ public class SignedPreKeyStoreImpl {
     }
 
     func setLastSuccessfulRotationDate(_ date: Date, tx: DBWriteTransaction) {
-        metadataStore.setDate(date, key: lastPreKeyRotationDate, transaction: tx)
+        metadataStore.writeValue(date, forKey: lastPreKeyRotationDate, tx: tx)
     }
 
     func getLastSuccessfulRotationDate(tx: DBReadTransaction) -> Date? {
-        metadataStore.getDate(lastPreKeyRotationDate, transaction: tx)
+        return metadataStore.fetchValue(Date.self, forKey: lastPreKeyRotationDate, tx: tx)
     }
 
     func removeMetadata(tx: DBWriteTransaction) {
-        metadataStore.removeAll(transaction: tx)
+        metadataStore.removeAll(tx: tx)
     }
 
     func allocatePreKeyId(tx: DBWriteTransaction) -> UInt32 {
         return preKeyStore.allocatePreKeyIds(
             in: self.metadataStore,
-            lastPreKeyIdKey: "TSStorageInternalSettingsNextPreKeyId",
+            lastPreKeyIdKey: Constants.lastKeyId,
             count: 1,
             tx: tx,
         ).upperBound
@@ -80,5 +84,11 @@ public class SignedPreKeyStoreImpl {
             isOneTime: false,
             tx: tx,
         )
+    }
+
+    func storeSignedPreKeyFromRegistration(_ signedPreKey: LibSignalClient.SignedPreKeyRecord, tx: DBWriteTransaction) {
+        storeSignedPreKey(signedPreKey, tx: tx)
+        metadataStore.writeValue(Int64(safeCast: signedPreKey.id), forKey: Constants.lastKeyId, tx: tx)
+        setReplacedAtToNowIfNil(exceptFor: signedPreKey.id, tx: tx)
     }
 }

@@ -442,9 +442,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
             let mediaTierInfo = Attachment.MediaTierInfo(
                 cdnNumber: cdnNumber,
                 unencryptedByteCount: uploadResult.localUploadMetadata.plaintextDataLength,
-                plaintextHash: attachmentStream.plaintextHash,
-                // TODO: [Attachment Streaming] support incremental mac
-                incrementalMacInfo: nil,
+                incrementalMacInfo: uploadResult.incrementalMacInfo,
                 uploadEra: uploadEra,
                 lastDownloadAttemptTimestamp: nil,
             )
@@ -647,7 +645,8 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
             record: attachmentUploadRecord,
             logger: logger,
         ) {
-        case .existing(let metadata), .reuse(let metadata):
+        case .uploadUsingPriorFreshEncryption(let metadata),
+             .uploadUsingLocalFileEncryption(let metadata):
             // Cached metadata is still good to use
             localMetadata = metadata
 
@@ -661,7 +660,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                 attachmentUploadRecord.uploadSessionUrl = nil
             }
 
-        case .new(let metadata):
+        case .uploadUsingFreshEncryption(let metadata):
             localMetadata = metadata
             updateRecord = true
             cleanupMetadata = true
@@ -672,7 +671,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
             attachmentUploadRecord.uploadFormTimestamp = nil
             attachmentUploadRecord.uploadSessionUrl = nil
 
-        case .alreadyUploaded(let metadata):
+        case .reuseExistingUpload(let metadata):
             // No need to upload - Cleanup the upload record and return
             return (
                 attachmentUploadRecord,
@@ -680,6 +679,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                     cdnKey: metadata.cdnKey,
                     cdnNumber: metadata.cdnNumber,
                     localUploadMetadata: metadata,
+                    incrementalMacInfo: metadata.incrementalMacInfo,
                     beginTimestamp: dateProvider().ows_millisecondsSince1970,
                     finishTimestamp: dateProvider().ows_millisecondsSince1970,
                 ),
@@ -747,6 +747,14 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                 progressBlock: progressBlock,
             )
 
+            // Must happen before cleaning up the temp file, below.
+            let incrementalMacInfo = await computeIncrementalMacIfNeeded(
+                localMetadata: localMetadata,
+                attachment: attachment,
+                type: type,
+                logger: logger,
+            )
+
             // On success, cleanup the temp file.  Temp files are only created for
             // new local metadata, otherwise the existing attachment file location is used.
             // TODO: Tie this in with OrphanedAttachmentRecord to track this
@@ -765,7 +773,10 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                     }
                 }
             }
-            return (attachmentUploadRecord, result.asAttachmentResult)
+            return (
+                attachmentUploadRecord,
+                result.asAttachmentResult(incrementalMacInfo: incrementalMacInfo),
+            )
         } catch {
 
             // If the max number of upload failures was hit, give up and throw an error
@@ -867,10 +878,10 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
     }
 
     private enum MetadataResult {
-        case new(Upload.LocalUploadMetadata)
-        case existing(Upload.LocalUploadMetadata)
-        case reuse(Upload.LocalUploadMetadata)
-        case alreadyUploaded(Upload.ReusedUploadMetadata)
+        case uploadUsingFreshEncryption(Upload.LocalUploadMetadata)
+        case uploadUsingPriorFreshEncryption(Upload.LocalUploadMetadata)
+        case uploadUsingLocalFileEncryption(Upload.LocalUploadMetadata)
+        case reuseExistingUpload(Upload.ReusedUploadMetadata)
     }
 
     private func getOrFetchUploadMetadata(
@@ -899,7 +910,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                 now.timeIntervalSince(Date(millisecondsSince1970: transitTierInfo.uploadTimestamp)) < messageQueueTime
             {
                 // Reuse the existing transit tier upload without reuploading.
-                return .alreadyUploaded(.init(
+                return .reuseExistingUpload(.init(
                     cdnKey: transitTierInfo.cdnKey,
                     cdnNumber: transitTierInfo.cdnNumber,
                     key: attachment.encryptionKey,
@@ -913,6 +924,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                     // on CDN. This only becomes a problem if we ever change padding
                     // values or they drift between clients.
                     encryptedDataLength: stream.encryptedByteCount,
+                    incrementalMacInfo: transitTierInfo.incrementalMacInfo,
                 ))
             } else {
                 let metadata = Upload.LocalUploadMetadata(
@@ -922,7 +934,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                     encryptedDataLength: stream.encryptedByteCount,
                     plaintextDataLength: stream.unencryptedByteCount,
                 )
-                return .reuse(metadata)
+                return .uploadUsingLocalFileEncryption(metadata)
             }
 
         case .mediaTier(_, isThumbnail: true):
@@ -969,7 +981,7 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
             // Write the thumbnail to the file.
             try encryptedThumbnailData.write(to: fileUrl)
 
-            return .reuse(Upload.LocalUploadMetadata(
+            return .uploadUsingFreshEncryption(Upload.LocalUploadMetadata(
                 fileUrl: fileUrl,
                 key: attachmentKey.combinedKey,
                 digest: encryptedThumbnailMetadata.digest,
@@ -983,10 +995,10 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                 throw OWSGenericError("Cannot upload attachment \(attachment.id): missing local file.")
             case .reuseExistingUpload(let metadata):
                 logger.debug("Attachment previously uploaded.")
-                return .alreadyUploaded(metadata)
-            case .reuseStreamEncryption(let metadata):
-                return .reuse(metadata)
-            case .freshUpload(let stream):
+                return .reuseExistingUpload(metadata)
+            case .uploadUsingLocalFileEncryption(let metadata):
+                return .uploadUsingLocalFileEncryption(metadata)
+            case .uploadUsingFreshEncryption(let stream):
                 // Attempting to upload an existing attachment that's older than 3 days requires
                 // the attachment to be re-encrypted before upload.
                 // If this exists in the upload record from a prior attempt, use
@@ -1000,12 +1012,44 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
                     // register the file with the OrphanedAttachmentCleaner
                     OWSFileSystem.fileOrFolderExists(url: metadata.fileUrl)
                 {
-                    return .existing(metadata)
+                    return .uploadUsingPriorFreshEncryption(metadata)
                 } else {
                     let metadata = try buildMetadata(forUploading: stream)
-                    return .new(metadata)
+                    return .uploadUsingFreshEncryption(metadata)
                 }
             }
+        }
+    }
+
+    /// Best-effort computation of the incremental mac for a completed
+    /// upload. Returns `nil` if not applicable or on failure.
+    @concurrent
+    private func computeIncrementalMacIfNeeded(
+        localMetadata: Upload.LocalUploadMetadata,
+        attachment: Attachment,
+        type: UploadType,
+        logger: PrefixedLogger,
+    ) async -> Attachment.IncrementalMacInfo? {
+        switch type {
+        case .transitTier, .mediaTier(_, isThumbnail: false):
+            break
+        case .mediaTier(_, isThumbnail: true):
+            return nil
+        }
+
+        guard attachment.streamInfo?.videoIsFastStartMp4 == true else {
+            return nil
+        }
+
+        do {
+            return try Cryptography.computeIncrementalMacOfEncryptedFile(
+                at: localMetadata.fileUrl,
+                encryptedLength: localMetadata.encryptedDataLength,
+                attachmentKey: try AttachmentKey(combinedKey: localMetadata.key),
+            )
+        } catch {
+            logger.warn("Failed to compute incremental mac: \(error)")
+            return nil
         }
     }
 
@@ -1036,13 +1080,8 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
             uploadTimestamp: result.beginTimestamp,
             encryptionKey: result.localUploadMetadata.key,
             unencryptedByteCount: result.localUploadMetadata.plaintextDataLength,
-            // ALWAYS use digest for integrity check for uploaded attachments;
-            // we only allow sending using a digest integrity check not a plaintext hash
-            // so prefer digest if we have both. If we don't, this attachment we just
-            // uploaded to be able to send will fail to send.
-            integrityCheck: .ciphertextDigest(result.localUploadMetadata.digest),
-            // TODO: [Attachment Streaming] support incremental mac
-            incrementalMacInfo: nil,
+            ciphertextDigest: result.localUploadMetadata.digest,
+            incrementalMacInfo: result.incrementalMacInfo,
             lastDownloadAttemptTimestamp: nil,
         )
 
@@ -1166,11 +1205,14 @@ public class AttachmentUploadManagerImpl: AttachmentUploadManager {
 
 extension Upload.Result where Metadata: AttachmentUploadMetadata {
 
-    var asAttachmentResult: Upload.AttachmentResult {
+    func asAttachmentResult(
+        incrementalMacInfo: Attachment.IncrementalMacInfo?,
+    ) -> Upload.AttachmentResult {
         return Upload.AttachmentResult(
             cdnKey: cdnKey,
             cdnNumber: cdnNumber,
             localUploadMetadata: localUploadMetadata,
+            incrementalMacInfo: incrementalMacInfo,
             beginTimestamp: beginTimestamp,
             finishTimestamp: finishTimestamp,
         )

@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • تمَّ تحسين عمل سيجنال مُؤخَّرًا للعمل على جهاز آيفون Duo، لذا يمكنك تثبيت تحديث واحد لتستخدم شاشتين. سنُعلِن عن أي تحسينات إضافية في المستقبل أيضًا.
+=======
+• The sticker keyboard has never been better, and now it even includes a new search interface that makes it easy to find the right sticker for any sticky (or sticker-y) situation.
+• This update also unfolds several additional interface improvements for the iPhone Duo.
+>>>>>>> upstream/8.40.0.2047

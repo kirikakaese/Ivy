@@ -306,9 +306,9 @@ public class AvatarBuilder {
         let diameterPixels = CGFloat(diameterPoints).pointsAsPixels
         let theme: AvatarTheme
         if let address {
-            let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+            let recipientStore = RecipientStore()
             let avatarDefaultColorManager = DependenciesBridge.shared.avatarDefaultColorManager
-            if let recipient = recipientDatabaseTable.fetchRecipient(address: address, tx: transaction) {
+            if let recipient = recipientStore.fetchRecipient(address: address, tx: transaction) {
                 theme = avatarDefaultColorManager.defaultColor(useCase: .contact(recipient: recipient), tx: transaction)
             } else {
                 theme = avatarDefaultColorManager.defaultColor(useCase: .contactWithoutRecipient(address: address), tx: transaction)
@@ -368,12 +368,12 @@ public class AvatarBuilder {
     ) -> UIImage? {
         let requestType: RequestType = {
             let tsAccountManager = DependenciesBridge.shared.tsAccountManager
-            let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+            let recipientStore = RecipientStore()
             let avatarDefaultColorManager = DependenciesBridge.shared.avatarDefaultColorManager
 
             guard
                 let localIdentifiers = tsAccountManager.localIdentifiers(tx: transaction),
-                let localRecipient = recipientDatabaseTable.fetchRecipient(serviceId: localIdentifiers.aci, transaction: transaction)
+                let localRecipient = recipientStore.fetchRecipient(serviceId: localIdentifiers.aci, transaction: transaction)
             else {
                 return .contactDefaultIcon(theme: .default)
             }
@@ -754,7 +754,7 @@ public class AvatarBuilder {
         ),
     )
 
-    private static let contactCacheKeys = KeyValueStore(collection: "AvatarBuilder.contactCacheKeys")
+    private static let contactCacheKeys = NewKeyValueStore(collection: "AvatarBuilder.contactCacheKeys")
 
     private func avatarImage(forAvatarContent avatarContent: AvatarContent, transaction: DBReadTransaction?) -> UIImage? {
         let cacheKey = avatarContent.cacheKey
@@ -770,9 +770,9 @@ public class AvatarBuilder {
                 let transaction
             {
                 let contentCacheKey = avatarContent.contentType.cacheKey
-                if contentCacheKey != Self.contactCacheKeys.getString(serviceIdString, transaction: transaction) {
+                if contentCacheKey != Self.contactCacheKeys.fetchValue(String.self, forKey: serviceIdString, tx: transaction) {
                     SSKEnvironment.shared.databaseStorageRef.asyncWrite { writeTransaction in
-                        Self.contactCacheKeys.setString(contentCacheKey, key: serviceIdString, transaction: writeTransaction)
+                        Self.contactCacheKeys.writeValue(contentCacheKey, forKey: serviceIdString, tx: writeTransaction)
                     }
                 }
             }
@@ -844,10 +844,10 @@ public class AvatarBuilder {
                     return AvatarContentTypes(contentType: .contactDefaultIcon(theme: .default), failoverContentType: nil)
                 }
 
-                let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+                let recipientStore = RecipientStore()
                 let avatarDefaultColorManager = DependenciesBridge.shared.avatarDefaultColorManager
                 let theme: AvatarTheme
-                if let recipient = recipientDatabaseTable.fetchRecipient(address: address, tx: transaction) {
+                if let recipient = recipientStore.fetchRecipient(address: address, tx: transaction) {
                     theme = avatarDefaultColorManager.defaultColor(useCase: .contact(recipient: recipient), tx: transaction)
                 } else {
                     theme = avatarDefaultColorManager.defaultColor(useCase: .contactWithoutRecipient(address: address), tx: transaction)
@@ -865,7 +865,7 @@ public class AvatarBuilder {
                     // for someone who's updated theirs. (This is the code path where we discover it's been updated!)
                     if
                         let serviceIdString = address.serviceIdUppercaseString,
-                        let cacheKey = Self.contactCacheKeys.getString(serviceIdString, transaction: transaction)
+                        let cacheKey = Self.contactCacheKeys.fetchValue(String.self, forKey: serviceIdString, tx: transaction)
                     {
                         return AvatarContentTypes(
                             contentType: .cachedContact(address: address, cacheKey: cacheKey),

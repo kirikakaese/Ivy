@@ -3,16 +3,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-public import SignalServiceKit
-public import SignalUI
+import SignalServiceKit
+import SignalUI
 
-public enum ConversationUIMode: UInt {
+enum ConversationUIMode: UInt {
     case normal
     case search
     case selection
 
     // These two modes are used to select interactions.
-    public var hasSelectionUI: Bool {
+    var hasSelectionUI: Bool {
         switch self {
         case .normal, .search:
             return false
@@ -22,7 +22,7 @@ public enum ConversationUIMode: UInt {
     }
 }
 
-public enum ConversationViewAction {
+enum ConversationViewAction {
     case none
     case compose
     case voiceCall
@@ -30,20 +30,37 @@ public enum ConversationViewAction {
     case groupCallLobby
     case newGroupActionSheet
     case updateDraft
+    case privateReply
 }
 
-// MARK: -
+struct ConversationFocusMessage {
+    let messageId: String
+    let shouldHighlight: Bool
+}
 
-public final class ConversationViewController: OWSViewController {
+final class ConversationViewController: OWSViewController, OWSNavigationChildController,
+    UIAdaptivePresentationControllerDelegate, UIContextMenuInteractionDelegate, UIDocumentPickerDelegate,
+    UINavigationControllerDelegate, UIScrollViewDelegate, UIGestureRecognizerDelegate,
+    AttachmentApprovalViewControllerDelegate, AttachmentApprovalViewControllerDataSource, BadgeIssueSheetDelegate,
+    BodyRangesTextViewDelegate, CallServiceStateObserver, ContactPickerDelegate, ContactShareViewControllerDelegate,
+    ContactSharingPickerDelegate, ContactsViewHelperObserver, ContextMenuInteractionDelegate, ConversationCollectionViewDelegate,
+    ConversationHeaderViewDelegate, ConversationInputTextViewDelegate, ConversationInputToolbarDelegate,
+    ConversationSearchControllerDelegate, ConversationSettingsViewDelegate, CVLoadCoordinatorDelegate, CVSelectionStateDelegate,
+    CVViewStateDelegate, ForwardMessageDelegate, GroupViewHelperDelegate, LocationPickerDelegate, LongTextViewDelegate,
+    MediaPresentationContextProvider, MemberLabelViewControllerPresenter, MessageActionsToolbarDelegate, MessageDetailViewDelegate,
+    MessageEditHistoryViewDelegate, MessageRequestDelegate, NameCollisionResolutionDelegate, PinnedMessageInteractionManagerDelegate,
+    PollDetailsViewControllerDelegate, PollSendDelegate, SendMediaNavDataSource, SendMediaNavDelegate, SendPaymentViewDelegate,
+    SingleOrDoubleTapGestureDelegate, StickerPickerSheetDelegate, StickerPickerDelegate
+{
 
     let context: ViewControllerContext
 
-    public let viewState: CVViewState
-    public let loadCoordinator: CVLoadCoordinator
-    public let layout: ConversationViewLayout
-    public let collectionView: ConversationCollectionView
-    public let searchController: ConversationSearchController
-    public var pinnedMessageIndex: Int
+    let viewState: CVViewState
+    let loadCoordinator: CVLoadCoordinator
+    let layout: ConversationViewLayout
+    let collectionView: ConversationCollectionView
+    let searchController: ConversationSearchController
+    var pinnedMessageIndex: Int = 0
     var memberLabelCoordinator: MemberLabelCoordinator?
     var sendStickerFlow: SendStickerFlow?
 
@@ -65,10 +82,10 @@ public final class ConversationViewController: OWSViewController {
 
     // MARK: -
 
-    public static func load(
+    static func load(
         threadViewModel: ThreadViewModel,
         action: ConversationViewAction,
-        focusMessageId: String?,
+        focusMessage: ConversationFocusMessage?,
         tx: DBReadTransaction,
     ) -> ConversationViewController {
         let thread = threadViewModel.threadRecord
@@ -78,22 +95,16 @@ public final class ConversationViewController: OWSViewController {
         let interactionFinder = InteractionFinder(threadUniqueId: thread.uniqueId)
         let oldestUnreadMessage = try? interactionFinder.oldestUnreadInteraction(transaction: tx)
 
+        // In order of priority, scroll to focus message, unread divider,
+        // or latest visible interaction.
         let loadAroundMessageId: String?
-        let scrollToMessageId: String?
 
-        if let focusMessageId {
-            loadAroundMessageId = focusMessageId
-            scrollToMessageId = focusMessageId
+        if let focusMessage {
+            loadAroundMessageId = focusMessage.messageId
         } else if let oldestUnreadMessage {
             loadAroundMessageId = oldestUnreadMessage.uniqueId
-            // Set this to `nil` so that we scroll to the unread divider.
-            scrollToMessageId = nil
         } else {
-            // If we're not scrolling to a specific message AND we don't have any
-            // unread messages, try to focus on the last visible interaction.
-            let lastVisibleMessageId = Self.lastVisibleInteractionId(for: threadViewModel.threadRecord, tx: tx)
-            loadAroundMessageId = lastVisibleMessageId
-            scrollToMessageId = lastVisibleMessageId
+            loadAroundMessageId = Self.lastVisibleInteractionId(for: threadViewModel.threadRecord, tx: tx)
         }
 
         let chatColor = Self.loadChatColor(for: thread, tx: tx)
@@ -112,7 +123,7 @@ public final class ConversationViewController: OWSViewController {
             action: action,
             conversationStyle: conversationStyle,
             loadAroundMessageId: loadAroundMessageId,
-            scrollToMessageId: scrollToMessageId,
+            focusMessage: focusMessage,
             oldestUnreadMessage: oldestUnreadMessage,
             chatColor: chatColor,
             wallpaperViewBuilder: wallpaperViewBuilder,
@@ -138,44 +149,39 @@ public final class ConversationViewController: OWSViewController {
         action: ConversationViewAction,
         conversationStyle: ConversationStyle,
         loadAroundMessageId: String?,
-        scrollToMessageId: String?,
+        focusMessage: ConversationFocusMessage?,
         oldestUnreadMessage: TSInteraction?,
         chatColor: ColorOrGradientSetting,
         wallpaperViewBuilder: WallpaperViewBuilder?,
     ) {
-        AssertIsOnMainThread()
+        context = ViewControllerContext.shared
 
-        self.context = ViewControllerContext.shared
-
-        self.viewState = CVViewState(
+        viewState = CVViewState(
             threadUniqueId: threadViewModel.threadRecord.uniqueId,
             conversationStyle: conversationStyle,
             chatColor: chatColor,
             wallpaperViewBuilder: wallpaperViewBuilder,
         )
-        self.loadCoordinator = CVLoadCoordinator(
+        loadCoordinator = CVLoadCoordinator(
             viewState: viewState,
             threadViewModel: threadViewModel,
             conversationViewModel: conversationViewModel,
             oldestUnreadMessageSortId: oldestUnreadMessage?.sortId,
         )
-        self.layout = ConversationViewLayout(conversationStyle: conversationStyle)
-        self.collectionView = ConversationCollectionView(frame: .zero, collectionViewLayout: self.layout)
-        self.searchController = ConversationSearchController(thread: threadViewModel.threadRecord)
-
-        self.pinnedMessageIndex = 0
+        layout = ConversationViewLayout(conversationStyle: conversationStyle)
+        collectionView = ConversationCollectionView(frame: .zero, collectionViewLayout: self.layout)
+        searchController = ConversationSearchController(thread: threadViewModel.threadRecord)
 
         super.init()
 
-        self.viewState.delegate = self
-        self.viewState.selectionState.delegate = self
-        self.hidesBottomBarWhenPushed = true
+        viewState.delegate = self
+        viewState.selectionState.delegate = self
 
         SUIEnvironment.shared.contactsViewHelperRef.addObserver(self)
 
-        self.actionOnOpen = action
+        actionOnOpen = action
 
-        self.recordInitialScrollState(scrollToMessageId)
+        recordInitialScrollState(focusMessage)
 
         loadCoordinator.configure(
             delegate: self,
@@ -185,7 +191,7 @@ public final class ConversationViewController: OWSViewController {
 
         searchController.delegate = self
 
-        self.otherUsersProfileDidChangeEvent = DebouncedEvents.build(
+        otherUsersProfileDidChangeEvent = DebouncedEvents.build(
             mode: .firstLast,
             maxFrequencySeconds: 1.0,
             onQueue: .main,
@@ -201,7 +207,7 @@ public final class ConversationViewController: OWSViewController {
             let localIdentifiers = tsAccountManager.localIdentifiersWithMaybeSneakyTransaction
         {
             let groupNameColors = GroupNameColors.forThread(threadViewModel.threadRecord)
-            self.memberLabelCoordinator = MemberLabelCoordinator(
+            memberLabelCoordinator = MemberLabelCoordinator(
                 groupModel: groupModelV2,
                 groupNameColors: groupNameColors,
                 localIdentifiers: localIdentifiers,
@@ -216,11 +222,9 @@ public final class ConversationViewController: OWSViewController {
 
     // MARK: - View Lifecycle
 
-    override public func viewDidLoad() {
-        AssertIsOnMainThread()
-
+    override func viewDidLoad() {
         // We won't have a navigation controller if we're presented in a preview
-        owsAssertDebug(self.navigationController != nil || self.isInPreviewPlatter)
+        owsAssertDebug(navigationController != nil || isInPreviewPlatter)
 
         super.viewDidLoad()
 
@@ -230,65 +234,66 @@ public final class ConversationViewController: OWSViewController {
         addNotificationListeners()
         loadCoordinator.viewDidLoad()
 
-        self.startReloadTimer()
+        startReloadTimer()
     }
 
     private func createContents() {
-        AssertIsOnMainThread()
+        layout.delegate = self.loadCoordinator
 
-        self.layout.delegate = self.loadCoordinator
+        // Wallpaper view is behind everything.
+        backgroundContainer.delegate = self
+        view.addSubview(backgroundContainer)
+        backgroundContainer.autoPinEdgesToSuperviewEdges()
+        setUpWallpaper()
+
+        // Wallpaper view is behind everything.
+        backgroundContainer.delegate = self
+        view.addSubview(backgroundContainer)
+        backgroundContainer.autoPinEdgesToSuperviewEdges()
+        setUpWallpaper()
 
         // We use the root view bounds as the initial frame for the collection
         // view so that its contents can be laid out immediately.
-        //
-        // TODO: To avoid relayout, it'd be better to take into account safeAreaInsets,
-        //       but they're not yet set when this method is called.
-        self.collectionView.frame = view.bounds
-        self.collectionView.layoutDelegate = self
-        self.collectionView.delegate = self.loadCoordinator
-        self.collectionView.dataSource = self.loadCoordinator
-        self.collectionView.showsVerticalScrollIndicator = true
-        self.collectionView.showsHorizontalScrollIndicator = false
-        self.collectionView.keyboardDismissMode = .interactive
-        self.collectionView.allowsMultipleSelection = true
-        self.collectionView.backgroundColor = .clear
+        collectionView.frame = view.bounds
+        collectionView.layoutDelegate = self
+        collectionView.delegate = loadCoordinator
+        collectionView.dataSource = loadCoordinator
+        collectionView.showsVerticalScrollIndicator = true
+        collectionView.showsHorizontalScrollIndicator = false
+        collectionView.keyboardDismissMode = .interactive
+        collectionView.allowsMultipleSelection = true
+        collectionView.backgroundColor = .clear
         if #available(iOS 26, *) {
+<<<<<<< HEAD
             self.collectionView.topEdgeEffect.style = .soft
 #if targetEnvironment(macCatalyst)
             // Ivy: the Mac's top bar is solid (ivyInstallMacTopBar), so
             // nothing needs softening behind it.
             self.collectionView.topEdgeEffect.isHidden = true
 #endif
+=======
+            collectionView.topEdgeEffect.style = .soft
+>>>>>>> upstream/8.40.0.2047
         }
 
         // To minimize time to initial apearance, we initially disable prefetching, but then
         // re-enable it once the view has appeared.
-        self.collectionView.isPrefetchingEnabled = false
+        collectionView.isPrefetchingEnabled = false
 
-        self.view.addSubview(self.collectionView)
-        self.collectionView.autoPinEdge(toSuperviewEdge: .top)
-        self.collectionView.autoPinEdge(toSuperviewEdge: .bottom)
-        self.collectionView.autoPinEdge(toSuperviewSafeArea: .leading)
-        self.collectionView.autoPinEdge(toSuperviewSafeArea: .trailing)
+        view.addSubview(collectionView)
+        collectionView.autoPinEdgesToSuperviewEdges()
 
-        self.collectionView.accessibilityIdentifier = "collectionView"
+        // This is necessary because collection view is neither the root view
+        // nor is it located at index 0.
+        setContentScrollView(collectionView)
 
-        self.registerReuseIdentifiers()
+        registerReuseIdentifiers()
 
-        // The view controller will only automatically adjust content insets for a
-        // scrollView at index 0, so we need the collection view to remain subview index 0.
-        // But the background views should appear visually behind the collection view.
-        let backgroundContainer = self.backgroundContainer
-        backgroundContainer.delegate = self
-        self.view.addSubview(backgroundContainer)
-        backgroundContainer.autoPinEdgesToSuperviewEdges()
-        setUpWallpaper()
-
-        self.view.addSubview(bottomBarContainer)
+        view.addSubview(bottomBarContainer)
         bottomBarContainer.autoPinWidthToSuperview()
         bottomBarContainer.autoPinEdge(toSuperviewEdge: .bottom)
 
-        selectionToolbar = self.buildSelectionToolbar()
+        selectionToolbar = buildSelectionToolbar()
 
         // Obscures content underneath bottom bar to improve legibility.
         if #available(iOS 26, *) {
@@ -302,15 +307,15 @@ public final class ConversationViewController: OWSViewController {
         }
 
         // This should kick off the first load.
-        owsAssertDebug(!self.hasRenderState)
-        self.updateConversationStyle()
+        owsAssertDebug(!hasRenderState)
+        updateConversationStyle()
     }
 
-    override public var canBecomeFirstResponder: Bool {
+    override var canBecomeFirstResponder: Bool {
         return true
     }
 
-    override public func becomeFirstResponder() -> Bool {
+    override func becomeFirstResponder() -> Bool {
         let result = super.becomeFirstResponder()
 
         guard hasViewWillAppearEverBegun else {
@@ -337,14 +342,12 @@ public final class ConversationViewController: OWSViewController {
         return result
     }
 
-    override public var textInputContextIdentifier: String? {
+    override var textInputContextIdentifier: String? {
         thread.uniqueId
     }
 
-    public func dismissPresentedViewControllerIfNecessary() {
-        guard let presentedViewController = self.presentedViewController else {
-            return
-        }
+    func dismissPresentedViewControllerIfNecessary() {
+        guard let presentedViewController else { return }
 
         if presentedViewController is ActionSheetController || presentedViewController is UIAlertController {
             dismiss(animated: false, completion: nil)
@@ -352,8 +355,8 @@ public final class ConversationViewController: OWSViewController {
         }
     }
 
-    override public func viewWillAppear(_ animated: Bool) {
-        self.viewWillAppearDidBegin()
+    override func viewWillAppear(_ animated: Bool) {
+        viewWillAppearDidBegin()
 
         super.viewWillAppear(animated)
 
@@ -374,33 +377,74 @@ public final class ConversationViewController: OWSViewController {
 
         ensureBannerState()
 
-        self.isViewVisible = true
-        self.viewWillAppearForLoad()
+        isViewVisible = true
+        viewWillAppearForLoad()
 
         // We should have already requested contact access at this point, so this should be a no-op
         // unless it ever becomes possible to load this VC without going via the ChatListViewController.
         SSKEnvironment.shared.contactManagerImplRef.requestSystemContactsOnce()
 
-        self.updateBarButtonItems()
+        updateBarButtonItems()
 
         if thread.isReleaseNotesThread {
-            self.updateReleaseNotesBarButtonItems()
+            updateReleaseNotesBarButtonItems()
         }
-        self.updateNavigationTitle()
+        updateNavigationTitle()
 
-        self.ensureBottomViewType()
+        ensureBottomViewType()
         inputToolbar?.scrollToBottom()
 
-        self.refreshCallState()
+        refreshCallState()
 
-        self.showMessageRequestDialogIfRequired()
-        self.viewWillAppearDidComplete()
+        showMessageRequestDialogIfRequired()
+        viewWillAppearDidComplete()
     }
 
     private var groupAndProfileRefresherTask: Task<Void, any Error>?
 
-    override public func viewDidAppear(_ animated: Bool) {
-        self.viewDidAppearDidBegin()
+    func performConversationActionWhenVisible(_ action: ConversationViewAction) {
+        if case .none = action {
+            return
+        }
+        if isViewCompletelyAppeared {
+            performConversationAction(action)
+        } else {
+            actionOnOpen = action
+        }
+    }
+
+    private func performConversationAction(_ action: ConversationViewAction) {
+        switch action {
+        case .none:
+            break
+        case .compose:
+            // Don't pop the keyboard if we have a pending message request, since
+            // the user can't currently send a message until acting on this
+            if nil == requestView {
+                popKeyBoard()
+            }
+        case .voiceCall:
+            startIndividualAudioCall()
+        case .videoCall:
+            startIndividualVideoCall()
+        case .groupCallLobby:
+            showGroupLobbyOrActiveCall()
+        case .newGroupActionSheet:
+            DispatchQueue.main.async { [weak self] in
+                self?.showGroupLinkPromotionActionSheet()
+            }
+        case .privateReply:
+            startPrivateReply()
+        case .updateDraft:
+            if viewHasEverAppeared {
+                popKeyBoard()
+                reloadDraft()
+            }
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        viewDidAppearDidBegin()
 
         super.viewDidAppear(animated)
 
@@ -418,17 +462,17 @@ public final class ConversationViewController: OWSViewController {
         }
 
         // recover status bar when returning from PhotoPicker, which is dark (uses light status bar)
-        self.setNeedsStatusBarAppearanceUpdate()
+        setNeedsStatusBarAppearanceUpdate()
 
-        self.markVisibleMessagesAsRead()
-        self.startReadTimer()
-        self.updateNavigationBarSubtitleLabel()
-        self.autoLoadMoreIfNecessary()
+        markVisibleMessagesAsRead()
+        startReadTimer()
+        updateNavigationBarSubtitleLabel()
+        autoLoadMoreIfNecessary()
 
         let serviceIds = thread.recipientAddressesWithSneakyTransaction.compactMap(\.serviceId)
 
-        self.groupAndProfileRefresherTask?.cancel()
-        self.groupAndProfileRefresherTask = Task {
+        groupAndProfileRefresherTask?.cancel()
+        groupAndProfileRefresherTask = Task {
             await self.updateV2GroupIfNecessary()
 
             // Fetch profiles AFTER refreshing the group to ensure GSEs are available.
@@ -441,110 +485,79 @@ public final class ConversationViewController: OWSViewController {
             }
         }
 
-        if !self.viewHasEverAppeared {
+        if !viewHasEverAppeared {
             // To minimize time to initial apearance, we initially disable prefetching, but then
             // re-enable it once the view has appeared.
-            self.collectionView.isPrefetchingEnabled = true
+            collectionView.isPrefetchingEnabled = true
         }
 
-        self.isViewCompletelyAppeared = true
-        self.shouldAnimateKeyboardChanges = true
+        isViewCompletelyAppeared = true
+        shouldAnimateKeyboardChanges = true
 
-        switch self.actionOnOpen {
-        case .none:
-            break
-        case .compose:
-            // Don't pop the keyboard if we have a pending message request, since
-            // the user can't currently send a message until acting on this
-            if nil == requestView {
-                self.popKeyBoard()
-            }
-        case .voiceCall:
-            self.startIndividualAudioCall()
-        case .videoCall:
-            self.startIndividualVideoCall()
-        case .groupCallLobby:
-            self.showGroupLobbyOrActiveCall()
-        case .newGroupActionSheet:
-            DispatchQueue.main.async { [weak self] in
-                self?.showGroupLinkPromotionActionSheet()
-            }
-        case .updateDraft:
-            // Do nothing input toolbar was just created with the latest draft.
-            break
-        }
+        let action = actionOnOpen
+        actionOnOpen = .none
+        performConversationAction(action)
 
         scrollToInitialPosition(animated: false)
         if viewState.hasAppliedFirstLoad {
-            self.clearInitialScrollState()
+            clearInitialScrollState()
         }
 
-        // Clear the "on open" state after the view has been presented.
-        self.actionOnOpen = .none
-
-        self.configureScrollDownButtons()
+        configureScrollDownButtons()
         inputToolbar?.viewDidAppear()
 
-        self.focusInitialVoiceoverElement()
+        focusInitialVoiceoverElement()
 
-        self.viewDidAppearDidComplete()
+        viewDidAppearDidComplete()
     }
 
     // `viewWillDisappear` is called whenever the view *starts* to disappear,
     // but, as is the case with the "pan left for message details view" gesture,
     // this can be canceled. As such, we shouldn't tear down anything expensive
     // until `viewDidDisappear`.
-    override public func viewWillDisappear(_ animated: Bool) {
+    override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
 
-        self.isViewCompletelyAppeared = false
+        isViewCompletelyAppeared = false
 
         dismissMessageContextMenu(animated: false)
 
-        self.dismissReactionsDetailSheet(animated: false)
-        self.saveLastVisibleSortIdAndOnScreenPercentage(async: true)
+        dismissReactionsDetailSheet(animated: false)
+        saveLastVisibleSortIdAndOnScreenPercentage(async: true)
 
-        self.groupAndProfileRefresherTask?.cancel()
-        self.groupAndProfileRefresherTask = nil
+        groupAndProfileRefresherTask?.cancel()
+        groupAndProfileRefresherTask = nil
     }
 
-    override public func viewDidDisappear(_ animated: Bool) {
+    override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
 
-        self.userHasScrolled = false
-        self.isViewVisible = false
-        self.shouldAnimateKeyboardChanges = false
+        userHasScrolled = false
+        isViewVisible = false
+        shouldAnimateKeyboardChanges = false
 
         AppEnvironment.shared.cvAudioPlayerRef.stopAll()
 
-        self.cancelReadTimer()
-        self.saveDraft()
-        self.markVisibleMessagesAsRead()
-        self.finishRecordingVoiceMessage(sendImmediately: false)
-        self.mediaCache.removeAllObjects()
+        cancelReadTimer()
+        saveDraft()
+        markVisibleMessagesAsRead()
+        finishRecordingVoiceMessage(sendImmediately: false)
+        mediaCache.removeAllObjects()
         inputToolbar?.clearDesiredKeyboard()
 
-        self.isUserScrolling = false
-        self.isWaitingForDeceleration = false
+        isUserScrolling = false
+        isWaitingForDeceleration = false
 
-        self.scrollingAnimationCompletionTimer?.invalidate()
-        self.scrollingAnimationCompletionTimer = nil
+        scrollingAnimationCompletionTimer?.invalidate()
+        scrollingAnimationCompletionTimer = nil
     }
 
-    override public func viewDidLayoutSubviews() {
+    override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
-        // Title view sometimes disappears when orientation changes.
-        // Reset it here as a workaround.
-        navigationItem.titleView = nil
-        navigationItem.titleView = headerView
+        guard hasViewWillAppearEverBegun else { return }
 
-        guard hasViewWillAppearEverBegun else {
-            return
-        }
-        guard let inputToolbar else {
-            return
-        }
+        guard let inputToolbar else { return }
 
         // We resize the inputToolbar whenever it's text is modified, including when setting saved draft-text.
         // However it's possible this draft-text is set before the inputToolbar (an inputAccessoryView) is mounted
@@ -556,7 +569,7 @@ public final class ConversationViewController: OWSViewController {
         updateContentInsets()
     }
 
-    override public var shouldAutorotate: Bool {
+    override var shouldAutorotate: Bool {
         // Don't allow orientation changes while recording voice messages.
         if viewState.inProgressVoiceMessage?.isRecording == true {
             return false
@@ -565,7 +578,7 @@ public final class ConversationViewController: OWSViewController {
         return super.shouldAutorotate
     }
 
-    override public func contentSizeCategoryDidChange() {
+    override func contentSizeCategoryDidChange() {
         super.contentSizeCategoryDidChange()
 
         Logger.info("didChangePreferredContentSize")
@@ -573,24 +586,20 @@ public final class ConversationViewController: OWSViewController {
         resetForSizeOrOrientationChange()
     }
 
-    override public func themeDidChange() {
+    override func themeDidChange() {
         super.themeDidChange()
 
         applyTheme()
-        self.updateThemeIfNecessary()
+        updateThemeIfNecessary()
     }
 
     private func updateThemeIfNecessary() {
-        AssertIsOnMainThread()
+        guard isDarkThemeEnabled != Theme.isDarkThemeEnabled else { return }
 
-        if self.isDarkThemeEnabled == Theme.isDarkThemeEnabled {
-            return
-        }
-        self.isDarkThemeEnabled = Theme.isDarkThemeEnabled
+        isDarkThemeEnabled = Theme.isDarkThemeEnabled
 
-        self.updateConversationStyle()
-
-        self.applyTheme()
+        updateConversationStyle()
+        applyTheme()
     }
 
     private func applyTheme() {
@@ -599,28 +608,20 @@ public final class ConversationViewController: OWSViewController {
             return
         }
 
-        // make sure toolbar extends below iPhoneX home button.
-        self.view.backgroundColor = Theme.toolbarBackgroundColor
-
-        self.updateWallpaperView()
-
-        self.updateNavigationTitle()
-        self.updateNavigationBarSubtitleLabel()
-
-        self.updateBarButtonItems()
-        self.ensureBannerState()
+        updateWallpaperView()
+        updateNavigationTitle()
+        updateNavigationBarSubtitleLabel()
+        updateBarButtonItems()
+        ensureBannerState()
 
         dismissReactionsDetailSheet(animated: false)
     }
 
     func reloadCollectionViewForReset() {
-        AssertIsOnMainThread()
+        guard hasAppearedAndHasAppliedFirstLoad else { return }
 
-        guard hasAppearedAndHasAppliedFirstLoad else {
-            return
-        }
         // We use an obj-c free function so that we can handle NSException.
-        self.collectionView.cvc_reloadData(animated: false, cvc: self)
+        collectionView.cvc_reloadData(animated: false, cvc: self)
     }
 
     var isViewVisible: Bool {
@@ -633,50 +634,37 @@ public final class ConversationViewController: OWSViewController {
     }
 
     func updateCellsVisible() {
-        AssertIsOnMainThread()
-
         let isAppInBackground = CurrentAppContext().isInBackground()
-        let isCellVisible = self.isViewVisible && !isAppInBackground
-        for cell in self.collectionView.visibleCells {
+        let isCellVisible = isViewVisible && !isAppInBackground
+        for cell in collectionView.visibleCells {
             guard let cell = cell as? CVCell else {
                 owsFailDebug("Invalid cell.")
                 continue
             }
             cell.isCellVisible = isCellVisible
         }
-        self.updateScrollingContent()
+        updateScrollingContent()
     }
 
     // MARK: - Orientation
 
-    override public func viewWillTransition(
-        to size: CGSize,
-        with coordinator: UIViewControllerTransitionCoordinator,
-    ) {
-        AssertIsOnMainThread()
-
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
         dismissReactionsDetailSheet(animated: false)
 
-        guard hasAppearedAndHasAppliedFirstLoad else {
-            return
-        }
+        guard hasAppearedAndHasAppliedFirstLoad else { return }
 
-        self.setScrollActionForSizeTransition()
-
-        _ = coordinator.animate(
-            alongsideTransition: { _ in
-            },
+        setScrollActionForSizeTransition()
+        coordinator.animate(
+            alongsideTransition: nil,
             completion: { [weak self] _ in
                 self?.clearScrollActionForSizeTransition()
             },
         )
     }
 
-    override public func viewSafeAreaInsetsDidChange() {
-        AssertIsOnMainThread()
-
+    override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
 
         // Workaround for iOS 26 animating bottom bar getting in its final position
@@ -696,21 +684,14 @@ public final class ConversationViewController: OWSViewController {
         }
 
         updateContentInsetsDebounced()
+        layout.contentOriginX = view.safeAreaInsets.left
         viewSafeAreaInsetsDidChangeForLoad()
         updateConversationStyle()
     }
-}
 
-// MARK: -
+    // MARK: - ContactsViewHelperObserver
 
-// TODO: Is this necessary?
-extension ConversationViewController: UINavigationControllerDelegate {
-}
-
-// MARK: -
-
-extension ConversationViewController: ContactsViewHelperObserver {
-    public func contactsViewHelperDidUpdateContacts() {
+    func contactsViewHelperDidUpdateContacts() {
         AssertIsOnMainThread()
 
         loadCoordinator.enqueueReload(canReuseInteractionModels: true, canReuseComponentStates: false)

@@ -337,6 +337,7 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
             databaseStorage: databaseStorage,
             modelReadCaches: { SSKEnvironment.shared.modelReadCachesRef },
             tsAccountManager: { DependenciesBridge.shared.tsAccountManager },
+            stickerManager: { DependenciesBridge.shared.stickerManager },
         )
         databaseMigratorRunner.registerBGProcessingTask(appReadiness: appReadiness)
 
@@ -707,7 +708,7 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
                     authorMergeHelper: DependenciesBridge.shared.authorMergeHelper,
                     db: db,
                     modelReadCaches: AuthorMergeHelperBuilder.Wrappers.ModelReadCaches(SSKEnvironment.shared.modelReadCachesRef),
-                    recipientDatabaseTable: DependenciesBridge.shared.recipientDatabaseTable,
+                    recipientStore: RecipientStore(),
                 ).buildTableIfNeeded()
             }
         }
@@ -875,13 +876,13 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
             appContext.appUserDefaults().removeObject(forKey: Constants.appLaunchesAttemptedKey)
         }
 
-        let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         let registeredState = try? tsAccountManager.registeredStateWithMaybeSneakyTransaction()
         SSKEnvironment.shared.databaseStorageRef.read { tx in
             if let registeredState {
                 let localIdentifiers = registeredState.localIdentifiers
                 let deviceId = tsAccountManager.storedDeviceId(tx: tx)
-                let localRecipient = recipientDatabaseTable.fetchRecipient(serviceId: localIdentifiers.aci, transaction: tx)
+                let localRecipient = recipientStore.fetchRecipient(serviceId: localIdentifiers.aci, transaction: tx)
                 let deviceCount = localRecipient?.deviceIds.count ?? 0
                 let linkedDeviceMessage = deviceCount > 1 ? "\(deviceCount) devices including the primary" : "no linked devices"
                 Logger.info("localAci: \(localIdentifiers.aci), deviceId: \(deviceId) (\(linkedDeviceMessage))")
@@ -943,6 +944,12 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
             mustBeDeviceType: .primary,
             mustBeConnected: true,
             operation: { try await svr.refreshBackupIfNecessary() },
+        )
+
+        cron.scheduleFrequently(
+            mustBeRegistered: false,
+            mustBeConnected: false,
+            operation: { try await preKeyManager.cullPreKeys() },
         )
 
         // Warm the "available emoji" cache, intentionally off the main thread.
@@ -1058,15 +1065,6 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
         case .registered, .provisioned:
             // We're already registered.
             return .chatList
-
-        case .reregistering(let localIdentifiers):
-            Logger.info("Found legacy re-registration; continuing in new registration")
-            // A user who started re-registration before the new
-            // registration flow shipped; kick them to new re-reg.
-            return .registration(regLoader, .reRegistering(localIdentifiers))
-
-        case .relinking:
-            return .secondaryProvisioning
 
         case .deregistered:
             // If we are deregistered, go to the chat list in the deregistered state.
@@ -1708,7 +1706,7 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
             self.backgroundFetchHandle?.interrupt()
             let cronTask = self.cronTask.take()
             let startDate = MonotonicDate()
-            let isPastRegistration = SignalApp.shared.conversationSplitViewController != nil
+            let isPastRegistration = SignalApp.shared.homeTabBarController != nil
             let expirationJobTask = self.expirationJobTask
             self.backgroundFetchHandle = UIApplication.shared.beginBackgroundTask(
                 backgroundBlock: {
@@ -1763,6 +1761,9 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
                 taskGroup.addTask { try await dependenciesBridge.decryptionPlaceholderExpirationJob.run() }
                 taskGroup.addTask { try await dependenciesBridge.storyMessageExpirationJob.run() }
                 taskGroup.addTask { try await dependenciesBridge.pinnedMessageExpirationJob.run() }
+                taskGroup.addTask { try await dependenciesBridge.favoriteStickerExpirationJob.run() }
+                taskGroup.addTask { try await dependenciesBridge.installedStickerPackExpirationJob.run() }
+                taskGroup.addTask { try await dependenciesBridge.hiddenStickerPackExpirationJob.run() }
                 taskGroup.addTask { try await AppEnvironment.shared.groupSendEndorsementExpirationJob.run() }
                 taskGroup.addTask { try await AppEnvironment.shared.senderKeyExpirationJob.run() }
                 try await taskGroup.waitForAll()
@@ -1919,9 +1920,11 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func clearAppropriateNotificationsAndRestoreBadgeCount() {
-        AssertIsOnMainThread()
-
         appReadiness.runNowOrWhenAppDidBecomeReadySync {
+            guard RemoteConfig.current.clearNotificationsOnAppActivate else {
+                return
+            }
+
             let oldBadgeValue = UIApplication.shared.applicationIconBadgeNumber
             SSKEnvironment.shared.notificationPresenterRef.clearNotificationsForAppActivate()
             UIApplication.shared.applicationIconBadgeNumber = oldBadgeValue

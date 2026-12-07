@@ -9,6 +9,10 @@ extension FeatureBuild {
 #if DEBUG
     static let current: FeatureBuild = .dev
 #else
+<<<<<<< HEAD
     static let current: FeatureBuild = .production
+=======
+    static let current: FeatureBuild = .beta
+>>>>>>> upstream/8.40.0.2047
 #endif
 }

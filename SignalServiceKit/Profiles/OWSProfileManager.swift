@@ -83,7 +83,7 @@ public class OWSProfileManager: ProfileManagerProtocol {
         tx: DBWriteTransaction,
     ) {
         let hidingManager = DependenciesBridge.shared.recipientHidingManager
-        let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
 
         if hidingManager.isHiddenRecipient(recipientId: recipient.id, tx: tx) {
             return
@@ -104,7 +104,7 @@ public class OWSProfileManager: ProfileManagerProtocol {
         userProfileWriter: UserProfileWriter,
         tx: DBWriteTransaction,
     ) -> Bool {
-        let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         switch recipient.status {
         case .unspecified, .blocked:
             return false
@@ -191,21 +191,47 @@ public class OWSProfileManager: ProfileManagerProtocol {
         didUpdateGroupWhitelist(groupRecord: groupRecord, userProfileWriter: userProfileWriter, tx: tx)
     }
 
-    private func didUpdateGroupWhitelist(groupRecord: GroupRecord, userProfileWriter: UserProfileWriter, tx transaction: DBWriteTransaction) {
+    private func didUpdateGroupWhitelist(
+        groupRecord: GroupRecord,
+        userProfileWriter: UserProfileWriter,
+        tx transaction: DBWriteTransaction,
+    ) {
+        let db = DependenciesBridge.shared.db
+        let groupsV2 = SSKEnvironment.shared.groupsV2Ref
+        let storageServiceManager = SSKEnvironment.shared.storageServiceManagerRef
+
         let groupId = groupRecord.groupId
+        let groupIdentifier = try? GroupIdentifier(contents: groupId)
 
         if
             let threadId = groupRecord.threadId,
             let threadUniqueId = TSGroupThread.threadUniqueId(forThreadId: threadId, tx: transaction),
             let groupThread = TSGroupThread.fetchViaCache(uniqueId: threadUniqueId, transaction: transaction)
         {
-            SSKEnvironment.shared.databaseStorageRef.touch(thread: groupThread, shouldReindex: false, tx: transaction)
+            db.touch(
+                thread: groupThread,
+                shouldReindex: false,
+                shouldUpdateChatListUi: true,
+                tx: transaction,
+            )
+
+            // We don't update our profile key in non-whitelisted groups, so if
+            // we've just whitelisted the group make sure we do so now.
+            if
+                let groupIdentifier,
+                groupRecord.status == .whitelisted
+            {
+                groupsV2.updateLocalProfileKeyInGroup(
+                    groupId: groupIdentifier,
+                    tx: transaction,
+                )
+            }
         }
 
         let masterKeyForStorageServiceUpdate: GroupMasterKey?
         if
             OWSUserProfile.shouldUpdateStorageServiceForUserProfileWriter(userProfileWriter),
-            (try? GroupIdentifier(contents: groupId)) != nil
+            groupIdentifier != nil
         {
             masterKeyForStorageServiceUpdate = groupRecord.masterKey
             owsAssertDebug(masterKeyForStorageServiceUpdate != nil, "missing master key for group whitelist update")
@@ -215,7 +241,7 @@ public class OWSProfileManager: ProfileManagerProtocol {
 
         transaction.addSyncCompletion {
             if let masterKeyForStorageServiceUpdate {
-                SSKEnvironment.shared.storageServiceManagerRef.recordPendingUpdates(updatedGroupV2MasterKeys: [masterKeyForStorageServiceUpdate])
+                storageServiceManager.recordPendingUpdates(updatedGroupV2MasterKeys: [masterKeyForStorageServiceUpdate])
             }
 
             NotificationCenter.default.postOnMainThread(name: UserProfileNotifications.profileWhitelistDidChange, object: nil, userInfo: [
@@ -447,7 +473,7 @@ extension OWSProfileManager: ProfileManager {
     // MARK: -
 
     public func allWhitelistedRegisteredAddresses(tx: DBReadTransaction) -> [SignalServiceAddress] {
-        let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         return recipientStore.fetchWhitelistedRecipients(tx: tx).lazy.filter(\.isRegistered).map(\.address)
     }
 
@@ -609,11 +635,11 @@ extension OWSProfileManager: ProfileManager {
 
         let databaseStorage = SSKEnvironment.shared.databaseStorageRef
         let hasUpdated = databaseStorage.read { transaction in
-            storageServiceStore.getBool(
-                Self.hasUpdatedStorageServiceKey,
-                defaultValue: false,
-                transaction: transaction,
-            )
+            storageServiceStore.fetchValue(
+                Bool.self,
+                forKey: Self.hasUpdatedStorageServiceKey,
+                tx: transaction,
+            ) ?? false
         }
 
         guard !hasUpdated else {
@@ -630,15 +656,15 @@ extension OWSProfileManager: ProfileManager {
         }
 
         databaseStorage.write { transaction in
-            storageServiceStore.setBool(
+            storageServiceStore.writeValue(
                 true,
-                key: Self.hasUpdatedStorageServiceKey,
-                transaction: transaction,
+                forKey: Self.hasUpdatedStorageServiceKey,
+                tx: transaction,
             )
         }
     }
 
-    private static let storageServiceStore = KeyValueStore(collection: "OWSProfileManager.storageServiceStore")
+    private static let storageServiceStore = NewKeyValueStore(collection: "OWSProfileManager.storageServiceStore")
     private static let hasUpdatedStorageServiceKey = "hasUpdatedStorageServiceKey"
 
     // MARK: - Other User's Profiles
@@ -945,32 +971,32 @@ extension OWSProfileManager: ProfileManager {
         }
     }
 
-    private static let maxAvatarRepairAttempts = 5
+    private static let maxAvatarRepairAttempts: Int64 = 5
 
-    private func avatairRepairAttemptCount(_ transaction: DBReadTransaction) -> Int {
-        let store = KeyValueStore(collection: GRDBSchemaMigrator.migrationSideEffectsCollectionName)
-        return store.getInt(
-            GRDBSchemaMigrator.avatarRepairAttemptCount,
-            defaultValue: Self.maxAvatarRepairAttempts,
-            transaction: transaction,
-        )
+    private func avatarRepairAttemptCount(tx: DBReadTransaction) -> Int64 {
+        let store = NewKeyValueStore(collection: GRDBSchemaMigrator.migrationSideEffectsCollectionName)
+        return store.fetchValue(
+            Int64.self,
+            forKey: GRDBSchemaMigrator.avatarRepairAttemptCount,
+            tx: tx,
+        ) ?? Self.maxAvatarRepairAttempts
     }
 
     private func avatarRepairNeeded() -> Bool {
-        return SSKEnvironment.shared.databaseStorageRef.read { transaction in
-            let count = avatairRepairAttemptCount(transaction)
+        return SSKEnvironment.shared.databaseStorageRef.read { tx in
+            let count = avatarRepairAttemptCount(tx: tx)
             return count < Self.maxAvatarRepairAttempts
         }
     }
 
     private func incrementAvatarRepairAttempts(tx: DBWriteTransaction) {
-        let store = KeyValueStore(collection: GRDBSchemaMigrator.migrationSideEffectsCollectionName)
-        store.setInt(avatairRepairAttemptCount(tx) + 1, key: GRDBSchemaMigrator.avatarRepairAttemptCount, transaction: tx)
+        let store = NewKeyValueStore(collection: GRDBSchemaMigrator.migrationSideEffectsCollectionName)
+        store.writeValue(avatarRepairAttemptCount(tx: tx) + 1, forKey: GRDBSchemaMigrator.avatarRepairAttemptCount, tx: tx)
     }
 
     private func clearAvatarRepairNeeded(tx: DBWriteTransaction) {
-        let store = KeyValueStore(collection: GRDBSchemaMigrator.migrationSideEffectsCollectionName)
-        store.removeValue(forKey: GRDBSchemaMigrator.avatarRepairAttemptCount, transaction: tx)
+        let store = NewKeyValueStore(collection: GRDBSchemaMigrator.migrationSideEffectsCollectionName)
+        store.removeValue(forKey: GRDBSchemaMigrator.avatarRepairAttemptCount, tx: tx)
     }
 
     private func updateProfileOnService(
@@ -1518,7 +1544,10 @@ extension OWSProfileManager {
                 isAvailableWhileDeviceLocked: true,
             )
             try Self.decryptAvatar(at: response.downloadUrl, to: decryptedFileUrl, profileKey: profileKey)
-            guard (try? DataImageSource.forPath(decryptedFileUrl.path))?.ows_isValidImage ?? false else {
+            guard
+                let imageSource = try? DataImageSource.forPath(decryptedFileUrl.path),
+                OWSUserProfile.isValidAvatar(imageSource: imageSource)
+            else {
                 throw OWSGenericError("Couldn't validate avatar")
             }
             guard UIImage(contentsOfFile: decryptedFileUrl.path) != nil else {

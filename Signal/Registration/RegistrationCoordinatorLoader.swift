@@ -19,6 +19,7 @@ public protocol RegistrationCoordinatorLoader {
     /// `desiredMode` may not be the mode we end up in; for example if we
     /// were in the middle of re-registration and try to change number, that will
     /// be disallowed and we will fall back to re-registration.
+    @MainActor
     func coordinator(
         forDesiredMode: RegistrationMode,
         transaction: DBWriteTransaction,
@@ -42,7 +43,6 @@ public class RegistrationCoordinatorLoaderImpl: RegistrationCoordinatorLoader {
 
         public struct ChangeNumberState: Codable {
             public let oldE164: E164
-            public let oldAuthToken: String
             @AciUuid public var localAci: Aci
             public let localDeviceId: DeviceId
 
@@ -58,13 +58,11 @@ public class RegistrationCoordinatorLoaderImpl: RegistrationCoordinatorLoader {
 
             fileprivate init(
                 oldE164: E164,
-                oldAuthToken: String,
                 localAci: Aci,
                 localDeviceId: DeviceId,
                 pniState: PendingPniState?,
             ) {
                 self.oldE164 = oldE164
-                self.oldAuthToken = oldAuthToken
                 self._localAci = localAci.codableUuid
                 self.localDeviceId = localDeviceId
                 self.pniState = pniState
@@ -101,6 +99,7 @@ public class RegistrationCoordinatorLoaderImpl: RegistrationCoordinatorLoader {
         return loadMode(transaction: transaction)?.asRegistrationMode()
     }
 
+    @MainActor
     public func coordinator(
         forDesiredMode desiredMode: RegistrationMode,
         transaction: DBWriteTransaction,
@@ -194,7 +193,6 @@ extension RegistrationMode {
         case .changingNumber(let params):
             return .changingNumber(RegistrationCoordinatorLoaderImpl.Mode.ChangeNumberState(
                 oldE164: params.oldE164,
-                oldAuthToken: params.oldAuthToken,
                 localAci: params.localAci,
                 localDeviceId: params.localDeviceId,
                 pniState: nil,
@@ -214,7 +212,6 @@ extension RegistrationCoordinatorLoaderImpl.Mode {
         case .changingNumber(let state):
             return .changingNumber(RegistrationMode.ChangeNumberParams(
                 oldE164: state.oldE164,
-                oldAuthToken: state.oldAuthToken,
                 localAci: state.localAci,
                 localDeviceId: state.localDeviceId,
             ))

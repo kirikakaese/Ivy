@@ -55,7 +55,8 @@ public struct AppNotificationUserInfo {
     public var defaultAction: AppNotificationDefaultAction?
     public var isMissedCall: Bool?
     public var messageId: String?
-    public var reactionId: String?
+    public var reactionId: ReactionRecord.RowId?
+    public var reactionUniqueId: String?
     public var roomId: Data?
     public var storyMessageId: String?
     public var storyTimestamp: UInt64?
@@ -79,7 +80,8 @@ public struct AppNotificationUserInfo {
         }
         self.isMissedCall = userInfo[UserInfoKey.isMissedCall] as? Bool
         self.messageId = userInfo[UserInfoKey.messageId] as? String
-        self.reactionId = userInfo[UserInfoKey.reactionId] as? String
+        self.reactionId = (userInfo[UserInfoKey.reactionId] as? Int64).map { ReactionRecord.RowId(rawValue: $0) }
+        self.reactionUniqueId = userInfo[UserInfoKey.reactionUniqueId] as? String
         self.roomId = (userInfo[UserInfoKey.roomId] as? String).flatMap {
             let result = Data(base64Encoded: $0)
             owsAssertDebug(result != nil, "Couldn't parse roomId.")
@@ -97,7 +99,8 @@ public struct AppNotificationUserInfo {
         static let defaultAction = "Signal.AppNotificationsUserInfoKey.defaultAction"
         static let isMissedCall = "Signal.AppNotificationsUserInfoKey.isMissedCall"
         static let messageId = "Signal.AppNotificationsUserInfoKey.messageId"
-        static let reactionId = "Signal.AppNotificationsUserInfoKey.reactionId"
+        static let reactionId = "Signal.AppNotificationsUserInfoKey.reactionRowId"
+        static let reactionUniqueId = "Signal.AppNotificationsUserInfoKey.reactionId"
         static let roomId = "Signal.AppNotificationsUserInfoKey.roomId"
         static let storyMessageId = "Signal.AppNotificationsUserInfoKey.storyMessageId"
         static let storyTimestamp = "Signal.AppNotificationsUserInfoKey.storyTimestamp"
@@ -123,7 +126,10 @@ public struct AppNotificationUserInfo {
             result[UserInfoKey.messageId] = messageId
         }
         if let reactionId {
-            result[UserInfoKey.reactionId] = reactionId
+            result[UserInfoKey.reactionId] = reactionId.rawValue
+        }
+        if let reactionUniqueId {
+            result[UserInfoKey.reactionUniqueId] = reactionUniqueId
         }
         if let roomId {
             result[UserInfoKey.roomId] = roomId.base64EncodedString()
@@ -286,6 +292,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
     private var databaseStorage: SDSDatabaseStorage { SSKEnvironment.shared.databaseStorageRef }
     private var identityManager: any OWSIdentityManager { DependenciesBridge.shared.identityManager }
     private var notificationPreferencesManager: NotificationPreferencesManager { DependenciesBridge.shared.notificationPreferencesManager }
+    private let recipientStore = RecipientStore()
     private var tsAccountManager: any TSAccountManager { DependenciesBridge.shared.tsAccountManager }
 
     public init() {}
@@ -399,7 +406,6 @@ public class NotificationPresenterImpl: NotificationPresenter {
         let thread = notificationInfo.thread
 
         if
-            BuildFlags.improvedNotifications,
             thread.isMuted,
             !notificationPreferencesManager.notifyForCallsWhenMuted(thread: thread, tx: tx)
         {
@@ -583,22 +589,12 @@ public class NotificationPresenterImpl: NotificationPresenter {
             let localUserIsMentioned = mentionedAcis.contains(localIdentifiers.aci)
             let localUserIsQuoted = incomingMessage.quotedMessage?.authorAddress.isEqualToAddress(localIdentifiers.aciAddress) ?? false
 
-            let notifyForMentions = if BuildFlags.improvedNotifications {
-                notificationPreferencesManager.notifyForMentionsWhenMuted(thread: thread, tx: transaction)
-            } else {
-                thread.shouldNotifyForMentionsWhenMutedLegacy
-            }
-
-            if localUserIsMentioned, notifyForMentions {
+            if localUserIsMentioned, notificationPreferencesManager.notifyForMentionsWhenMuted(thread: thread, tx: transaction) {
                 return true
             }
 
             if localUserIsQuoted {
-                if BuildFlags.improvedNotifications {
-                    return notificationPreferencesManager.notifyForRepliesWhenMuted(thread: thread, tx: transaction)
-                } else {
-                    return thread.shouldNotifyForMentionsWhenMutedLegacy
-                }
+                return notificationPreferencesManager.notifyForRepliesWhenMuted(thread: thread, tx: transaction)
             }
 
             return false
@@ -1067,7 +1063,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
     }
 
     public func notifyUser(
-        forReaction reaction: OWSReaction,
+        forReaction reaction: ReactionRecord,
         onOutgoingMessage message: TSOutgoingMessage,
         thread: TSThread,
         transaction: DBWriteTransaction,
@@ -1088,9 +1084,11 @@ public class NotificationPresenterImpl: NotificationPresenter {
             return
         }
 
+        let reactor = recipientStore.fetchRecipient(rowId: reaction.reactorId, tx: transaction).owsFailUnwrap("must exist")
+
         let notificationTitle = self.notificationTitle(
             for: notifiableThread,
-            senderAddress: reaction.reactor,
+            senderAddress: reactor.address,
             isGroupStoryReply: false,
             previewType: previewType,
             tx: transaction,
@@ -1175,9 +1173,9 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.threadId = thread.uniqueId
         userInfo.messageId = message.uniqueId
-        userInfo.reactionId = reaction.uniqueId
+        userInfo.reactionId = reaction.id
 
-        let intent = thread.generateSendMessageIntent(context: .senderAddress(reaction.reactor), transaction: transaction)
+        let intent = thread.generateSendMessageIntent(context: .senderAddress(reactor.address), transaction: transaction)
 
         let threadUniqueId = thread.uniqueId
         enqueueNotificationAction(afterCommitting: transaction) {
@@ -1788,9 +1786,9 @@ public class NotificationPresenterImpl: NotificationPresenter {
 
     // MARK: - Cancellation
 
-    public func cancelNotifications(threadId: String) {
+    public func cancelNotifications(threadId: String, exceptMessageId: String?) {
         enqueueNotificationAction {
-            await self.presenter.cancelNotifications(threadId: threadId)
+            await self.presenter.cancelNotifications(threadId: threadId, exceptMessageId: exceptMessageId)
         }
     }
 
@@ -1800,9 +1798,12 @@ public class NotificationPresenterImpl: NotificationPresenter {
         }
     }
 
-    public func cancelNotifications(reactionId: String) {
+    public func cancelNotifications(reactionId: ReactionRecord.RowId, tx: DBReadTransaction) {
+        let uniqueIdRecord = failIfThrows {
+            return try ReactionUniqueIdRecord.fetchOne(tx.database, key: reactionId)
+        }
         enqueueNotificationAction {
-            await self.presenter.cancelNotifications(reactionId: reactionId)
+            await self.presenter.cancelNotifications(reactionId: reactionId, reactionUniqueId: uniqueIdRecord?.uniqueId)
         }
     }
 

@@ -85,8 +85,8 @@ public class BlockingManager {
         guard !address.isLocalAddress else {
             return false
         }
-        let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
-        guard let recipient = recipientDatabaseTable.fetchRecipient(address: address, tx: transaction) else {
+        let recipientStore = RecipientStore()
+        guard let recipient = recipientStore.fetchRecipient(address: address, tx: transaction) else {
             return false
         }
         return recipient.isBlocked
@@ -116,7 +116,7 @@ public class BlockingManager {
     ) {
         let interactionStore = DependenciesBridge.shared.interactionStore
         let profileManager = SSKEnvironment.shared.profileManagerRef
-        let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         let storageServiceManager = SSKEnvironment.shared.storageServiceManagerRef
         let storyRecipientManager = DependenciesBridge.shared.storyRecipientManager
         let threadStore = DependenciesBridge.shared.threadStore
@@ -183,7 +183,7 @@ public class BlockingManager {
         tx: DBWriteTransaction,
     ) {
         let interactionStore = DependenciesBridge.shared.interactionStore
-        let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         let storageServiceManager = SSKEnvironment.shared.storageServiceManagerRef
         let threadStore = DependenciesBridge.shared.threadStore
 
@@ -395,7 +395,7 @@ public class BlockingManager {
         let blockMode = BlockMode.syncMessage
         let profileManager = SSKEnvironment.shared.profileManagerRef
         let recipientFetcher = DependenciesBridge.shared.recipientFetcher
-        let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
 
         Logger.info("")
         transaction.addSyncCompletion {
@@ -497,7 +497,7 @@ public class BlockingManager {
 
     public func syncBlockListIfNecessary(force: Bool) async throws {
         let sendResult = try await SSKEnvironment.shared.databaseStorageRef.awaitableWrite { tx -> (sendPromise: Promise<Void>, changeToken: UInt64)? in
-            let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+            let recipientStore = RecipientStore()
             let tsAccountManager = DependenciesBridge.shared.tsAccountManager
 
             // If we're not forcing a sync, then we only sync if our last synced token is stale
@@ -587,9 +587,9 @@ public class BlockingManager {
         // If we don't have a last synced change token, we can use the existence of
         // one of our old KVS keys as a hint that we may need to sync. If they
         // don't exist this is probably a fresh install and we don't need to sync.
-        return PersistenceKey.Legacy.allCases.contains { key in
-            return keyValueStore.hasValue(key.rawValue, transaction: tx)
-        }
+        let existingKeys = keyValueStore.fetchKeys(tx: tx)
+        let legacyKeys = Set(PersistenceKey.Legacy.allCases.map(\.rawValue))
+        return !legacyKeys.isDisjoint(with: existingKeys)
     }
 
     // MARK: - Notifications
@@ -603,7 +603,7 @@ public class BlockingManager {
         static let initialChangeToken: UInt64 = 1
     }
 
-    private let keyValueStore = KeyValueStore(collection: "kOWSBlockingManager_BlockedPhoneNumbersCollection")
+    private let keyValueStore = NewKeyValueStore(collection: "kOWSBlockingManager_BlockedPhoneNumbersCollection")
 
     enum PersistenceKey: String {
         case changeTokenKey = "kOWSBlockingManager_ChangeTokenKey"
@@ -618,18 +618,18 @@ public class BlockingManager {
     }
 
     func fetchChangeToken(tx: DBReadTransaction) -> UInt64 {
-        keyValueStore.getUInt64(PersistenceKey.changeTokenKey.rawValue, defaultValue: Constants.initialChangeToken, transaction: tx)
+        return keyValueStore.fetchValue(UInt64.self, forKey: PersistenceKey.changeTokenKey.rawValue, tx: tx) ?? Constants.initialChangeToken
     }
 
     func setChangeToken(_ newValue: UInt64, tx: DBWriteTransaction) {
-        keyValueStore.setUInt64(newValue, key: PersistenceKey.changeTokenKey.rawValue, transaction: tx)
+        keyValueStore.writeValue(newValue, forKey: PersistenceKey.changeTokenKey.rawValue, tx: tx)
     }
 
     func fetchLastSyncedChangeToken(tx: DBReadTransaction) -> UInt64? {
-        keyValueStore.getUInt64(PersistenceKey.lastSyncedChangeTokenKey.rawValue, transaction: tx)
+        return keyValueStore.fetchValue(UInt64.self, forKey: PersistenceKey.lastSyncedChangeTokenKey.rawValue, tx: tx)
     }
 
     func setLastSyncedChangeToken(_ newValue: UInt64, transaction writeTx: DBWriteTransaction) {
-        keyValueStore.setUInt64(newValue, key: PersistenceKey.lastSyncedChangeTokenKey.rawValue, transaction: writeTx)
+        keyValueStore.writeValue(newValue, forKey: PersistenceKey.lastSyncedChangeTokenKey.rawValue, tx: writeTx)
     }
 }

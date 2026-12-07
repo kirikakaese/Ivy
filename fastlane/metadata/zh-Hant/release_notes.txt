@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal 現已配合 iPhone Duo 進行優化，你只需安裝一次更新，就可以準備好使用兩個螢幕功能。未來我們也將陸續進行更多改良。
+=======
+• The sticker keyboard has never been better, and now it even includes a new search interface that makes it easy to find the right sticker for any sticky (or sticker-y) situation.
+• This update also unfolds several additional interface improvements for the iPhone Duo.
+>>>>>>> upstream/8.40.0.2047

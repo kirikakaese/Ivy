@@ -3,12 +3,43 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
+import LibSignalClient
 import SignalServiceKit
 import SignalUI
 
 class AccountSettingsViewController: OWSTableViewController2 {
 
+    private enum MfaLoadState {
+        case loading
+        case loaded([ConfirmedMfaKey])
+        case failed
+    }
+
+    private var mfaState: MfaLoadState = .loading
+    private var mfaKeyCount: (total: Int, totp: Int)? {
+        switch mfaState {
+        case .failed, .loading: return nil
+        case .loaded(let keys): return (
+                keys.count,
+                keys.filter({ $0.kind == .totp }).count,
+            )
+        }
+    }
+
+    private var loadTask: Task<Void, Never>?
     private let context: ViewControllerContext
+
+    private var passwordManager: PasswordManagerManager { AppEnvironment.shared.passwordManagerManager }
+    private var tsAccountManager: TSAccountManager { DependenciesBridge.shared.tsAccountManager }
+    private var serviceProvider: any ServiceProvider { DependenciesBridge.shared.chatConnectionManager }
+    private var remoteConfig: RemoteConfig { RemoteConfig.current }
+    private let dateProvider = { Date() }
+
+    private static let twoFactorDateAddedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMddyyyy")
+        return formatter
+    }()
 
     override init() {
         // TODO[ViewContextPiping]
@@ -32,13 +63,29 @@ class AccountSettingsViewController: OWSTableViewController2 {
 
         updateTableContents()
         tableView.layoutIfNeeded()
+
+        let tsRegistrationState = tsAccountManager.registrationStateWithMaybeSneakyTransaction
+        if
+            let registeredState = try? tsRegistrationState.registeredState(),
+            registeredState.isPrimary,
+            !registeredState.localIdentifiers.hasPhoneNumber
+        {
+            loadMfaState()
+        }
     }
 
     func updateTableContents() {
         let contents = OWSTableContents()
 
-        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
         let tsRegistrationState = tsAccountManager.registrationStateWithMaybeSneakyTransaction
+        if
+            let registeredState = try? tsRegistrationState.registeredState(),
+            registeredState.isPrimary,
+            !registeredState.localIdentifiers.hasPhoneNumber
+        {
+            contents.add(signalLoginSection(registeredState: registeredState))
+            contents.add(twoFactorAuthSection())
+        }
 
         // Show the change pin and reglock sections
         if
@@ -143,9 +190,9 @@ class AccountSettingsViewController: OWSTableViewController2 {
                     }
                 }(),
                 textColor: .Signal.accent,
-                actionBlock: { [unowned self] in
+                actionBlock: {
                     if deregisteredState.isPrimary {
-                        RegistrationUtils.showReRegistrationPrompt(fromViewController: self, deregisteredState: deregisteredState)
+                        RegistrationUtils.showReRegistration(deregisteredState: deregisteredState)
                     } else {
                         RegistrationUtils.showReLinking(deregisteredState: deregisteredState)
                     }
@@ -244,6 +291,464 @@ class AccountSettingsViewController: OWSTableViewController2 {
     }
 
     // MARK: - Section contents
+
+    private func signalLoginSection(registeredState: RegisteredState) -> OWSTableSection {
+        let section = OWSTableSection()
+        section.headerTitle = OWSLocalizedString(
+            "SETTINGS_SIGNAL_LOGIN_TITLE",
+            comment: "Title for the 'Signal Login' section of the account settings.",
+        )
+        section.footerAttributedTitle = NSAttributedString.composed(of: [
+            OWSLocalizedString(
+                "SETTINGS_SIGNAL_LOGIN_FOOTER",
+                comment: "Footer for the 'Signal Login' section of the account settings.",
+            ),
+            " ",
+            // TODO[#less]: Link to a Signal Login support article once there is one.
+            CommonStrings.learnMore.styled(with: .link(URL.Support.generic)),
+        ])
+        .styled(with: Self.defaultFooterTextStyle)
+
+        section.add(OWSTableItem(customCellBlock: { [weak self] in
+            guard let self else { return UITableViewCell() }
+            return self.signalLoginCardCell()
+        }, actionBlock: { [weak self] in
+            guard let self else { return }
+            Task {
+                guard await LocalDeviceAuthentication(useCase: .viewRecoveryKey).performBiometricAuth() != nil else { return }
+                let state = RegistrationSignalLoginFullDetailsState(
+                    aci: registeredState.localIdentifiers.aci,
+                    aep: self.getAccountEntropyPool(),
+                    detailsDisplayType: .saveToPasswordManager,
+                    passwordManager: { self.passwordManager },
+                )
+                let vc = RegistrationSignalLoginFullDetailsViewController(
+                    state: state,
+                    goToNextStep: {
+                        guard let topMostView = self.navigationController?.topViewController?.view else { return }
+                        let toast = ToastController(
+                            text: OWSLocalizedString(
+                                "SETTINGS_SIGNAL_LOGIN_SAVED_SUCCESSFULLY_TITLE",
+                                comment: "Title for toast confirming the Signal Login was saved successfully",
+                            ),
+                            image: .check,
+                        )
+                        toast.presentToastView(from: .bottom, of: topMostView, inset: topMostView.safeAreaInsets.bottom + 8)
+                    },
+                )
+                self.navigationController?.pushViewController(vc, animated: true)
+            }
+        }))
+        return section
+    }
+
+    private func signalLoginCardCell() -> UITableViewCell {
+        let cell = OWSTableItem.newCell()
+        cell.accessoryType = .disclosureIndicator
+
+        let cardImage = UIImage.signalLoginCardSmall
+        let cardImageView = UIImageView(image: cardImage)
+        cardImageView.contentMode = .scaleAspectFit
+        cardImageView.translatesAutoresizingMaskIntoConstraints = false
+        let cardHeight: CGFloat = 40
+        NSLayoutConstraint.activate([
+            cardImageView.heightAnchor.constraint(equalToConstant: cardHeight),
+            cardImageView.widthAnchor.constraint(
+                equalToConstant: cardHeight * cardImage.size.width / max(cardImage.size.height, 1),
+            ),
+        ])
+
+        let titleLabel = UILabel()
+        titleLabel.text = OWSLocalizedString(
+            "SETTINGS_SIGNAL_LOGIN_ACCOUNT_AND_RECOVERY",
+            comment: "Label for the row in the 'Signal Login' section of the account settings.",
+        )
+        titleLabel.font = OWSTableItem.primaryLabelFont
+        titleLabel.textColor = .Signal.label
+        titleLabel.numberOfLines = 0
+
+        let hStack = UIStackView(arrangedSubviews: [cardImageView, titleLabel])
+        hStack.axis = .horizontal
+        hStack.alignment = .center
+        hStack.spacing = 12
+        cell.contentView.addSubview(hStack)
+        hStack.autoPinEdgesToSuperviewMargins()
+
+        return cell
+    }
+
+    private func twoFactorAuthSection() -> OWSTableSection {
+        let section = OWSTableSection()
+        section.headerTitle = OWSLocalizedString(
+            "SETTINGS_TWO_FACTOR_METHODS_TITLE",
+            comment: "Title for the 'Two-Factor Authentication' section of the account settings.",
+        )
+        section.footerAttributedTitle = NSAttributedString.composed(of: [
+            OWSLocalizedString(
+                "SETTINGS_TWO_FACTOR_METHODS_FOOTER",
+                comment: "Footer for the 'Two-Factor Authentication' section of the account settings.",
+            ),
+            " ",
+            // TODO[#less]: Link to a two-factor authentication support article once there is one.
+            CommonStrings.learnMore.styled(with: .link(URL.Support.generic)),
+        ])
+        .styled(with: Self.defaultFooterTextStyle)
+
+        section.add(OWSTableItem(customCellBlock: { [weak self] in
+            guard let self else { return UITableViewCell() }
+            return self.twoFactorSetUpCell()
+        }))
+
+        switch mfaState {
+        case .loading:
+            section.add(OWSTableItem(customCellBlock: {
+                let cell = OWSTableItem.newCell()
+                let activityIndicatorView = UIActivityIndicatorView(style: .medium)
+                cell.contentView.addSubview(activityIndicatorView)
+                activityIndicatorView.startAnimating()
+                activityIndicatorView.autoCenterInSuperview()
+                cell.selectionStyle = .none
+                return cell
+            }))
+        case .failed:
+            section.add(OWSTableItem(customCellBlock: {
+                let cell = OWSTableItem.buildCell(
+                    itemName: "",
+                    subtitle: OWSLocalizedString(
+                        "SETTINGS_TWO_FACTOR_AUTH_LOADING_ERROR_MESSAGE",
+                        comment: "Error shown in the two-factor authentication table when it fails to load.",
+                    ),
+                )
+                cell.selectionStyle = .none
+                return cell
+            }))
+        case .loaded(let methods):
+            for method in methods {
+                section.add(OWSTableItem(customCellBlock: { [weak self] in
+                    guard let self else { return UITableViewCell() }
+                    guard let cell = self.twoFactorMethodCell(method) else {
+                        Logger.error("Unable to build MFA cell")
+                        return UITableViewCell()
+                    }
+                    return cell
+                }))
+            }
+        }
+
+        return section
+    }
+
+    private func loadMfaState() {
+        @MainActor
+        func updateState(state: MfaLoadState) {
+            mfaState = state
+            updateTableContents()
+        }
+        loadTask?.cancel()
+        loadTask = Task {
+            do {
+                let loadingTask = Task {
+                    try? await Task.sleep(nanoseconds: (0.25).clampedNanoseconds)
+                    if !Task.isCancelled {
+                        updateState(state: .loading)
+                    }
+                }
+                defer { loadingTask.cancel() }
+                guard !Task.isCancelled else {
+                    return
+                }
+
+                let methods = try await self.serviceProvider.withAuthService(.accounts) {
+                    return try await $0.listMfaKeys(svrKey: self.getAccountEntropyPool().getMasterKey().asSvrKey)
+                }
+                loadingTask.cancel()
+                updateState(state: .loaded(methods))
+            } catch {
+                updateState(state: .failed)
+            }
+        }
+    }
+
+    private func twoFactorSetUpCell() -> UITableViewCell {
+        let title = OWSLocalizedString(
+            "SETTINGS_TWO_FACTOR_METHODS_SET_UP",
+            comment: "Row Label for the 'Two-Factor Authentication' section that adds a new two-factor authentication method.",
+        )
+        let cell = OWSTableItem.buildImageCell(
+            image: .plus,
+            tintColor: .Signal.label,
+            itemName: title,
+        )
+        cell.selectionStyle = .none
+
+        // The whole row opens the menu of methods to set up.
+        let menuButton = UIButton(type: .custom)
+        menuButton.menu = UIMenu(children: [
+            UIAction(
+                title: OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP",
+                    comment: "Menu option to set up an authenticator app for two-factor authentication.",
+                ),
+                subtitle: OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_AUTHENTICATOR_APP_SUBTITLE",
+                    comment: "Subtitle for the menu option to set up an authenticator app for two-factor authentication.",
+                ),
+                image: .devicePhone,
+            ) { [weak self] _ in
+                guard let self else { return }
+                if
+                    let totpCount = self.mfaKeyCount?.totp,
+                    totpCount >= self.remoteConfig.maxTotpApps
+                {
+                    showMfaError(error: .tooManyTotpConfigured, from: self)
+                    return
+                }
+                if
+                    let totalMfaKeys = self.mfaKeyCount?.total,
+                    totalMfaKeys >= self.remoteConfig.maxMfaKeys
+                {
+                    showMfaError(error: .tooManyMfaConfigured, from: self)
+                    return
+                }
+
+                Task {
+                    do {
+                        try await self.didSelectSetUpAuthenticatorApp()
+                    } catch SignalError.tooManyMfaKeys {
+                        self.showMfaError(error: .tooManyMfaConfigured, from: self)
+                    } catch SignalError.tooManyTotpKeys {
+                        self.showMfaError(error: .tooManyTotpConfigured, from: self)
+                    } catch {
+                        Logger.error("Error setting up authenticator app: \(error)")
+                        self.showMfaError(error: .other(.totp, .add), from: self)
+                    }
+                }
+            },
+            UIAction(
+                title: OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN",
+                    comment: "Menu option to set up webauthn for two-factor authentication.",
+                ),
+                subtitle: OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_WEBAUTHN_SUBTITLE",
+                    comment: "Subtitle for the menu option to set up webauthn for two-factor authentication.",
+                ),
+                image: .key,
+            ) { [weak self] _ in
+                guard let self else { return }
+                if
+                    let totalMfaKeys = self.mfaKeyCount?.total,
+                    totalMfaKeys >= self.remoteConfig.maxMfaKeys
+                {
+                    showMfaError(error: .tooManyMfaConfigured, from: self)
+                    return
+                }
+                self.didSelectSetUpWebAuthn()
+            },
+        ])
+        menuButton.showsMenuAsPrimaryAction = true
+        menuButton.accessibilityLabel = title
+        cell.contentView.addSubview(menuButton)
+        menuButton.autoPinEdgesToSuperviewEdges()
+
+        return cell
+    }
+
+    private enum MfaError: Error {
+        enum Operation {
+            case add
+            case rename
+            case delete
+        }
+
+        case tooManyMfaConfigured
+        case tooManyTotpConfigured
+        case other(MfaKeyKind, Operation)
+    }
+
+    private func showMfaError(
+        error: MfaError,
+        from viewController: UIViewController,
+    ) {
+        let (title, message, showLearnMore) = switch error {
+        case .tooManyMfaConfigured:
+            (
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_MFA_TITLE",
+                    comment: "Title for an error when the limit of two-factor authentication methods has been reached.",
+                ),
+                String.localizedStringWithFormat(
+                    OWSLocalizedString(
+                        "SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_MFA_MESSAGE",
+                        tableName: "PluralAware",
+                        comment: "Message for an error when the max number of two-factor authentication methods has been reached. Embeds {{max # of methods}}",
+                    ),
+                    remoteConfig.maxMfaKeys,
+                ),
+                true,
+            )
+        case .tooManyTotpConfigured:
+            (
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_TOTP_TITLE",
+                    comment: "Title for an error when the max number of authenticator apps has been reached.",
+                ),
+                String.localizedStringWithFormat(
+                    OWSLocalizedString(
+                        "SETTINGS_TWO_FACTOR_ERROR_TOO_MANY_TOTP_MESSAGE",
+                        tableName: "PluralAware",
+                        comment: "Message for an error when the max number of authenticator apps has been reached. Embeds {{max # of apps}}",
+                    ),
+                    remoteConfig.maxTotpApps,
+                ),
+                true,
+            )
+        case .other(let kind, let operation):
+            {
+                let title = switch operation {
+                case .add:
+                    switch kind {
+                    case .totp: OWSLocalizedString(
+                            "SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_TOTP_TITLE",
+                            comment: "Title for an error when attempting to add an authenticator app.",
+                        )
+                    case .webAuthn: OWSLocalizedString(
+                            "SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_WEBAUTHN_TITLE",
+                            comment: "Title for an error when attempting to add a passkey.",
+                        )
+                    case .unknown: OWSLocalizedString(
+                            "SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_ADD_UNKNOWN_MFA_TITLE",
+                            comment: "Title for an error when attempting to add an unknown two-factor method.",
+                        )
+                    }
+                case .delete:
+                    switch kind {
+                    case .totp: OWSLocalizedString(
+                            "SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_TOTP_TITLE",
+                            comment: "Title for an error when attempting to remove an authenticator app.",
+                        )
+                    case .webAuthn: OWSLocalizedString(
+                            "SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_WEBAUTHN_TITLE",
+                            comment: "Title for an error when attempting to remove a passkey.",
+                        )
+                    case .unknown: OWSLocalizedString(
+                            "SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_REMOVE_UNKNOWN_MFA_TITLE",
+                            comment: "Title for an error when attempting to remove an unknown two-factor method.",
+                        )
+                    }
+                case .rename: OWSLocalizedString(
+                        "SETTINGS_TWO_FACTOR_ERROR_COULD_NOT_RENAME_MFA_METHOD_TITLE",
+                        comment: "Title for an error when attempting to rename a two-factor authentication method.",
+                    )
+                }
+                return (
+                    title,
+                    OWSLocalizedString(
+                        "SETTINGS_TWO_FACTOR_ERROR_MFA_OPERATION_FAILED_MESSAGE",
+                        comment: "Message for an error when attempting a two-factor authentication method operation (add/remove/rename).",
+                    ),
+                    false,
+                )
+            }()
+        }
+        let actionSheet = ActionSheetController(title: title, message: message)
+        actionSheet.addAction(.ok)
+        if showLearnMore {
+            actionSheet.addAction(ActionSheetAction(
+                title: CommonStrings.learnMore,
+            ) { _ in
+                // TODO[#less]: Change to the proper support URL when available
+                CurrentAppContext().open(
+                    URL.Support.generic,
+                    completion: nil,
+                )
+            })
+        }
+        viewController.presentActionSheet(actionSheet)
+    }
+
+    private func twoFactorMethodCell(_ method: ConfirmedMfaKey) -> UITableViewCell? {
+        let icon: UIImage
+        let kindLabel: String
+        switch method.kind {
+        case .totp:
+            icon = .devicePhone
+            kindLabel = OWSLocalizedString(
+                "SETTINGS_TWO_FACTOR_METHODS_KIND_AUTHENTICATOR_APP",
+                comment: "Describes a two-factor authentication method that is an authenticator app.",
+            )
+        case .webAuthn:
+            icon = .key
+            kindLabel = OWSLocalizedString(
+                "SETTINGS_TWO_FACTOR_METHODS_KIND_WEBAUTHN",
+                comment: "Describes a webauthn two-factor authentication method.",
+            )
+        case .unknown:
+            return nil
+        }
+        var addedLabel: String?
+        if let createDate = method.metadata?.createdAt {
+            addedLabel = String.nonPluralLocalizedStringWithFormat(
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_ADDED_FORMAT",
+                    comment: "Shows when a two-factor authentication method was added. Embeds {{date}}.",
+                ),
+                Self.twoFactorDateAddedFormatter.string(from: createDate),
+            )
+        }
+        let subtitle = addedLabel.map {
+            String.nonPluralLocalizedStringWithFormat(
+                OWSLocalizedString(
+                    "JOINED_WITH_DOT",
+                    comment: "Two strings, joined by a dot. Embeds {first} and {second}, which are on opposite sides of the dot",
+                ),
+                arguments: [kindLabel, $0],
+            )
+        } ?? kindLabel
+
+        let moreButton = UIButton(type: .system)
+        moreButton.setImage(.more, for: .normal)
+        moreButton.tintColor = .Signal.label
+        moreButton.accessibilityLabel = OWSLocalizedString(
+            "SETTINGS_TWO_FACTOR_METHODS_MORE_OPTIONS",
+            comment: "Accessibility label for the button for renaming a two-factor authentication method.",
+        )
+        moreButton.menu = UIMenu(children: [
+            UIAction(
+                title: OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_RENAME",
+                    comment: "Menu option to rename a two-factor authentication method.",
+                ),
+                image: .edit,
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.showRenameTwoFactorMethod(accountEntropyPool: self.getAccountEntropyPool(), method: method)
+            },
+            UIAction(
+                title: OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE",
+                    comment: "Menu option to remove a two-factor authentication method.",
+                ),
+                image: .minusCircle,
+                attributes: .destructive,
+            ) { [weak self] _ in
+                self?.showRemoveTwoFactorMethod(method)
+            },
+        ])
+        moreButton.showsMenuAsPrimaryAction = true
+        moreButton.setContentHuggingHigh()
+        moreButton.setCompressionResistanceHigh()
+
+        let cell = OWSTableItem.buildImageCell(
+            image: icon,
+            tintColor: .Signal.label,
+            itemName: method.metadata?.name ?? CommonStrings.unknownValue,
+            subtitle: subtitle,
+            accessoryContentView: moreButton,
+        )
+        cell.selectionStyle = .none
+        return cell
+    }
 
     private func linkedDeviceCardCell() -> UITableViewCell {
         let cell = OWSTableItem.newCell()
@@ -377,7 +882,6 @@ class AccountSettingsViewController: OWSTableViewController2 {
             }
             guard
                 let localE164 = E164(registeredState.localIdentifiers.phoneNumber),
-                let authToken = tsAccountManager.storedServerAuthToken(tx: transaction),
                 let localDeviceId = tsAccountManager.storedDeviceId(tx: transaction).ifValid
             else {
                 return .disallowed
@@ -385,7 +889,6 @@ class AccountSettingsViewController: OWSTableViewController2 {
 
             return .allowed(RegistrationMode.ChangeNumberParams(
                 oldE164: localE164,
-                oldAuthToken: authToken,
                 localAci: registeredState.localIdentifiers.aci,
                 localDeviceId: localDeviceId,
             ))
@@ -408,6 +911,274 @@ class AccountSettingsViewController: OWSTableViewController2 {
         let navController = RegistrationNavigationController.withCoordinator(coordinator)
         let window: UIWindow = CurrentAppContext().mainWindow!
         window.rootViewController = navController
+    }
+
+    // MARK: - Two-Factor Authentication
+
+    private func didSelectSetUpAuthenticatorApp() async throws {
+        let totp = try await ModalActivityIndicatorViewController.presentAndPropagateResult(from: self) {
+            return try await TOTP.generatePendingKey(
+                accountEntropyPool: self.getAccountEntropyPool(),
+                dateProvider: self.dateProvider,
+                serviceProvider: self.serviceProvider,
+            )
+        }
+
+        let navigationController = OWSNavigationController()
+        navigationController.viewControllers = [AuthenticatorAppNameViewController(
+            onContinue: { [weak self, weak navigationController] name in
+                guard let self, let navigationController else { return }
+                self.showAuthenticatorAppSetup(
+                    name: name,
+                    totp: totp,
+                    in: navigationController,
+                )
+            },
+            onCancel: { [weak navigationController] in
+                navigationController?.dismiss(animated: true)
+            },
+        )]
+        presentFormSheet(navigationController, animated: true)
+    }
+
+    private func showAuthenticatorAppSetup(
+        name: String,
+        totp: TOTP,
+        in navigationController: UINavigationController,
+    ) {
+        let provisioningURL: URL
+        do {
+            provisioningURL = try totp.authUrl()
+        } catch {
+            Logger.error("Error initializing TOTP: \(error)")
+            showMfaError(error: .other(.totp, .add), from: navigationController)
+            return
+        }
+
+        let setupViewController = AuthenticatorAppSetupViewController(
+            setupKey: totp.encodedKey,
+            provisioningURL: provisioningURL,
+            onContinue: { [weak self, weak navigationController] in
+                guard let self, let navigationController else { return }
+                let codeViewController = AuthenticatorAppCodeViewController(
+                    digitCount: totp.digitCount,
+                    validateCode: { code in
+                        return try await ModalActivityIndicatorViewController.presentAndPropagateResult(from: navigationController) {
+                            return try await totp.confirmKey(name: name, code: Int(code))
+                        }
+                    },
+                    onVerified: { [weak self] method in
+                        self?.didFinishAuthenticatorAppSetup(method: method)
+                    },
+                )
+                navigationController.pushViewController(codeViewController, animated: true)
+            },
+        )
+        navigationController.pushViewController(setupViewController, animated: true)
+    }
+
+    private func didFinishAuthenticatorAppSetup(method: ConfirmedMfaKey) {
+        // TODO[#less]: Push the 'set name controller' instead of dismissing
+        navigationController?.dismiss(animated: true)
+        Task {
+            loadMfaState()
+        }
+    }
+
+    private func didSelectSetUpWebAuthn() {
+        let navigationController = OWSNavigationController()
+        navigationController.viewControllers = [PasskeyEducationViewController { [weak self, navigationController] in
+            guard let self else { return }
+            let accountEntropyPool = getAccountEntropyPool()
+            let webAuthn = WebAuthn(
+                accountEntropyPool: accountEntropyPool,
+                dateProvider: dateProvider,
+                serviceProvider: serviceProvider,
+            )
+            do {
+                let method = try await ModalActivityIndicatorViewController.presentAndPropagateResult(from: navigationController) {
+                    // Initiate the system passkey flow
+                    return try await webAuthn.setup()
+                }
+
+                loadMfaState()
+
+                // Succeeded in setting up passkey, continue to rename
+                let vc = AuthenticatorAppNameViewController(
+                    initialName: method.metadata?.name,
+                    onContinue: { [weak self, weak navigationController] name in
+                        guard let navigationController else { return }
+                        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        do {
+                            try await self?.rename(
+                                method: method,
+                                accountEntropyPool: accountEntropyPool,
+                                newName: name,
+                                from: navigationController,
+                            )
+                            self?.loadMfaState()
+                            navigationController.dismiss(animated: true)
+                        } catch {
+                            Logger.error("Failed to rename webAuthn: \(error)")
+                            navigationController.dismiss(animated: true) {
+                                guard let self else { return }
+                                self.showMfaError(error: .other(.webAuthn, .rename), from: self)
+                            }
+                        }
+                    },
+                    onCancel: { [weak navigationController] in
+                        navigationController?.dismiss(animated: true)
+                    },
+                )
+                vc.navigationItem.hidesBackButton = true
+                navigationController.pushViewController(vc, animated: true)
+            } catch SignalError.tooManyMfaKeys {
+                self.showMfaError(error: .tooManyMfaConfigured, from: navigationController)
+            } catch is CancellationError {
+                navigationController.dismiss(animated: true)
+            } catch {
+                Logger.error("Failed to add webAuthn: \(error)")
+                showMfaError(error: .other(.webAuthn, .add), from: navigationController)
+            }
+        }]
+        presentFormSheet(navigationController, animated: true)
+    }
+
+    private func showRenameTwoFactorMethod(
+        accountEntropyPool: SignalServiceKit.AccountEntropyPool,
+        method: ConfirmedMfaKey,
+    ) {
+        let navigationController = OWSNavigationController()
+        navigationController.viewControllers = [AuthenticatorAppNameViewController(
+            initialName: method.metadata?.name,
+            onContinue: { [weak self, weak navigationController] name in
+                guard let navigationController else { return }
+                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                do {
+                    try await self?.rename(
+                        method: method,
+                        accountEntropyPool: accountEntropyPool,
+                        newName: name,
+                        from: navigationController,
+                    )
+                    navigationController.dismiss(animated: true)
+                } catch {
+                    Logger.error("Failed to rename: \(error)")
+                    navigationController.dismiss(animated: true) {
+                        guard let self else { return }
+                        self.showMfaError(error: .other(method.kind, .rename), from: self)
+                    }
+                }
+            },
+            onCancel: { [weak navigationController] in
+                navigationController?.dismiss(animated: true)
+            },
+        )]
+        presentFormSheet(navigationController, animated: true)
+    }
+
+    private func rename(
+        method: ConfirmedMfaKey,
+        accountEntropyPool: SignalServiceKit.AccountEntropyPool,
+        newName: String,
+        from viewController: UIViewController,
+    ) async throws {
+        guard newName != method.metadata?.name else { return }
+        try await ModalActivityIndicatorViewController.presentAndPropagateResult(from: viewController) {
+            try await self.serviceProvider.withAuthService(.accounts) {
+                try await $0.setMfaKeyMetadata(
+                    for: method.id,
+                    metadata: MfaMetadata(
+                        name: newName,
+                        createdAt: method.metadata?.createdAt ?? Date(),
+                    ),
+                    svrKey: accountEntropyPool.getMasterKey().asSvrKey,
+                )
+            }
+            self.loadMfaState()
+        }
+    }
+
+    private func showRemoveTwoFactorMethod(_ method: ConfirmedMfaKey) {
+
+        let (sheetTitle, sheetMessage, toastTitle) = switch method.kind {
+        case .totp:
+            (
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_TITLE",
+                    comment: "Title for the sheet confirming removal of a authenticator app two-factor method.",
+                ),
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_MESSAGE",
+                    comment: "Message for the sheet confirming removal of a authenticator app two-factor method.",
+                ),
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_AUTHENTICATOR_APP_SUCCESS_TOAST",
+                    comment: "Toast indicating that the user has removed an authenticator app.",
+                ),
+            )
+        case .webAuthn:
+            (
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_TITLE",
+                    comment: "Title for the sheet confirming removal of a passkey two-factor method.",
+                ),
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_MESSAGE",
+                    comment: "Message for the sheet confirming removal of a passkey two-factor method.",
+                ),
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_PASSKEY_SUCCESS_TOAST",
+                    comment: "Toast indicating that the user has removed a passkey.",
+                ),
+            )
+        case .unknown:
+            (
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_TITLE",
+                    comment: "Title for the sheet confirming removal of an unknown two-factor method.",
+                ),
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_MESSAGE",
+                    comment: "Message for the sheet confirming removal of an unknown two-factor method.",
+                ),
+                OWSLocalizedString(
+                    "SETTINGS_TWO_FACTOR_METHODS_REMOVE_UNKNOWN_SUCCESS_TOAST",
+                    comment: "Toast indicating that the user has removed a unknown two-factor method.",
+                ),
+            )
+        }
+
+        let actionSheet = ActionSheetController(
+            title: sheetTitle,
+            message: sheetMessage,
+        )
+        actionSheet.addAction(ActionSheetAction(
+            title: OWSLocalizedString(
+                "SETTINGS_TWO_FACTOR_METHODS_REMOVE",
+                comment: "Menu option to remove a two-factor authentication method.",
+            ),
+            style: .destructive,
+        ) { [weak self] _ in
+            Task { [weak self] in
+                guard let self else { return }
+                guard await LocalDeviceAuthentication(useCase: .removeTwoFactorAuthMethod).performBiometricAuth() != nil else { return }
+                do {
+                    try await serviceProvider.withAuthService(.accounts) {
+                        try await $0.removeMfaKey(id: method.id)
+                    }
+                    self.loadMfaState()
+
+                    let toast = ToastController(text: toastTitle, image: .minusCircle)
+                    toast.presentToastView(from: .bottom, of: view, inset: view.safeAreaInsets.bottom + 8)
+                } catch {
+                    Logger.error("Failed to remove method: \(error)")
+                    self.showMfaError(error: .other(method.kind, .delete), from: self)
+                }
+            }
+        })
+        actionSheet.addAction(.cancel)
+        presentActionSheet(actionSheet)
     }
 
     // MARK: - PINs
@@ -595,5 +1366,16 @@ class AccountSettingsViewController: OWSTableViewController2 {
             self.navigationController?.popToViewController(self, animated: true)
         }
         navigationController?.pushViewController(vc, animated: true)
+    }
+
+    private func getAccountEntropyPool() -> SignalServiceKit.AccountEntropyPool {
+        return context.db.read {
+            guard let accountEntropyPool = DependenciesBridge.shared.accountKeyStore.getAccountEntropyPool(tx: $0) else {
+                // This should be impossible; the only times you don't have
+                // an AEP are during registration.
+                owsFail("Can't provision without account entropy pool.")
+            }
+            return accountEntropyPool
+        }
     }
 }

@@ -15,18 +15,7 @@ public enum RemoteDeleteAuthor: Equatable {
 public class AdminDeleteManager {
     public typealias RecipientAddressStates = [SignalServiceAddress: TSOutgoingMessageRecipientState]
 
-    public struct DeleteType: OptionSet {
-        public init(rawValue: Int) {
-            self.rawValue = rawValue
-        }
-
-        public let rawValue: Int
-
-        public static let admin = DeleteType(rawValue: 1 << 1)
-        public static let regular = DeleteType(rawValue: 1 << 2)
-    }
-
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let tsAccountManager: TSAccountManager
     private let kvStore: NewKeyValueStore
     private let storageServiceManager: StorageServiceManager
@@ -36,11 +25,11 @@ public class AdminDeleteManager {
     private let logger = PrefixedLogger(prefix: "AdminDelete")
 
     init(
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         tsAccountManager: TSAccountManager,
         storageServiceManager: StorageServiceManager,
     ) {
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.tsAccountManager = tsAccountManager
         self.kvStore = NewKeyValueStore(collection: "AdminDeleteManager")
         self.storageServiceManager = storageServiceManager
@@ -53,7 +42,7 @@ public class AdminDeleteManager {
         tx: DBWriteTransaction,
     ) throws(TSMessage.RemoteDeleteError) {
         guard
-            let deleteAuthorId = recipientDatabaseTable.fetchRecipient(
+            let deleteAuthorId = recipientStore.fetchRecipient(
                 serviceId: deleteAuthor,
                 transaction: tx,
             )?.id
@@ -80,7 +69,7 @@ public class AdminDeleteManager {
         serverTimestamp: UInt64,
         transaction: DBWriteTransaction,
     ) throws(TSMessage.RemoteDeleteError) {
-        guard SDS.fitsInInt64(sentAtTimestamp) else {
+        guard Timestamp.isValid(sentAtTimestamp) else {
             owsFailDebug("Unable to delete a message with invalid sentAtTimestamp: \(sentAtTimestamp)")
             throw .invalidDelete
         }
@@ -131,36 +120,12 @@ public class AdminDeleteManager {
                 return nil
             }
 
-            let signalRecipient = recipientDatabaseTable.fetchRecipient(
+            let signalRecipient = recipientStore.fetchRecipient(
                 rowId: adminDeleteRecord.deleteAuthorId,
                 tx: tx,
             )
             return signalRecipient?.aci
         }
-    }
-
-    public func canAdminDeleteMessage(
-        message: TSMessage,
-        thread: TSThread,
-        tx: DBReadTransaction,
-    ) -> Bool {
-        guard let groupThread = thread as? TSGroupThread else {
-            return false
-        }
-
-        guard let localAci = tsAccountManager.localIdentifiers(tx: tx)?.aci else {
-            return false
-        }
-
-        guard groupThread.groupModel.groupMembership.isFullMemberAndAdministrator(localAci) else {
-            return false
-        }
-
-        guard message.canBeRemotelyDeletedByAdmin else {
-            return false
-        }
-
-        return true
     }
 
     public func insertAdminDeleteForSignalRecipient(

@@ -3,19 +3,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-import Foundation
 import SignalServiceKit
 import SignalUI
-public import UIKit
 
 @MainActor
 struct ConversationHeaderBuilder {
-    weak var delegate: ConversationHeaderDelegate!
-    let transaction: DBReadTransaction
-    let sizeClass: ConversationAvatarView.Configuration.SizeClass
-    let options: Options
+    private weak var delegate: ConversationHeaderDelegate!
 
-    var subviews = [UIView]()
+    private let transaction: DBReadTransaction
+    private let sizeClass: ConversationAvatarView.Configuration.SizeClass
+    private let options: Options
+
+    private var subviews = [UIView]()
 
     struct Options: OptionSet {
         let rawValue: Int
@@ -27,7 +26,11 @@ struct ConversationHeaderBuilder {
         static let search = Options(rawValue: 1 << 4)
 
         static let renderLocalUserAsNoteToSelf = Options(rawValue: 1 << 5)
-        static let noBackground = Options(rawValue: 1 << 6)
+    }
+
+    private enum StatusPill {
+        case groupEnded
+        case notGroupMember
     }
 
     static func buildHeader(
@@ -65,7 +68,7 @@ struct ConversationHeaderBuilder {
         }
     }
 
-    static func buildHeaderForGroup(
+    private static func buildHeaderForGroup(
         groupThread: TSGroupThread,
         sizeClass: ConversationAvatarView.Configuration.SizeClass,
         options: Options,
@@ -85,7 +88,7 @@ struct ConversationHeaderBuilder {
         }
     }
 
-    static func buildHeaderForGroup(
+    private static func buildHeaderForGroup(
         groupThread: TSGroupThread,
         sizeClass: ConversationAvatarView.Configuration.SizeClass,
         options: Options,
@@ -93,18 +96,23 @@ struct ConversationHeaderBuilder {
         transaction: DBReadTransaction,
     ) -> UIView {
 
-        var isTerminated = false
-        if let groupModelV2 = groupThread.groupModel as? TSGroupModelV2 {
-            if groupModelV2.isTerminated {
-                isTerminated = true
-            }
+        let statusPill: StatusPill?
+        if
+            let groupModelV2 = groupThread.groupModel as? TSGroupModelV2,
+            groupModelV2.isTerminated
+        {
+            statusPill = .groupEnded
+        } else if !groupThread.groupModel.groupMembership.isLocalUserFullMember {
+            statusPill = .notGroupMember
+        } else {
+            statusPill = nil
         }
 
         var builder = ConversationHeaderBuilder(
             delegate: delegate,
             sizeClass: sizeClass,
             options: options,
-            isTerminatedGroup: isTerminated,
+            statusPill: statusPill,
             transaction: transaction,
         )
 
@@ -119,7 +127,7 @@ struct ConversationHeaderBuilder {
             }
         }
 
-        if !isShowingGroupDescription, !groupThread.groupModel.isPlaceholder {
+        if !isShowingGroupDescription, !groupThread.groupModel.isPlaceholder, !groupThread.shouldShowAsDeletedTombstone {
             let memberCount = groupThread.groupModel.groupMembership.fullMembers.count
             var groupMembersText = GroupViewUtils.formatGroupMembersLabel(memberCount: memberCount, isTerminated: groupThread.isTerminatedGroup)
             if groupThread.isGroupV1Thread {
@@ -143,7 +151,7 @@ struct ConversationHeaderBuilder {
         return builder.build()
     }
 
-    static func buildHeaderForContact(
+    private static func buildHeaderForContact(
         contactThread: TSContactThread,
         sizeClass: ConversationAvatarView.Configuration.SizeClass,
         options: Options,
@@ -165,7 +173,7 @@ struct ConversationHeaderBuilder {
         }
     }
 
-    static func buildHeaderForContact(
+    private static func buildHeaderForContact(
         contactThread: TSContactThread,
         sizeClass: ConversationAvatarView.Configuration.SizeClass,
         options: Options,
@@ -177,7 +185,7 @@ struct ConversationHeaderBuilder {
             delegate: delegate,
             sizeClass: sizeClass,
             options: options,
-            isTerminatedGroup: false,
+            statusPill: nil,
             transaction: transaction,
         )
 
@@ -212,7 +220,7 @@ struct ConversationHeaderBuilder {
         return builder.build()
     }
 
-    static func buildHeaderForReleaseNotes(
+    private static func buildHeaderForReleaseNotes(
         releaseNotesThread: TSReleaseNotesThread,
         sizeClass: ConversationAvatarView.Configuration.SizeClass,
         options: Options,
@@ -232,7 +240,7 @@ struct ConversationHeaderBuilder {
         }
     }
 
-    static func buildHeaderForReleaseNotes(
+    private static func buildHeaderForReleaseNotes(
         releaseNotesThread: TSReleaseNotesThread,
         sizeClass: ConversationAvatarView.Configuration.SizeClass,
         options: Options,
@@ -244,7 +252,7 @@ struct ConversationHeaderBuilder {
             delegate: delegate,
             sizeClass: sizeClass,
             options: options,
-            isTerminatedGroup: false,
+            statusPill: nil,
             transaction: transaction,
         )
 
@@ -252,11 +260,11 @@ struct ConversationHeaderBuilder {
         return builder.build()
     }
 
-    init(
+    private init(
         delegate: ConversationHeaderDelegate,
         sizeClass: ConversationAvatarView.Configuration.SizeClass,
         options: Options,
-        isTerminatedGroup: Bool,
+        statusPill: StatusPill?,
         transaction: DBReadTransaction,
     ) {
 
@@ -265,10 +273,10 @@ struct ConversationHeaderBuilder {
         self.options = options
         self.transaction = transaction
 
-        addFirstSubviews(isTerminatedGroup: isTerminatedGroup, transaction: transaction)
+        addFirstSubviews(statusPill: statusPill, transaction: transaction)
     }
 
-    mutating func addFirstSubviews(isTerminatedGroup: Bool, transaction: DBReadTransaction) {
+    private mutating func addFirstSubviews(statusPill: StatusPill?, transaction: DBReadTransaction) {
         let avatarView = buildAvatarView(transaction: transaction)
 
         let avatarWrapper = UIView.container()
@@ -279,13 +287,13 @@ struct ConversationHeaderBuilder {
         subviews.append(UIView.spacer(withHeight: 8))
         subviews.append(buildThreadNameLabel())
 
-        if isTerminatedGroup {
-            subviews.append(buildGroupTerminatedBanner())
+        if let statusPill {
+            subviews.append(buildStatusPill(statusPill))
             subviews.append(UIView.spacer(withHeight: 8))
         }
     }
 
-    mutating func addButtons() {
+    private mutating func addButtons() {
         var buttons = [UIView]()
 
         if options.contains(.message) {
@@ -297,13 +305,11 @@ struct ConversationHeaderBuilder {
                 ),
                 action: { [weak delegate] in
                     guard let delegate else { return }
-                    SignalApp.shared.dismissAllModals(animated: true, completion: {
-                        SignalApp.shared.presentConversationForThread(
-                            threadUniqueId: delegate.thread.uniqueId,
-                            action: .compose,
-                            animated: true,
-                        )
-                    })
+                    SignalApp.shared.presentConversationForThread(
+                        threadUniqueId: delegate.thread.uniqueId,
+                        action: .compose,
+                        animated: true,
+                    )
                 },
             ))
         }
@@ -386,21 +392,34 @@ struct ConversationHeaderBuilder {
             ))
         }
 
-        let spacerWidth: CGFloat = 8
-        let totalSpacerWidth = CGFloat(buttons.count - 1) * spacerWidth
-        let maxAvailableButtonWidth = delegate.tableViewController.view.width
-            - (delegate.tableViewController.cellOuterInsets.totalWidth + totalSpacerWidth)
-        let minButtonWidth = maxAvailableButtonWidth / 4
+        let minimumButtonWidth = buttons.reduce(CGFloat(0), { width, button in
+            guard let button = button as? SettingsHeaderButton else { return width }
+            return max(button.minimumWidth, width)
+        })
+        let preferredButtonWidth = buttons.reduce(CGFloat(0), { width, button in
+            guard let button = button as? SettingsHeaderButton else { return width }
+            return max(button.preferredWidth, width)
+        })
 
-        var buttonWidth = max(maxIconButtonWidth, minButtonWidth)
-        let needsTwoRows = buttonWidth * CGFloat(buttons.count) > maxAvailableButtonWidth
-        if needsTwoRows { buttonWidth *= 2 }
+        let spacerWidth: CGFloat = 8
+        let preferredNumberOfButtons = CGFloat(buttons.count)
+        let containerWidth = delegate.tableViewController.tableViewContentWidth
+        let singleRowButtonWidth = (containerWidth - spacerWidth * (preferredNumberOfButtons - 1)) / preferredNumberOfButtons
+
+        let buttonWidth: CGFloat
+        let needsTwoRows = minimumButtonWidth > singleRowButtonWidth
+        if needsTwoRows {
+            buttonWidth = preferredButtonWidth
+        } else {
+            buttonWidth = preferredButtonWidth.clamp(minimumButtonWidth, singleRowButtonWidth)
+        }
+
         buttons.forEach { $0.autoSetDimension(.width, toSize: buttonWidth) }
 
         func addButtonRow(_ buttons: [UIView]) {
             let stackView = UIStackView()
             stackView.axis = .horizontal
-            stackView.distribution = .fillEqually
+            stackView.distribution = .fill
             stackView.alignment = .top
             stackView.spacing = spacerWidth
             buttons.forEach { stackView.addArrangedSubview($0) }
@@ -418,38 +437,25 @@ struct ConversationHeaderBuilder {
         }
     }
 
-    private var maxIconButtonWidth: CGFloat = 0
-    mutating func buildIconButton(icon: ThemeIcon, title: String, isEnabled: Bool = true, action: @escaping () -> Void) -> UIView {
+    private mutating func buildIconButton(icon: ThemeIcon, title: String, isEnabled: Bool = true, action: @escaping () -> Void) -> UIView {
         let button = SettingsHeaderButton(title: title.capitalized, icon: icon) { [weak delegate] in
             delegate?.tappedButton()
             action()
         }
         button.isEnabled = isEnabled
         button.buttonBackgroundColor = delegate.tableViewController.cellBackgroundColor
-        button.selectedButtonBackgroundColor = delegate.tableViewController.cellSelectedBackgroundColor
-
-        if maxIconButtonWidth < button.minimumWidth {
-            maxIconButtonWidth = button.minimumWidth
-        }
-
         return button
     }
 
-    mutating func buildIconButton(icon: ThemeIcon, title: String, isEnabled: Bool = true, menu: UIMenu) -> UIView {
+    private mutating func buildIconButton(icon: ThemeIcon, title: String, isEnabled: Bool = true, menu: UIMenu) -> UIView {
         let button = SettingsHeaderButton(title: title.capitalized, icon: icon)
         button.isEnabled = isEnabled
         button.menu = menu
         button.buttonBackgroundColor = delegate.tableViewController.cellBackgroundColor
-        button.selectedButtonBackgroundColor = delegate.tableViewController.cellSelectedBackgroundColor
-
-        if maxIconButtonWidth < button.minimumWidth {
-            maxIconButtonWidth = button.minimumWidth
-        }
-
         return button
     }
 
-    mutating func addGroupDescriptionPreview(text: String) {
+    private mutating func addGroupDescriptionPreview(text: String) {
         let previewView: GroupDescriptionPreviewView
         if
             let groupThread = delegate.thread as? TSGroupThread,
@@ -466,15 +472,16 @@ struct ConversationHeaderBuilder {
             transaction: transaction,
         )
         previewView.font = .dynamicTypeSubheadlineClamped
-        previewView.textColor = Theme.secondaryTextAndIconColor
+        previewView.textColor = .Signal.secondaryLabel
         previewView.textAlignment = .center
         previewView.numberOfLines = 2
 
+        subviews.append(.spacer(withHeight: 8))
         subviews.append(previewView)
         hasSubtitleLabel = true
     }
 
-    mutating func addCreateGroupDescriptionButton() {
+    private mutating func addCreateGroupDescriptionButton() {
         var buttonConfig = UIButton.Configuration.plain()
         buttonConfig.contentInsets = .zero
         buttonConfig.background.cornerRadius = 0
@@ -489,11 +496,12 @@ struct ConversationHeaderBuilder {
             configuration: buttonConfig,
             primaryAction: UIAction { [weak delegate] _ in delegate?.didTapAddGroupDescription() },
         )
+        subviews.append(.spacer(withHeight: 8))
         subviews.append(button)
         hasSubtitleLabel = true
     }
 
-    func buildGroupTerminatedBanner() -> UIView {
+    private func buildStatusPill(_ statusPill: StatusPill) -> UIView {
         let banner = UIView()
         let textStackView = UIStackView()
         textStackView.axis = .horizontal
@@ -507,11 +515,23 @@ struct ConversationHeaderBuilder {
         textLabel.font = .dynamicTypeSubheadlineClamped
         textLabel.textColor = UIColor.Signal.label
         textLabel.numberOfLines = 0
-        iconLabel.attributedText = SignalSymbol.groupXInline.attributedString(for: .subheadline, clamped: true)
-        textLabel.text = OWSLocalizedString(
-            "END_GROUP_BANNER_LABEL",
-            comment: "Label for a banner in group settings indicating that the group has been ended",
-        )
+
+        let symbol: SignalSymbol
+        switch statusPill {
+        case .groupEnded:
+            symbol = .groupXInline
+            textLabel.text = OWSLocalizedString(
+                "END_GROUP_BANNER_LABEL",
+                comment: "Label for a banner in group settings indicating that the group has been ended",
+            )
+        case .notGroupMember:
+            symbol = .groupWide
+            textLabel.text = OWSLocalizedString(
+                "GROUP_SETTINGS_NOT_MEMBER_BANNER_LABEL",
+                comment: "Label for a banner in group settings shown when the local user is not a member of the group",
+            )
+        }
+        iconLabel.attributedText = symbol.attributedString(for: .subheadline, clamped: true)
 
         textStackView.addArrangedSubview(iconLabel)
         textStackView.addArrangedSubview(textLabel)
@@ -532,7 +552,7 @@ struct ConversationHeaderBuilder {
         return banner
     }
 
-    func buildAvatarView(transaction: DBReadTransaction) -> UIView {
+    private func buildAvatarView(transaction: DBReadTransaction) -> UIView {
         let avatarView = ConversationAvatarView(
             sizeClass: sizeClass,
             localUserDisplayMode: options.contains(.renderLocalUserAsNoteToSelf) ? .noteToSelf : .asUser,
@@ -553,21 +573,27 @@ struct ConversationHeaderBuilder {
         return avatarView
     }
 
-    func buildThreadNameLabel() -> UIButton {
-        var config = UIButton.Configuration.plain()
+    private func buildThreadNameLabel() -> UIView {
+        // This would have font and text color.
         let title = delegate.threadAttributedString(
             renderLocalUserAsNoteToSelf: options.contains(.renderLocalUserAsNoteToSelf),
             tx: transaction,
-        ).styled(with: .alignment(.center))
+        )
+        guard delegate.canTapThreadName else {
+            let titleLabel = UILabel()
+            titleLabel.attributedText = title
+            titleLabel.textAlignment = .center
+            titleLabel.lineBreakMode = .byWordWrapping
+            titleLabel.numberOfLines = 3
+            return titleLabel
+        }
+
+        var config = UIButton.Configuration.plain()
         config.attributedTitle = AttributedString(title)
+        config.titleAlignment = .center
         config.titleLineBreakMode = .byWordWrapping
-        config.baseForegroundColor = UIColor.Signal.label
-        let action: UIAction? = if delegate.canTapThreadName {
-            UIAction { [weak delegate] _ in
-                delegate?.didTapThreadName()
-            }
-        } else {
-            nil
+        let action = UIAction { [weak delegate] _ in
+            delegate?.didTapThreadName()
         }
         let button = UIButton(configuration: config, primaryAction: action)
         // Ivy: a button doesn't grow with a title that wraps, so a long name's
@@ -611,11 +637,24 @@ struct ConversationHeaderBuilder {
         }
 
         if isSystemContact {
-            let contactIcon = SignalSymbol.personCircle.attributedString(
-                dynamicTypeBaseSize: 20,
-                weight: .bold,
-                leadingCharacter: .nonBreakingSpace,
+            let contactIcon = NSMutableAttributedString(
+                attributedString: SignalSymbol.personCircle.attributedString(
+                    dynamicTypeBaseSize: 20,
+                    weight: .bold,
+                    leadingCharacter: .nonBreakingSpace,
+                    attributes: [.foregroundColor: UIColor.Signal.label],
+                ),
             )
+            // `personCircle`'s isn't at the bottom of the circle -
+            // move the symbol up a little to make it look vertically aligned.
+            if let symbolFont = contactIcon.attributes(at: 0, effectiveRange: nil)[.font] as? UIFont {
+                let baselineOffset = (font.capHeight - symbolFont.capHeight) / 2
+                contactIcon.addAttribute(
+                    .baselineOffset,
+                    value: baselineOffset,
+                    range: NSRange(location: 0, length: contactIcon.length),
+                )
+            }
             attributedString.append(contactIcon)
         }
 
@@ -633,14 +672,14 @@ struct ConversationHeaderBuilder {
     }
 
     @discardableResult
-    mutating func addSubtitleLabel(text: String) -> OWSLabel {
+    private mutating func addSubtitleLabel(text: String) -> UILabel {
         addSubtitleLabel(attributedText: NSAttributedString(string: text))
     }
 
     private var hasSubtitleLabel = false
 
     @discardableResult
-    mutating func addSubtitleLabel(attributedText: NSAttributedString) -> OWSLabel {
+    private mutating func addSubtitleLabel(attributedText: NSAttributedString) -> UILabel {
         subviews.append(UIView.spacer(withHeight: 4))
         let label = buildHeaderSubtitleLabel(attributedText: attributedText)
         subviews.append(label)
@@ -648,7 +687,7 @@ struct ConversationHeaderBuilder {
         return label
     }
 
-    mutating func addMemberLabel(label: String, color: UIColor) -> UILabel {
+    private mutating func addMemberLabel(label: String, color: UIColor) -> UILabel {
         subviews.append(UIView.spacer(withHeight: 4))
         let memberLabelLabel = CVCapsuleLabel(
             attributedText: NSAttributedString(string: label),
@@ -673,7 +712,7 @@ struct ConversationHeaderBuilder {
         return memberLabelLabel
     }
 
-    mutating func addLegacyGroupView() {
+    private mutating func addLegacyGroupView() {
         subviews.append(UIView.spacer(withHeight: 12))
 
         let legacyGroupView = LegacyGroupView(viewController: delegate)
@@ -682,34 +721,28 @@ struct ConversationHeaderBuilder {
         subviews.append(legacyGroupView)
     }
 
-    func buildHeaderSubtitleLabel(attributedText: NSAttributedString) -> OWSLabel {
-        let label = OWSLabel()
+    private func buildHeaderSubtitleLabel(attributedText: NSAttributedString) -> UILabel {
+        let label = UILabel()
 
         // Defaults need to be set *before* assigning the attributed text,
         // or the attributes will get overridden
-        label.textColor = Theme.secondaryTextAndIconColor
+        label.textColor = .Signal.secondaryLabel
         label.lineBreakMode = .byTruncatingTail
         label.font = .dynamicTypeSubheadlineClamped
-
         label.attributedText = attributedText
 
         return label
     }
 
-    func build() -> UIView {
-        let header = UIStackView(arrangedSubviews: subviews)
-        header.axis = .vertical
-        header.alignment = .center
-        header.layoutMargins = .init(top: 0, left: 0, bottom: 24, right: 0)
-        header.isLayoutMarginsRelativeArrangement = true
-
-        header.isUserInteractionEnabled = true
-        header.accessibilityIdentifier = UIView.accessibilityIdentifier(in: delegate, name: "mainSectionHeader")
-        if !options.contains(.noBackground) {
-            header.addBackgroundView(withBackgroundColor: delegate.tableViewController.tableBackgroundColor)
-        }
-
-        return header
+    private func build() -> UIView {
+        let stackView = UIStackView(arrangedSubviews: subviews)
+        stackView.axis = .vertical
+        stackView.alignment = .center
+        stackView.isUserInteractionEnabled = true
+        stackView.isLayoutMarginsRelativeArrangement = true
+        stackView.directionalLayoutMargins = .init(top: 0, leading: 0, bottom: 24, trailing: 0)
+        stackView.accessibilityIdentifier = UIView.accessibilityIdentifier(in: delegate, name: "mainSectionHeader")
+        return stackView
     }
 }
 
@@ -845,7 +878,7 @@ extension ConversationSettingsViewController: ConversationHeaderDelegate {
     func buildMainHeader() -> UIView {
         let options: ConversationHeaderBuilder.Options
         if thread.isReleaseNotesThread {
-            options = [.mute, .search, .noBackground]
+            options = [.mute, .search]
         } else if isTerminatedGroup {
             options = [.mute, .search]
         } else if isCallDetails {
@@ -896,59 +929,5 @@ extension ConversationSettingsViewController: ConversationHeaderDelegate {
 extension ConversationSettingsViewController: GroupDescriptionViewControllerDelegate {
     func groupDescriptionViewControllerDidComplete(groupDescription: String?) {
         reloadThreadAndUpdateContent()
-    }
-}
-
-// MARK: -
-
-public class OWSLabel: UILabel {
-
-    // MARK: - Tap
-
-    public typealias TapBlock = () -> Void
-    private var tapBlock: TapBlock?
-
-    public func addTapGesture(_ tapBlock: @escaping TapBlock) {
-        AssertIsOnMainThread()
-        owsAssertDebug(self.tapBlock == nil)
-
-        self.tapBlock = tapBlock
-        isUserInteractionEnabled = true
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(didTap)))
-    }
-
-    @objc
-    private func didTap() {
-        guard let tapBlock else {
-            owsFailDebug("Missing tapBlock.")
-            return
-        }
-        tapBlock()
-    }
-
-    // MARK: - Long Press
-
-    public typealias LongPressBlock = () -> Void
-    private var longPressBlock: LongPressBlock?
-
-    public func addLongPressGesture(_ longPressBlock: @escaping LongPressBlock) {
-        AssertIsOnMainThread()
-        owsAssertDebug(self.longPressBlock == nil)
-
-        self.longPressBlock = longPressBlock
-        isUserInteractionEnabled = true
-        addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(didLongPress)))
-    }
-
-    @objc
-    private func didLongPress(sender: UIGestureRecognizer) {
-        guard sender.state == .began else {
-            return
-        }
-        guard let longPressBlock else {
-            owsFailDebug("Missing longPressBlock.")
-            return
-        }
-        longPressBlock()
     }
 }

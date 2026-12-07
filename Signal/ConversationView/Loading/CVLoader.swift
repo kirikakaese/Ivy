@@ -3,19 +3,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-public import Foundation
 import LibSignalClient
-public import SignalServiceKit
-public import SignalUI
+import SignalServiceKit
+import SignalUI
 
 // This entity performs a single load.
-public class CVLoader: NSObject {
+class CVLoader {
     private let threadUniqueId: String
     private let loadRequest: CVLoadRequest
     private let viewStateSnapshot: CVViewStateSnapshot
     private let spoilerState: SpoilerRenderState
     private let prevRenderState: CVRenderState
     private let messageLoader: MessageLoader
+    private let tsAccountManager: TSAccountManager
+    private let db: DB
 
     init(
         threadUniqueId: String,
@@ -24,6 +25,8 @@ public class CVLoader: NSObject {
         spoilerState: SpoilerRenderState,
         prevRenderState: CVRenderState,
         messageLoader: MessageLoader,
+        tsAccountManager: TSAccountManager,
+        db: DB,
     ) {
         self.threadUniqueId = threadUniqueId
         self.loadRequest = loadRequest
@@ -31,6 +34,8 @@ public class CVLoader: NSObject {
         self.spoilerState = spoilerState
         self.prevRenderState = prevRenderState
         self.messageLoader = messageLoader
+        self.tsAccountManager = tsAccountManager
+        self.db = db
     }
 
     func loadPromise() -> Promise<CVUpdate> {
@@ -62,7 +67,7 @@ public class CVLoader: NSObject {
                 ivyLoad.end(detail: "\(ivyCount) messages: \(ivyRead) ms reading, \(ivyBuilt - ivyRead) ms building, \(ivyMeasured - ivyBuilt) ms measuring, \(CVComponentBodyText.ivyTakeDetectionMilliseconds()) ms of it finding links and dates\(loadRequest.isInitialLoad ? ", first load" : "")")
             }
             // To ensure coherency, the entire load should be done with a single transaction.
-            let loadState: LoadState = try SSKEnvironment.shared.databaseStorageRef.read { transaction in
+            let loadState: LoadState = try self.db.read { transaction in
                 let thread = TSThread.fetchViaCache(uniqueId: threadUniqueId, transaction: transaction)
                 let threadViewModel = { () -> ThreadViewModel in
                     guard let thread else {
@@ -79,9 +84,11 @@ public class CVLoader: NSObject {
                     return ConversationViewModel.load(for: thread, tx: transaction)
                 }()
 
-                guard let localAci = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: transaction)?.aci else {
+                guard let localAci = self.tsAccountManager.localIdentifiers(tx: transaction)?.aci else {
                     throw OWSAssertionError("User not registered")
                 }
+
+                let isLoopingMediaAutoplayEnabled = StickerSettingStore().isLoopingMediaAutoplayEnabled(tx: transaction)
 
                 let loadContext = CVLoadContext(
                     loadRequest: loadRequest,
@@ -91,6 +98,7 @@ public class CVLoader: NSObject {
                     messageLoader: messageLoader,
                     prevRenderState: prevRenderState,
                     localAci: localAci,
+                    loopingMediaAutoplaySetting: isLoopingMediaAutoplayEnabled ? .limited : .off,
                     transaction: transaction,
                 )
                 let preprocessingContext = MessageLoaderPreprocessingContext(
@@ -305,7 +313,7 @@ public class CVLoader: NSObject {
 
 #if USE_DEBUG_UI
 
-    public static func debugui_buildStandaloneRenderItem(
+    static func debugui_buildStandaloneRenderItem(
         interaction: TSInteraction,
         thread: TSThread,
         containerView: UIView,
@@ -322,7 +330,7 @@ public class CVLoader: NSObject {
 
 #endif
 
-    public static func buildStandaloneRenderItem(
+    static func buildStandaloneRenderItem(
         interaction: TSInteraction,
         thread: TSThread,
         containerView: UIView,
@@ -345,6 +353,7 @@ public class CVLoader: NSObject {
         let coreState = CVCoreState(
             conversationStyle: conversationStyle,
             mediaCache: CVMediaCache(),
+            loopingPlaybackState: CVLoopingPlaybackState(),
         )
         let groupNameColors = GroupNameColors.forThread(thread)
 
@@ -359,7 +368,7 @@ public class CVLoader: NSObject {
         )
     }
 
-    public static func buildStandaloneRenderItem(
+    static func buildStandaloneRenderItem(
         interaction: TSInteraction,
         thread: TSThread,
         conversationStyle: ConversationStyle,
@@ -371,6 +380,7 @@ public class CVLoader: NSObject {
         let coreState = CVCoreState(
             conversationStyle: conversationStyle,
             mediaCache: CVMediaCache(),
+            loopingPlaybackState: CVLoopingPlaybackState(),
         )
         return CVLoader.buildStandaloneRenderItem(
             interaction: interaction,
@@ -416,6 +426,7 @@ public class CVLoader: NSObject {
             transaction: transaction,
             avatarBuilder: avatarBuilder,
             localAci: localAci,
+            loopingMediaAutoplaySetting: .unlimited,
         )
         guard
             let itemModel = CVItemModelBuilder.buildStandaloneItem(
@@ -437,7 +448,7 @@ public class CVLoader: NSObject {
         )
     }
 
-    public static func buildStandaloneComponentState(
+    static func buildStandaloneComponentState(
         interaction: TSInteraction,
         spoilerState: SpoilerRenderState,
         transaction: DBReadTransaction,
@@ -470,6 +481,7 @@ public class CVLoader: NSObject {
         let coreState = CVCoreState(
             conversationStyle: conversationStyle,
             mediaCache: CVMediaCache(),
+            loopingPlaybackState: CVLoopingPlaybackState(),
         )
         let threadViewModel = ThreadViewModel(
             thread: thread,
@@ -488,6 +500,7 @@ public class CVLoader: NSObject {
             transaction: transaction,
             avatarBuilder: avatarBuilder,
             localAci: localAci,
+            loopingMediaAutoplaySetting: .unlimited,
         )
         do {
             return try CVComponentState.build(

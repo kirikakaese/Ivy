@@ -3,14 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-public import SignalServiceKit
-public import SignalUI
+import SignalServiceKit
+import SignalUI
 
 extension ChatListViewController {
 
-    public static let clearSearch = Notification.Name("clearSearch")
+    static let clearSearch = Notification.Name("clearSearch")
 
-    public func observeNotifications() {
+    func observeNotifications() {
         AssertIsOnMainThread()
 
         NotificationCenter.default.addObserver(
@@ -162,6 +162,10 @@ extension ChatListViewController {
         SUIEnvironment.shared.contactsViewHelperRef.addObserver(self)
 
         DependenciesBridge.shared.databaseChangeObserver.appendDatabaseChangeDelegate(self)
+
+        if viewState.chatListMode == .inbox {
+            AppEnvironment.shared.badgeManager.addObserver(self)
+        }
     }
 
     // MARK: -
@@ -348,7 +352,7 @@ extension ChatListViewController {
 
 extension ChatListViewController: DatabaseChangeDelegate {
 
-    public func databaseChangesDidUpdate(databaseChanges: DatabaseChanges) {
+    func databaseChangesDidUpdate(databaseChanges: DatabaseChanges) {
         if databaseChanges.didUpdate(tableName: TSPaymentModel.databaseTableName) {
             updateUnreadPaymentNotificationsCountWithSneakyTransaction()
         }
@@ -357,16 +361,20 @@ extension ChatListViewController: DatabaseChangeDelegate {
             self.loadCoordinator.scheduleLoad(updatedThreadIds: databaseChanges.threadUniqueIdsForChatListUpdate)
             ivyChatsDidChange() // Ivy: folder unread counts
         }
+
+        if ChatFolderStore.databaseTableNames.contains(where: { databaseChanges.didUpdate(tableName: $0) }) {
+            self.loadCoordinator.loadIfNecessary()
+        }
     }
 
-    public func databaseChangesDidUpdateExternally() {
+    func databaseChangesDidUpdateExternally() {
         // External database modifications can't be converted into incremental updates,
         // so rebuild everything.  This is expensive and usually isn't necessary, but
         // there's no alternative.
         self.loadCoordinator.scheduleHardReset()
     }
 
-    public func databaseChangesDidReset() {
+    func databaseChangesDidReset() {
         // This should only happen if we need to recover from an error in the
         // database change observation pipeline.  This should never occur,
         // but when it does we need to rebuild everything.  This is expensive,
@@ -376,9 +384,15 @@ extension ChatListViewController: DatabaseChangeDelegate {
 }
 
 extension ChatListViewController: ContactsViewHelperObserver {
-    public func contactsViewHelperDidUpdateContacts() {
-        if !firstConversationCueView.isHidden {
-            updateFirstConversationLabel()
-        }
+    func contactsViewHelperDidUpdateContacts() {
+        updateFirstConversationView(shouldShow: !firstConversationCueView.isHidden)
+    }
+}
+
+// MARK: - BadgeObserver
+
+extension ChatListViewController: BadgeObserver {
+    func didUpdateBadgeCount(_ badgeManager: BadgeManager, badgeCount: BadgeCount) {
+        viewState.updateUnreadCountsByChatFolder(badgeCount.unreadCountsByChatFolder)
     }
 }

@@ -159,11 +159,7 @@ class RegistrationChooseRestoreMethodViewController: OWSViewController, UIDocume
                 stackView.addArrangedSubviews([
                     prominentTransferButton(),
                     prominentRestoreButton(),
-                ])
-                if BuildFlags.LocalFileBackups.restore {
-                    stackView.addArrangedSubview(localFileBackupRestoreButton())
-                }
-                stackView.addArrangedSubviews([
+                    localFileBackupRestoreButton(),
                     .vStretchingSpacer(),
                     bottomButton.enclosedInVerticalStackView(isFullWidthButton: false),
                 ])
@@ -173,21 +169,15 @@ class RegistrationChooseRestoreMethodViewController: OWSViewController, UIDocume
                 stackView.addArrangedSubviews([
                     prominentRestoreButton(),
                     prominentTransferButton(),
-                ])
-                if BuildFlags.LocalFileBackups.restore {
-                    stackView.addArrangedSubview(localFileBackupRestoreButton())
-                }
-                stackView.addArrangedSubviews([
+                    localFileBackupRestoreButton(),
                     .vStretchingSpacer(),
                     bottomButton.enclosedInVerticalStackView(isFullWidthButton: false),
                 ])
 
             case .none:
-                stackView.addArrangedSubview(prominentTransferButton())
-                if BuildFlags.LocalFileBackups.restore {
-                    stackView.addArrangedSubview(localFileBackupRestoreButton())
-                }
                 stackView.addArrangedSubviews([
+                    prominentTransferButton(),
+                    localFileBackupRestoreButton(),
                     prominentSkipRestoreButton(),
                     .vStretchingSpacer(),
                 ])
@@ -200,11 +190,9 @@ class RegistrationChooseRestoreMethodViewController: OWSViewController, UIDocume
                     self?.didTapCancel()
                 },
             )
-            stackView.addArrangedSubview(prominentRestoreButton())
-            if BuildFlags.LocalFileBackups.restore {
-                stackView.addArrangedSubview(localFileBackupRestoreButton())
-            }
             stackView.addArrangedSubviews([
+                prominentRestoreButton(),
+                localFileBackupRestoreButton(),
                 prominentSkipRestoreButton(),
                 .vStretchingSpacer(),
                 bottomButton.enclosedInVerticalStackView(isFullWidthButton: false),
@@ -214,11 +202,7 @@ class RegistrationChooseRestoreMethodViewController: OWSViewController, UIDocume
             stackView.addArrangedSubviews([
                 prominentTransferButton(),
                 prominentRestoreButton(),
-            ])
-            if BuildFlags.LocalFileBackups.restore {
-                stackView.addArrangedSubview(localFileBackupRestoreButton())
-            }
-            stackView.addArrangedSubviews([
+                localFileBackupRestoreButton(),
                 prominentSkipRestoreButton(),
                 .vStretchingSpacer(),
             ])
@@ -301,7 +285,7 @@ class RegistrationChooseRestoreMethodViewController: OWSViewController, UIDocume
 
         // Show large "No backup to restore" and "Skip Restore"
         let continueButton = UIButton(
-            configuration: .largePrimary(title: CommonStrings.okayButton),
+            configuration: .largePrimary(title: CommonStrings.okButton),
             primaryAction: UIAction { [weak self] _ in
                 self?.didTapCancel()
             },

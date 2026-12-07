@@ -1,1 +1,5 @@
+<<<<<<< HEAD
 8.35.1.{build_number}
+=======
+8.40.0.{build_number}-beta
+>>>>>>> upstream/8.40.0.2047

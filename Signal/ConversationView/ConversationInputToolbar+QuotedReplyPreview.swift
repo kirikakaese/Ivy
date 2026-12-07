@@ -87,15 +87,6 @@ class QuotedReplyPreview: UIView, QuotedMessageSnippetViewDelegate {
         ])
 
         reloadMessageSnippet()
-
-        // Quoted message text is complicated and is constructed via AttributedString.
-        // Simply reload message preview view when font size changes.
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(contentSizeCategoryDidChange),
-            name: UIContentSizeCategory.didChangeNotification,
-            object: nil,
-        )
     }
 
     private func reloadMessageSnippet() {
@@ -124,9 +115,18 @@ class QuotedReplyPreview: UIView, QuotedMessageSnippetViewDelegate {
         self.quotedMessageView = quotedMessageView
     }
 
-    @objc
-    private func contentSizeCategoryDidChange(_ notification: Notification) {
-        reloadMessageSnippet()
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+
+        // Quoted message text is constructed via AttributedString, so rebuild the snippet
+        // when the font size changes.
+        if
+            let previousTraitCollection,
+            previousTraitCollection.preferredContentSizeCategory
+            != traitCollection.preferredContentSizeCategory
+        {
+            reloadMessageSnippet()
+        }
     }
 
     // MARK: QuotedMessageSnippetViewDelegate
@@ -141,6 +141,9 @@ private protocol QuotedMessageSnippetViewDelegate: AnyObject {
 }
 
 private class QuotedMessageSnippetView: UIView {
+
+    private var db: DB { DependenciesBridge.shared.db }
+    private var contactManager: ContactManager { SSKEnvironment.shared.contactManagerRef }
 
     weak var delegate: QuotedMessageSnippetViewDelegate?
 
@@ -181,17 +184,35 @@ private class QuotedMessageSnippetView: UIView {
     // MARK: Layout
 
     private lazy var quotedAuthorLabel: UILabel = {
-        let quotedAuthor: String
-        if quotedMessage.isOriginalMessageAuthorLocalUser {
-            quotedAuthor = CommonStrings.you
-        } else {
-            let authorName = SSKEnvironment.shared.databaseStorageRef.read { tx in
-                return SSKEnvironment.shared.contactManagerRef.displayName(
+        let (authorName, groupName) = db.read { tx -> (String, String?) in
+            let authorName = if quotedMessage.isOriginalMessageAuthorLocalUser {
+                CommonStrings.you
+            } else {
+                contactManager.displayName(
                     for: quotedMessage.originalMessageAuthorAddress,
                     tx: tx,
                 ).resolvedValue()
             }
-            quotedAuthor = String.nonPluralLocalizedStringWithFormat(
+            let groupName = quotedMessage.privateReplyGroupId.flatMap { groupId in
+                TSGroupThread.fetchThread(forGroupId: groupId, tx: tx)?.groupNameOrDefault
+            }
+            return (authorName, groupName)
+        }
+
+        let label = UILabel()
+        if quotedMessage.isPrivateReply {
+            label.text = String.nonPluralLocalizedStringWithFormat(
+                OWSLocalizedString(
+                    "QUOTED_REPLY_AUTHOR_AND_GROUP_FORMAT",
+                    comment: "Header of a quoted message in a private reply, a 1:1 reply to a message from a group. Embeds {{ %1$@ the quoted message's author name, or 'You' }} and {{ %2$@ the name of the group the quoted message is from }}.",
+                ),
+                authorName,
+                groupName ?? CommonStrings.unknownGroup,
+            )
+        } else if quotedMessage.isOriginalMessageAuthorLocalUser {
+            label.text = authorName
+        } else {
+            label.text = String.nonPluralLocalizedStringWithFormat(
                 NSLocalizedString(
                     "QUOTED_REPLY_AUTHOR_INDICATOR_FORMAT",
                     comment: "Indicates the author of a quoted message. Embeds {{the author's name or phone number}}.",
@@ -199,9 +220,6 @@ private class QuotedMessageSnippetView: UIView {
                 authorName,
             )
         }
-
-        let label = UILabel()
-        label.text = quotedAuthor
         label.font = Layout.quotedAuthorFont
         label.textColor = ConversationInputToolbar.Style.primaryTextColor
         label.lineBreakMode = .byTruncatingTail

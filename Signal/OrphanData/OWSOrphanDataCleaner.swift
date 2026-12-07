@@ -11,7 +11,6 @@ import SignalUI
 private struct OWSOrphanData {
     let interactionIds: Set<String>
     let filePaths: Set<String>
-    let reactionIds: Set<String>
     let mentionIds: Set<String>
     let fileAndDirectoryPaths: Set<String>
     let hasOrphanedPacksOrStickers: Bool
@@ -50,12 +49,14 @@ enum OWSOrphanDataCleaner {
 
     /// This method finds (but does not delete) orphaned data.
     private static func findOrphanedData() async throws -> OWSOrphanData {
+        let stickerManager = DependenciesBridge.shared.stickerManager
+
         Logger.info("searching for orphaned data")
 
         let legacyProfileAvatarsFilePaths = try filePaths(inDirectorySafe: OWSUserProfile.legacyProfileAvatarsDirPath)
         let sharedDataProfileAvatarFilePaths = try filePaths(inDirectorySafe: OWSUserProfile.sharedDataProfileAvatarsDirPath)
         let allGroupAvatarFilePaths = try filePaths(inDirectorySafe: TSGroupModel.avatarsDirectory.path)
-        let allStickerFilePaths = try filePaths(inDirectorySafe: StickerManager.cacheDirUrl().path)
+        let allStickerFilePaths = try filePaths(inDirectorySafe: stickerManager.cacheDirUrl().path)
 
         let allOnDiskFilePaths: Set<String> = {
             var result: Set<String> = []
@@ -114,7 +115,6 @@ enum OWSOrphanDataCleaner {
         try Task.checkCancellation()
 
         var orphanInteractionIds: Set<String> = []
-        var orphanReactionIds: Set<String> = []
         var orphanMentionIds: Set<String> = []
         var activeStickerFilePaths: Set<String> = []
         var hasOrphanedPacksOrStickers = false
@@ -143,32 +143,19 @@ enum OWSOrphanDataCleaner {
                 throw error.grdbErrorForLogging
             }
 
-            OWSReaction.anyEnumerate(transaction: transaction, batchingPreference: .batched()) { reaction, stop in
-                if Task.isCancelled {
-                    stop = true
-                    return
-                }
-                if !allInteractionIds.contains(reaction.uniqueMessageId) {
-                    orphanReactionIds.insert(reaction.uniqueId)
-                }
-            }
-            try Task.checkCancellation()
-
-            TSMention.anyEnumerate(transaction: transaction, batchingPreference: .batched()) { mention, stop in
-                if Task.isCancelled {
-                    stop = true
-                    return
-                }
+            var mentionCursor = TSMention.fetchCursor(tx: transaction)
+            while let mention = mentionCursor.next() {
+                try Task.checkCancellation()
                 if !allInteractionIds.contains(mention.uniqueMessageId) {
                     orphanMentionIds.insert(mention.uniqueId)
                 }
             }
+
+            activeStickerFilePaths.formUnion(stickerManager.filePathsForAllInstalledStickers(transaction: transaction))
+            activeStickerFilePaths.formUnion(stickerManager.filePathsForAllFavoritedStickers(transaction: transaction))
             try Task.checkCancellation()
 
-            activeStickerFilePaths.formUnion(StickerManager.filePathsForAllInstalledStickers(transaction: transaction))
-            try Task.checkCancellation()
-
-            hasOrphanedPacksOrStickers = StickerManager.hasOrphanedData(tx: transaction)
+            hasOrphanedPacksOrStickers = stickerManager.hasOrphanedData(tx: transaction)
         }
 
         var orphanFilePaths = allOnDiskFilePaths
@@ -182,7 +169,6 @@ enum OWSOrphanDataCleaner {
         return OWSOrphanData(
             interactionIds: orphanInteractionIds,
             filePaths: orphanFilePaths,
-            reactionIds: orphanReactionIds,
             mentionIds: orphanMentionIds,
             fileAndDirectoryPaths: orphanFileAndDirectoryPaths,
             hasOrphanedPacksOrStickers: hasOrphanedPacksOrStickers,
@@ -257,6 +243,8 @@ enum OWSOrphanDataCleaner {
         startTime: Date,
         shouldRemoveOrphanedData: Bool,
     ) async throws {
+        let stickerManager = DependenciesBridge.shared.stickerManager
+
         // We need to avoid cleaning up new files that are still in the process of
         // being created/written, so we don't clean up anything recent.
         let minimumOrphanAgeSeconds: TimeInterval = 15 * .minute
@@ -288,23 +276,6 @@ enum OWSOrphanDataCleaner {
         }
         Logger.info("Deleted orphan interactions: \(interactionsRemoved)")
 
-        var reactionsRemoved = 0
-        for reactionId in orphanedData.reactionIds {
-            try Task.checkCancellation()
-            await databaseStorage.awaitableWrite { tx in
-                let performedCleanup = ReactionManager.tryToCleanupOrphanedReaction(
-                    uniqueId: reactionId,
-                    thresholdDate: thresholdDate,
-                    shouldPerformRemove: shouldRemoveOrphanedData,
-                    transaction: tx,
-                )
-                if performedCleanup {
-                    reactionsRemoved += 1
-                }
-            }
-        }
-        Logger.info("Deleted orphan reactions: \(reactionsRemoved)")
-
         var mentionsRemoved = 0
         for mentionId in orphanedData.mentionIds {
             try Task.checkCancellation()
@@ -324,7 +295,7 @@ enum OWSOrphanDataCleaner {
 
         if orphanedData.hasOrphanedPacksOrStickers {
             await databaseStorage.awaitableWrite { transaction in
-                StickerManager.cleanUpOrphanedData(tx: transaction)
+                stickerManager.cleanUpOrphanedData(tx: transaction)
             }
         }
         try Task.checkCancellation()

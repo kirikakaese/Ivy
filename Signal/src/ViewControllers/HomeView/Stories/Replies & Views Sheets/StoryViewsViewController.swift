@@ -59,6 +59,13 @@ class StoryViewsViewController: OWSViewController, DatabaseChangeDelegate, UIAda
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        if #available(iOS 26, *) {
+            // Semi-transparent because it's overlaid over glass.
+            view.backgroundColor = .Signal.background.withAlphaComponent(0.7)
+        } else {
+            view.backgroundColor = .Signal.background
+        }
+
         tableView.dataSource = self
         tableView.delegate = self
         tableView.backgroundColor = .clear
@@ -182,7 +189,7 @@ class StoryViewsViewController: OWSViewController, DatabaseChangeDelegate, UIAda
                     let privacySettings = OWSNavigationController(rootViewController: StoryPrivacySettingsViewController())
 
                     // Dismiss the story view and present the privacy settings screen
-                    owsAssertDebug(self.presentingViewController?.presentingViewController is ConversationSplitViewController)
+                    owsAssertDebug(self.presentingViewController?.presentingViewController is HomeTabBarController)
                     self.presentingViewController?.presentingViewController?.dismiss(animated: true, completion: {
                         CurrentAppContext().frontmostViewController()?.present(privacySettings, animated: true)
                     })

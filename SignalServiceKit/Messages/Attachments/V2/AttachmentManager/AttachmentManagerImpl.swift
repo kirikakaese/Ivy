@@ -14,7 +14,7 @@ public class AttachmentManagerImpl: AttachmentManager {
     private let orphanedAttachmentStore: OrphanedAttachmentStore
     private let orphanedBackupAttachmentScheduler: OrphanedBackupAttachmentScheduler
     private let remoteConfigManager: RemoteConfigManager
-    private let stickerManager: Shims.StickerManager
+    private let stickerManager: StickerManager
     private let localFileBackupStore: LocalFileBackupStore
 
     public init(
@@ -27,7 +27,7 @@ public class AttachmentManagerImpl: AttachmentManager {
         orphanedAttachmentStore: OrphanedAttachmentStore,
         orphanedBackupAttachmentScheduler: OrphanedBackupAttachmentScheduler,
         remoteConfigManager: RemoteConfigManager,
-        stickerManager: Shims.StickerManager,
+        stickerManager: StickerManager,
         localFileBackupStore: LocalFileBackupStore,
     ) {
         self.attachmentDownloadManager = attachmentDownloadManager
@@ -245,7 +245,7 @@ public class AttachmentManagerImpl: AttachmentManager {
             let installedSticker = self.stickerManager.fetchInstalledSticker(
                 packId: stickerInfo.stickerPackId,
                 stickerId: stickerInfo.stickerId,
-                tx: tx,
+                transaction: tx,
             )
             if installedSticker != nil {
                 guard
@@ -281,6 +281,9 @@ public class AttachmentManagerImpl: AttachmentManager {
         guard let ciphertextDigest = proto.digest?.nilIfEmpty else {
             throw OWSAssertionError("Missing digest")
         }
+        guard Timestamp.isValid(proto.uploadTimestamp) else {
+            throw OWSAssertionError("Invalid upload timestamp")
+        }
 
         return Attachment.TransitTierInfo(
             cdnNumber: cdnNumber,
@@ -288,7 +291,7 @@ public class AttachmentManagerImpl: AttachmentManager {
             uploadTimestamp: proto.uploadTimestamp,
             encryptionKey: encryptionKey,
             unencryptedByteCount: proto.size,
-            integrityCheck: .ciphertextDigest(ciphertextDigest),
+            ciphertextDigest: ciphertextDigest,
             // TODO: [Attachment Streaming] Extract incremental MAC info from the attachment pointer.
             incrementalMacInfo: nil,
             lastDownloadAttemptTimestamp: nil,
@@ -371,7 +374,6 @@ public class AttachmentManagerImpl: AttachmentManager {
                     mediaTierInfo: hasLocalKey ? nil : .init(
                         cdnNumber: mediaTierCdnNumber,
                         unencryptedByteCount: proto.locatorInfo.size,
-                        plaintextHash: plaintextHash,
                         incrementalMacInfo: incrementalMacInfo,
                         uploadEra: uploadEra,
                         lastDownloadAttemptTimestamp: nil,
@@ -525,18 +527,19 @@ public class AttachmentManagerImpl: AttachmentManager {
             uploadTimestampMs = 0
         }
 
-        let integrityCheck: AttachmentIntegrityCheck
+        let ciphertextDigest: Data?
         switch locatorInfo.integrityCheck {
         case .plaintextHash(let data):
             guard !data.isEmpty else {
                 return nil
             }
-            integrityCheck = .plaintextHash(data)
+            // The caller stores the plaintext hash on the attachment.
+            ciphertextDigest = nil
         case .encryptedDigest(let data):
             guard !data.isEmpty else {
                 return nil
             }
-            integrityCheck = .ciphertextDigest(data)
+            ciphertextDigest = data
         case .none:
             return nil
         }
@@ -547,7 +550,7 @@ public class AttachmentManagerImpl: AttachmentManager {
             uploadTimestamp: uploadTimestampMs,
             encryptionKey: locatorInfo.key,
             unencryptedByteCount: locatorInfo.size,
-            integrityCheck: integrityCheck,
+            ciphertextDigest: ciphertextDigest,
             incrementalMacInfo: incrementalMacInfo,
             lastDownloadAttemptTimestamp: nil,
         )
@@ -894,24 +897,22 @@ public class AttachmentManagerImpl: AttachmentManager {
             pendingAttachmentOriginalTransitTierInfo,
         ].compacted()
         for candidateOriginalTransitTierInfo in candidateOriginalTransitTierInfos {
-            guard candidateOriginalTransitTierInfo.encryptionKey == pendingAttachmentEncryptionKey else {
+            guard
+                candidateOriginalTransitTierInfo.encryptionKey == pendingAttachmentEncryptionKey,
+                let ciphertextDigest = candidateOriginalTransitTierInfo.ciphertextDigest
+            else {
+                // Can't verify the key and digest (and iv) match, so we can't
+                // use this one.
                 continue
             }
-            switch candidateOriginalTransitTierInfo.integrityCheck {
-            case .plaintextHash:
-                // Can't verify the digest (and iv) match, so we can't use this one.
-                continue
-            case .ciphertextDigest(let ciphertextDigest):
-                if
-                    ciphertextDigest == pendingAttachmentStreamInfo.ciphertextDigest,
-                    originalTransitTierInfo == nil
-                    || originalTransitTierInfo!.uploadTimestamp
-                    < candidateOriginalTransitTierInfo.uploadTimestamp
-                {
-                    originalTransitTierInfo = candidateOriginalTransitTierInfo
-                }
+            if
+                ciphertextDigest == pendingAttachmentStreamInfo.ciphertextDigest,
+                originalTransitTierInfo == nil
+                || originalTransitTierInfo!.uploadTimestamp
+                < candidateOriginalTransitTierInfo.uploadTimestamp
+            {
+                originalTransitTierInfo = candidateOriginalTransitTierInfo
             }
-
         }
 
         // Set the stream info on the existing attachment, if needed.
@@ -1069,27 +1070,5 @@ public class AttachmentManagerImpl: AttachmentManager {
                 tx: tx,
             )
         }
-    }
-}
-
-extension AttachmentManagerImpl {
-    public enum Shims {
-        public typealias StickerManager = _AttachmentManagerImpl_StickerManagerShim
-    }
-
-    public enum Wrappers {
-        public typealias StickerManager = _AttachmentManagerImpl_StickerManagerWrapper
-    }
-}
-
-public protocol _AttachmentManagerImpl_StickerManagerShim {
-    func fetchInstalledSticker(packId: Data, stickerId: UInt32, tx: DBReadTransaction) -> InstalledStickerRecord?
-}
-
-public class _AttachmentManagerImpl_StickerManagerWrapper: _AttachmentManagerImpl_StickerManagerShim {
-    public init() {}
-
-    public func fetchInstalledSticker(packId: Data, stickerId: UInt32, tx: DBReadTransaction) -> InstalledStickerRecord? {
-        return StickerManager.fetchInstalledSticker(packId: packId, stickerId: stickerId, transaction: tx)
     }
 }

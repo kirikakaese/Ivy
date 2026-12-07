@@ -25,7 +25,6 @@ public protocol OWSIdentityManager {
     func identityKeyPair(for identity: OWSIdentity, tx: DBReadTransaction) -> ECKeyPair?
     /// Set the local identity key for the given identity type.
     func setIdentityKeyPair(_ keyPair: ECKeyPair?, for identity: OWSIdentity, tx: DBWriteTransaction)
-    func wipeIdentityKeysFromFailedProvisioning(tx: DBWriteTransaction)
 
     /// The raw data of the `IdentityKey` for the given address, if known.
     func identityKey(for address: SignalServiceAddress, tx: DBReadTransaction) -> Data?
@@ -42,7 +41,6 @@ public protocol OWSIdentityManager {
 
     func insertIdentityChangeInfoMessage(for serviceId: ServiceId, wasIdentityVerified: Bool, tx: DBWriteTransaction)
     func insertSessionSwitchoverEvent(for recipient: SignalRecipient, phoneNumber: String?, tx: DBWriteTransaction)
-    func mergeRecipient(_ recipient: SignalRecipient, into targetRecipient: SignalRecipient, tx: DBWriteTransaction)
 
     func untrustedIdentityForSending(
         to address: SignalServiceAddress,
@@ -207,6 +205,8 @@ private extension OWSIdentity {
     }
 }
 
+extension OWSIdentityManagerImpl: RecipientMergeApplier {}
+
 public class OWSIdentityManagerImpl: OWSIdentityManager {
     private let appReadiness: AppReadiness
     private let db: any DB
@@ -217,7 +217,7 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
     private let pniProtocolStore: SignalProtocolStore
     private let profileManager: ProfileManager
     private let queuedVerificationStateSyncMessagesKeyValueStore: KeyValueStore
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let recipientFetcher: RecipientFetcher
     private let recipientIdFinder: RecipientIdFinder
     private let sessionStore: SessionStore
@@ -233,7 +233,7 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
         notificationPresenter: any NotificationPresenter,
         pniProtocolStore: SignalProtocolStore,
         profileManager: ProfileManager,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         recipientFetcher: RecipientFetcher,
         recipientIdFinder: RecipientIdFinder,
         sessionStore: SessionStore,
@@ -253,7 +253,7 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
         self.queuedVerificationStateSyncMessagesKeyValueStore = KeyValueStore(
             collection: "OWSIdentityManager_QueuedVerificationStateSyncMessages",
         )
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.recipientFetcher = recipientFetcher
         self.recipientIdFinder = recipientIdFinder
         self.sessionStore = sessionStore
@@ -312,11 +312,13 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
     }
 
     public func recipientIdentity(for recipientUniqueId: RecipientUniqueId, tx: DBReadTransaction) -> OWSRecipientIdentity? {
-        return OWSRecipientIdentity.anyFetch(uniqueId: recipientUniqueId, transaction: tx)
+        return OWSRecipientIdentity.fetch(recipientUniqueId: recipientUniqueId, tx: tx)
     }
 
     public func removeRecipientIdentity(for recipientUniqueId: RecipientUniqueId, tx: DBWriteTransaction) {
-        recipientIdentity(for: recipientUniqueId, tx: tx)?.anyRemove(transaction: tx)
+        if let recipientIdentity = recipientIdentity(for: recipientUniqueId, tx: tx) {
+            recipientIdentity.delete(tx: tx)
+        }
     }
 
     // MARK: - Local Identity
@@ -333,11 +335,6 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
         // Under no circumstances may we *clear* our *ACI* identity key.
         owsPrecondition(keyPair != nil || identity != .aci)
         ownIdentityKeyValueStore.setObject(keyPair, key: identity.persistenceKey, transaction: tx)
-    }
-
-    public func wipeIdentityKeysFromFailedProvisioning(tx: DBWriteTransaction) {
-        ownIdentityKeyValueStore.removeValue(forKey: OWSIdentity.aci.persistenceKey, transaction: tx)
-        ownIdentityKeyValueStore.removeValue(forKey: OWSIdentity.pni.persistenceKey, transaction: tx)
     }
 
     // MARK: - Remote Identity Keys
@@ -361,7 +358,7 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
 
     private func _identityKey(for recipientUniqueId: RecipientUniqueId, tx: DBReadTransaction) -> Data? {
         owsAssertDebug(!recipientUniqueId.isEmpty)
-        return OWSRecipientIdentity.anyFetch(uniqueId: recipientUniqueId, transaction: tx)?.identityKey
+        return OWSRecipientIdentity.fetch(recipientUniqueId: recipientUniqueId, tx: tx)?.identityKey
     }
 
     @discardableResult
@@ -392,16 +389,17 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
     ) -> IdentityChange {
         owsAssertDebug(identityKey.count == Constants.storedIdentityKeyLength)
 
-        let existingIdentity = OWSRecipientIdentity.anyFetch(uniqueId: recipient.uniqueId, transaction: tx)
-        guard let existingIdentity else {
+        let existingIdentity = OWSRecipientIdentity.fetch(recipientUniqueId: recipient.uniqueId, tx: tx)
+        guard var existingIdentity else {
             Logger.info("Saving first-use identity for \(serviceId)")
-            OWSRecipientIdentity(
+            var newIdentity = OWSRecipientIdentity(
                 uniqueId: recipient.uniqueId,
                 identityKey: identityKey,
                 isFirstKnownKey: true,
                 createdAt: Date(),
                 verificationState: .default,
-            ).anyInsert(transaction: tx)
+            )
+            newIdentity.insert(tx: tx)
             // Cancel any pending verification state sync messages for this recipient.
             clearSyncMessage(for: recipient.uniqueId, tx: tx)
             fireIdentityStateChangeNotification(after: tx)
@@ -424,13 +422,13 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
         }
         Logger.info("Saving new identity for \(serviceId): \(existingIdentity.verificationState) -> \(verificationState)")
         insertIdentityChangeInfoMessage(for: serviceId, wasIdentityVerified: existingIdentity.wasIdentityVerified, tx: tx)
-        OWSRecipientIdentity(
-            uniqueId: recipient.uniqueId,
+        existingIdentity.updateWith(
             identityKey: identityKey,
             isFirstKnownKey: false,
             createdAt: Date(),
             verificationState: verificationState.rawValue,
-        ).anyUpsert(transaction: tx)
+            tx: tx,
+        )
         sessionStore.archiveSessions(forRecipientId: recipient.id, localIdentity: .aci, tx: tx)
         // Cancel any pending verification state sync messages for this recipient.
         clearSyncMessage(for: recipient.uniqueId, tx: tx)
@@ -483,24 +481,30 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
         sessionSwitchoverEvent.anyInsert(transaction: tx)
     }
 
-    public func mergeRecipient(_ recipient: SignalRecipient, into targetRecipient: SignalRecipient, tx: DBWriteTransaction) {
+    func mergeRecipient(
+        _ recipient: SignalRecipient,
+        into targetRecipient: inout SignalRecipient,
+        shouldUpdateStorageService: Bool,
+        tx: DBWriteTransaction,
+    ) {
         let recipientPair = MergePair(fromValue: recipient, intoValue: targetRecipient)
         let recipientIdentity = recipientPair.map {
-            OWSRecipientIdentity.anyFetch(uniqueId: $0.uniqueId, transaction: tx)
+            OWSRecipientIdentity.fetch(recipientUniqueId: $0.uniqueId, tx: tx)
         }
         guard let fromValue = recipientIdentity.fromValue else {
             return
         }
         if recipientIdentity.intoValue == nil {
-            OWSRecipientIdentity(
+            var newIdentity = OWSRecipientIdentity(
                 uniqueId: targetRecipient.uniqueId,
                 identityKey: fromValue.identityKey,
                 isFirstKnownKey: fromValue.isFirstKnownKey,
                 createdAt: fromValue.createdAt,
                 verificationState: fromValue.verificationState,
-            ).anyInsert(transaction: tx)
+            )
+            newIdentity.insert(tx: tx)
         }
-        fromValue.anyRemove(transaction: tx)
+        fromValue.delete(tx: tx)
     }
 
     // MARK: - Trust
@@ -558,9 +562,9 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
                 owsFailDebug("Couldn't find recipientUniqueId for outgoing message.")
                 return false
             }
-            let recipientIdentity = OWSRecipientIdentity.anyFetch(
-                uniqueId: recipientUniqueId,
-                transaction: tx,
+            let recipientIdentity = OWSRecipientIdentity.fetch(
+                recipientUniqueId: recipientUniqueId,
+                tx: tx,
             )
             if let recipientIdentity, recipientIdentity.identityKey != identityKey.publicKey.keyBytes {
                 Logger.warn("Key mismatch for \(serviceId)")
@@ -694,7 +698,7 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
             return nil
         }
 
-        let recipientIdentity = OWSRecipientIdentity.anyFetch(uniqueId: recipientUniqueId, transaction: tx)
+        let recipientIdentity = OWSRecipientIdentity.fetch(recipientUniqueId: recipientUniqueId, tx: tx)
 
         guard let recipientIdentity else {
             owsFailDebug("Couldn't load recipient identity for \(recipientUniqueId)")
@@ -715,7 +719,7 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
             return nil
         }
 
-        guard let recipient = recipientDatabaseTable.fetchRecipient(uniqueId: recipientUniqueId, tx: tx) else {
+        guard let recipient = recipientStore.fetchRecipient(uniqueId: recipientUniqueId, tx: tx) else {
             return nil
         }
 
@@ -763,13 +767,13 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
     ) -> ChangeVerificationStateResult {
         owsAssertDebug(identityKey.count == Constants.storedIdentityKeyLength)
 
-        guard var recipient = recipientDatabaseTable.fetchRecipient(address: address, tx: tx) else {
+        guard var recipient = recipientStore.fetchRecipient(address: address, tx: tx) else {
             owsFailDebug("Missing SignalRecipient")
             return .error
         }
         let recipientUniqueId = recipient.uniqueId
-        let recipientIdentity = OWSRecipientIdentity.anyFetch(uniqueId: recipientUniqueId, transaction: tx)
-        guard let recipientIdentity else {
+        let recipientIdentity = OWSRecipientIdentity.fetch(recipientUniqueId: recipientUniqueId, tx: tx)
+        guard var recipientIdentity else {
             owsFailDebug("Missing OWSRecipientIdentity.")
             return .error
         }
@@ -797,8 +801,10 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
         }
 
         Logger.info("setVerificationState for \(recipientUniqueId): \(recipientIdentity.verificationState) -> \(verificationState)")
-        recipientIdentity.verificationState = verificationState.rawValue
-        recipientIdentity.anyOverwritingUpdate(transaction: tx)
+        recipientIdentity.updateWith(
+            verificationState: verificationState.rawValue,
+            tx: tx,
+        )
 
         switch (oldVerificationState, verificationState) {
         case (.implicit, .implicit):
@@ -882,7 +888,7 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
     ) {
         let recipient = recipientFetcher.fetchOrCreate(serviceId: aci, tx: tx)
         let recipientUniqueId = recipient.uniqueId
-        var recipientIdentity = OWSRecipientIdentity.anyFetch(uniqueId: recipientUniqueId, transaction: tx)
+        var recipientIdentity = OWSRecipientIdentity.fetch(recipientUniqueId: recipientUniqueId, tx: tx)
 
         let shouldSaveIdentityKey: Bool
         let shouldInsertChangeMessages: Bool
@@ -910,10 +916,10 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
             // Ensure a remote identity exists for this key. We may be learning about
             // it for the first time.
             saveIdentityKey(identityKey, for: aci, shouldUpdateStorageService: false, tx: tx)
-            recipientIdentity = OWSRecipientIdentity.anyFetch(uniqueId: recipientUniqueId, transaction: tx)
+            recipientIdentity = OWSRecipientIdentity.fetch(recipientUniqueId: recipientUniqueId, tx: tx)
         }
 
-        guard let recipientIdentity else {
+        guard var recipientIdentity else {
             return owsFailDebug("Missing expected identity for \(aci)")
         }
         guard recipientIdentity.identityKey == identityKey.publicKey.keyBytes else {
@@ -941,8 +947,10 @@ public class OWSIdentityManagerImpl: OWSIdentityManager {
         }
 
         Logger.info("for \(aci): \(oldVerificationState) -> \(newVerificationState)")
-        recipientIdentity.verificationState = newVerificationState.rawValue
-        recipientIdentity.anyOverwritingUpdate(transaction: tx)
+        recipientIdentity.updateWith(
+            verificationState: newVerificationState.rawValue,
+            tx: tx,
+        )
 
         if shouldInsertChangeMessages {
             saveChangeMessages(for: recipient, verificationState: newVerificationState, isLocalChange: false, tx: tx)

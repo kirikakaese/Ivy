@@ -600,7 +600,10 @@ final class GroupCallViewController: UIViewController {
             self.videoGrid.reloadData()
             self.videoOverflow.reloadData()
             self.scrollView.contentOffset = wasOnSpeakerPage ? CGPoint(x: 0, y: size.height) : .zero
-        }, completion: nil)
+        }, completion: { _ in
+            // Opening or closing iPhone Duo can change whether the UI rotates.
+            self.videoOverflow.updateOrientationOverride()
+        })
     }
 
     private var hasAppeared = false
@@ -612,9 +615,9 @@ final class GroupCallViewController: UIViewController {
 
         callService.sendInitialPhoneOrientationNotification()
 
-        if let splitViewSnapshot = SignalApp.shared.snapshotSplitViewController(afterScreenUpdates: false) {
-            view.superview?.insertSubview(splitViewSnapshot, belowSubview: view)
-            splitViewSnapshot.autoPinEdgesToSuperviewEdges()
+        if let homeViewSnapshot = SignalApp.shared.snapshotHomeTabBarController(afterScreenUpdates: false) {
+            view.superview?.insertSubview(homeViewSnapshot, belowSubview: view)
+            homeViewSnapshot.autoPinEdgesToSuperviewEdges()
 
             view.transform = .scale(1.5)
             view.alpha = 0
@@ -623,7 +626,7 @@ final class GroupCallViewController: UIViewController {
                 self.view.alpha = 1
                 self.view.transform = .identity
             }) { _ in
-                splitViewSnapshot.removeFromSuperview()
+                homeViewSnapshot.removeFromSuperview()
             }
         }
     }
@@ -1259,19 +1262,19 @@ final class GroupCallViewController: UIViewController {
         self.callLinkApprovalViewModel.requests.removeAll()
 
         guard
-            let splitViewSnapshot = SignalApp.shared.snapshotSplitViewController(afterScreenUpdates: false),
-            view.superview?.insertSubview(splitViewSnapshot, belowSubview: view) != nil
+            let homeViewSnapshot = SignalApp.shared.snapshotHomeTabBarController(afterScreenUpdates: false),
+            view.superview?.insertSubview(homeViewSnapshot, belowSubview: view) != nil
         else {
             // This can happen if we're in the background when the call is dismissed (say, from CallKit).
             AppEnvironment.shared.windowManagerRef.endCall(viewController: self)
             return
         }
 
-        splitViewSnapshot.autoPinEdgesToSuperviewEdges()
+        homeViewSnapshot.autoPinEdgesToSuperviewEdges()
 
         bottomSheet.cancelAnimationAndUpdateConstraints()
         bottomSheet.dismiss(animated: true) { [self] in
-            dismissSelf(splitViewSnapshot: splitViewSnapshot)
+            dismissSelf(splitViewSnapshot: homeViewSnapshot)
         }
     }
 
@@ -1303,19 +1306,15 @@ final class GroupCallViewController: UIViewController {
 
     /// The view controller to present new view controllers from.
     private var presenter: UIViewController {
-        presentedViewController ?? self
+        topMostPresentedViewController()
     }
 
     private func presentApprovalRequestDetails(approvalRequest: CallLinkApprovalRequest) {
-        let presenter = self.presenter
-        // Present request details on top of the bulk request sheet by checking
-        // one layer deeper than `presenter`.
-        let presentingViewController = presenter.presentedViewController ?? presenter
         CallLinkApprovalRequestDetailsSheet(
             approvalRequest: approvalRequest,
-            approvalViewModel: self.callLinkApprovalViewModel,
+            approvalViewModel: callLinkApprovalViewModel,
         )
-        .present(from: presentingViewController, dismissalDelegate: self)
+        .present(from: presenter, dismissalDelegate: self)
     }
 
     private func presentBulkApprovalSheet() {
@@ -1514,7 +1513,7 @@ extension GroupCallViewController: CallViewControllerWindowReference {
             return owsFailDebug("unexpectedly returned to call while we own the video views")
         }
 
-        guard let splitViewSnapshot = SignalApp.shared.snapshotSplitViewController(afterScreenUpdates: false) else {
+        guard let homeViewSnapshot = SignalApp.shared.snapshotHomeTabBarController(afterScreenUpdates: false) else {
             return owsFailDebug("failed to snapshot rootViewController")
         }
 
@@ -1526,7 +1525,7 @@ extension GroupCallViewController: CallViewControllerWindowReference {
 
         showCallControlsIfHidden()
 
-        animateReturnFromPip(pipSnapshot: pipSnapshot, pipFrame: pipWindow.frame, splitViewSnapshot: splitViewSnapshot)
+        animateReturnFromPip(pipSnapshot: pipSnapshot, pipFrame: pipWindow.frame, homeViewSnapshot: homeViewSnapshot)
     }
 
     func willMoveToPip(pipWindow: UIWindow) {
@@ -1540,10 +1539,10 @@ extension GroupCallViewController: CallViewControllerWindowReference {
         }
     }
 
-    private func animateReturnFromPip(pipSnapshot: UIView, pipFrame: CGRect, splitViewSnapshot: UIView) {
+    private func animateReturnFromPip(pipSnapshot: UIView, pipFrame: CGRect, homeViewSnapshot: UIView) {
         guard let window = view.window else { return owsFailDebug("missing window") }
-        view.superview?.insertSubview(splitViewSnapshot, belowSubview: view)
-        splitViewSnapshot.autoPinEdgesToSuperviewEdges()
+        view.superview?.insertSubview(homeViewSnapshot, belowSubview: view)
+        homeViewSnapshot.autoPinEdgesToSuperviewEdges()
 
         let originalContentOffset = scrollView.contentOffset
 
@@ -1561,7 +1560,7 @@ extension GroupCallViewController: CallViewControllerWindowReference {
             self.scrollView.contentOffset = originalContentOffset
             self.view.layoutIfNeeded()
         }) { _ in
-            splitViewSnapshot.removeFromSuperview()
+            homeViewSnapshot.removeFromSuperview()
             pipSnapshot.removeFromSuperview()
 
             if self.hasUnresolvedSafetyNumberMismatch {
@@ -1670,7 +1669,7 @@ extension GroupCallViewController: CallViewControllerWindowReference {
         let approveText: String
         let denyText: String
         if localDeviceHasNotJoined {
-            approveText = CallControls.joinButtonLabel(for: call)
+            approveText = CallControls.joinButtonTitle(for: call)
             denyText = cancelString
         } else {
             approveText = continueCallString
@@ -1885,26 +1884,24 @@ extension GroupCallViewController: GroupCallObserver {
         guard self.isReadyToHandleObserver else {
             return
         }
-        let localAci = SSKEnvironment.shared.databaseStorageRef.read { tx in
-            return DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx)?.aci
-        }
-        guard let localAci else {
-            owsFailDebug("Local user is in call but doesn't have ACI!")
-            return
-        }
-        let mappedReactions = SSKEnvironment.shared.databaseStorageRef.read { tx in
+        let contactManager = SSKEnvironment.shared.contactManagerRef
+        let databaseStorage = SSKEnvironment.shared.databaseStorageRef
+        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+        let registeredState = tsAccountManager.mustBeRegisteredStateWithMaybeSneakyTransaction()
+        let localIdentifiers = registeredState.localIdentifiers
+        let mappedReactions = databaseStorage.read { tx in
             return reactions.map { reaction in
                 let name: String
                 let aci: Aci
                 if
                     let remoteDeviceState = ringRtcCall.remoteDeviceStates[reaction.demuxId],
-                    remoteDeviceState.aci != localAci
+                    !localIdentifiers.contains(serviceId: remoteDeviceState.aci)
                 {
-                    name = SSKEnvironment.shared.contactManagerRef.displayName(for: remoteDeviceState.address, tx: tx).resolvedValue()
+                    name = contactManager.displayName(for: remoteDeviceState.address, tx: tx).resolvedValue()
                     aci = remoteDeviceState.aci
                 } else {
                     name = CommonStrings.you
-                    aci = localAci
+                    aci = localIdentifiers.aci
                 }
                 return Reaction(
                     emoji: reaction.value,

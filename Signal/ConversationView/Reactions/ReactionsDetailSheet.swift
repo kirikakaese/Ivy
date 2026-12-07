@@ -6,7 +6,7 @@
 import SignalServiceKit
 import SignalUI
 
-class ReactionsDetailSheet: InteractiveSheetViewController {
+class ReactionsDetailSheet: InteractiveSheetViewController, UIScrollViewDelegate {
     let messageId: String
 
     private var reactionState: InteractionReactionState
@@ -26,9 +26,13 @@ class ReactionsDetailSheet: InteractiveSheetViewController {
     init(reactionState: InteractionReactionState, message: TSMessage, canReact: Bool = false) {
         self.reactionState = reactionState
         self.messageId = message.uniqueId
+<<<<<<< HEAD
         self.ivyMessage = message
         self.ivyQuickBar = canReact ? IvyQuickReactionsBar() : nil
         self.reactionFinder = ReactionFinder(uniqueMessageId: message.uniqueId)
+=======
+        self.reactionFinder = ReactionFinder(messageId: message.sqliteRowId.owsFailUnwrap("must exist"))
+>>>>>>> upstream/8.40.0.2047
         super.init()
         self.animationsShouldBeInterruptible = true
     }
@@ -263,7 +267,7 @@ class ReactionsDetailSheet: InteractiveSheetViewController {
         }
     }
 
-    private func findReactions(forEmoji emoji: Emoji?) -> [OWSReaction] {
+    private func findReactions(forEmoji emoji: Emoji?) -> [ReactionRecord] {
         guard let emoji else {
             return reactionState.reactions
         }
@@ -288,7 +292,7 @@ class ReactionsDetailSheet: InteractiveSheetViewController {
             emojiReactorsViewConstraints.insert(emojiReactorsViewConstraints.removeLast(), at: 0)
 
             let previousPageReactions = findReactions(forEmoji: previousPageEmoji)
-            previousPageReactorsView.configure(for: previousPageReactions, transaction: transaction)
+            previousPageReactorsView.configure(for: previousPageReactions, tx: transaction)
 
             // We're paging forwards!
         } else if oldSelectedEmoji == previousPageEmoji, oldSelectedEmoji != selectedEmoji {
@@ -299,18 +303,18 @@ class ReactionsDetailSheet: InteractiveSheetViewController {
             emojiReactorsViewConstraints.append(emojiReactorsViewConstraints.removeFirst())
 
             let nextPageReactions = findReactions(forEmoji: nextPageEmoji)
-            nextPageReactorsView.configure(for: nextPageReactions, transaction: transaction)
+            nextPageReactorsView.configure(for: nextPageReactions, tx: transaction)
 
             // We didn't get here through paging, stuff probably changed. Reload all the things.
         } else {
             let currentPageReactions = findReactions(forEmoji: selectedEmoji)
-            currentPageReactorsView.configure(for: currentPageReactions, transaction: transaction)
+            currentPageReactorsView.configure(for: currentPageReactions, tx: transaction)
 
             let previousPageReactions = findReactions(forEmoji: previousPageEmoji)
-            previousPageReactorsView.configure(for: previousPageReactions, transaction: transaction)
+            previousPageReactorsView.configure(for: previousPageReactions, tx: transaction)
 
             let nextPageReactions = findReactions(forEmoji: nextPageEmoji)
-            nextPageReactorsView.configure(for: nextPageReactions, transaction: transaction)
+            nextPageReactorsView.configure(for: nextPageReactions, tx: transaction)
         }
 
         updatePageConstraints()
@@ -393,11 +397,9 @@ class ReactionsDetailSheet: InteractiveSheetViewController {
 
         isScrollingChange = false
     }
-}
 
-// MARK: -
+    // MARK: - UIScrollViewDelegate
 
-extension ReactionsDetailSheet: UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         checkForPageChange()
     }

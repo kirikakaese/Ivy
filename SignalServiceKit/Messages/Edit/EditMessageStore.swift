@@ -33,7 +33,7 @@ public struct EditMessageStore {
         threadUniqueId: String,
         tx: DBReadTransaction,
     ) -> EditMessageTarget? {
-        guard SDS.fitsInInt64(timestamp) else {
+        guard Timestamp.isValid(timestamp) else {
             owsFailDebug("Received invalid timestamp!")
             return nil
         }
@@ -98,6 +98,28 @@ public struct EditMessageStore {
             sql: sql,
             arguments: arguments,
             transaction: transaction,
+        ) as? TSMessage
+    }
+
+    /// Fetches the original (oldest) revision for the given most-recent-revision message.
+    public func findOriginalRevision(
+        forMostRecentRevision message: TSMessage,
+        tx: DBReadTransaction,
+    ) -> TSMessage? {
+        let sql = """
+            SELECT interaction.* FROM \(InteractionRecord.databaseTableName) AS interaction
+            INNER JOIN \(EditRecord.databaseTableName) AS editRecord
+            ON interaction.\(interactionColumn: .id) = editRecord.pastRevisionId
+            WHERE editRecord.latestRevisionId = ?
+            ORDER BY editRecord.pastRevisionId ASC
+            LIMIT 1
+        """
+
+        let arguments: StatementArguments = [message.grdbId]
+        return TSMessage.grdbFetchOne(
+            sql: sql,
+            arguments: arguments,
+            transaction: tx,
         ) as? TSMessage
     }
 

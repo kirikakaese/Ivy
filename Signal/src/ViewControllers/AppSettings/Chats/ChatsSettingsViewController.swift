@@ -28,6 +28,21 @@ class ChatsSettingsViewController: OWSTableViewController2 {
     private func updateTableContents() {
         let contents = OWSTableContents()
 
+        if BuildFlags.chatFolders {
+            let chatFoldersSection = OWSTableSection()
+            chatFoldersSection.footerTitle = OWSLocalizedString(
+                "SETTINGS_CHATS_CHAT_FOLDERS_FOOTER",
+                comment: "Footer for the chat folders row in chats settings.",
+            )
+            chatFoldersSection.add(.disclosureItem(
+                withText: ChatFolderStrings.settingsTitle,
+                actionBlock: { [weak self] in
+                    self?.navigationController?.pushViewController(ChatFoldersSettingsViewController(), animated: true)
+                },
+            ))
+            contents.add(chatFoldersSection)
+        }
+
         let linkPreviewSection = OWSTableSection()
         linkPreviewSection.footerTitle = OWSLocalizedString(
             "SETTINGS_LINK_PREVIEWS_FOOTER",
@@ -47,8 +62,29 @@ class ChatsSettingsViewController: OWSTableViewController2 {
         ))
         contents.add(linkPreviewSection)
 
+<<<<<<< HEAD
         // Ivy: underlined dates and tasks.
         ivyAddDetectionSection(to: contents)
+=======
+        let stickerGifAutoplaySection = OWSTableSection()
+        stickerGifAutoplaySection.footerTitle = OWSLocalizedString(
+            "SETTINGS_AUTOPLAY_STICKERS_GIFS_FOOTER",
+            comment: "Footer for setting for enabling & disabling sticker and gif autoplay.",
+        )
+        stickerGifAutoplaySection.add(.switch(
+            withText: OWSLocalizedString(
+                "SETTINGS_AUTOPLAY_STICKERS_GIFS",
+                comment: "Setting for enabling & disabling sticker and gif autoplay.",
+            ),
+            isOn: {
+                DependenciesBridge.shared.db.read { tx in StickerSettingStore().isLoopingMediaAutoplayEnabled(tx: tx) }
+            },
+            actionBlock: { [weak self] uiSwitch in
+                self?.didToggleStickerGifAutoplayEnabled(uiSwitch)
+            },
+        ))
+        contents.add(stickerGifAutoplaySection)
+>>>>>>> upstream/8.40.0.2047
 
         let sharingSuggestionsSection = OWSTableSection()
         sharingSuggestionsSection.footerTitle = OWSLocalizedString(
@@ -72,13 +108,13 @@ class ChatsSettingsViewController: OWSTableViewController2 {
 
         let contactSection = OWSTableSection()
         contactSection.footerTitle = OWSLocalizedString(
-            "SETTINGS_APPEARANCE_AVATAR_FOOTER",
-            comment: "Footer for avatar section in appearance settings",
+            "SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_FOOTER",
+            comment: "Footer below the switch in Chats settings that chooses between contact photos from the phone's address book and Signal profile photos.",
         )
         contactSection.add(.switch(
             withText: OWSLocalizedString(
-                "SETTINGS_APPEARANCE_AVATAR_PREFERENCE_LABEL",
-                comment: "Title for switch to toggle preference between contact and profile avatars",
+                "SETTINGS_CHATS_PREFER_ADDRESS_BOOK_PHOTOS_LABEL",
+                comment: "Label for the switch in Chats settings that, when on, shows contact photos from the phone's address book instead of Signal profile photos.",
             ),
             isOn: {
                 SSKEnvironment.shared.databaseStorageRef.read { SSKPreferences.preferContactAvatars(transaction: $0) }
@@ -144,6 +180,15 @@ class ChatsSettingsViewController: OWSTableViewController2 {
         db.write { tx in
             let linkPreviewSettingManager = DependenciesBridge.shared.linkPreviewSettingManager
             linkPreviewSettingManager.setAreLinkPreviewsEnabled(sender.isOn, shouldSendSyncMessage: true, tx: tx)
+        }
+    }
+
+    private func didToggleStickerGifAutoplayEnabled(_ sender: UISwitch) {
+        Logger.info("toggled to: \(sender.isOn)")
+        let db = DependenciesBridge.shared.db
+        db.write { tx in
+            let stickerSettingStore = StickerSettingStore()
+            stickerSettingStore.setLoopingMediaAutoplayEnabled(sender.isOn, tx: tx)
         }
     }
 

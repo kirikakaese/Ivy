@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal अब iPhone Duo के लिए ऑप्टिमाइज़ हो गया है, इसलिए दो स्क्रीन के लिए एक अपडेट इंस्टॉल करें। हम भविष्य में भी और सुधार लाते रहेंगे।
+=======
+• The sticker keyboard has never been better, and now it even includes a new search interface that makes it easy to find the right sticker for any sticky (or sticker-y) situation.
+• This update also unfolds several additional interface improvements for the iPhone Duo.
+>>>>>>> upstream/8.40.0.2047

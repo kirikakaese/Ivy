@@ -200,7 +200,7 @@ public class OutgoingStoryMessage: TransientOutgoingMessage {
 
         do {
             if let groupThread = thread as? TSGroupThread, let groupModel = groupThread.groupModel as? TSGroupModelV2 {
-                builder.setGroup(try GroupsV2Protos.buildGroupContextProto(groupModel: groupModel, groupChangeProtoData: nil))
+                builder.setGroup(try GroupsV2Protos.buildGroupContextProto(groupModel: groupModel, groupChangeProtoData: nil, deleteData: nil))
             }
 
             return try builder.build()
@@ -245,7 +245,7 @@ public class OutgoingStoryMessage: TransientOutgoingMessage {
             }
         }
 
-        let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         let storyRecipientStore = DependenciesBridge.shared.storyRecipientStore
 
         var messageBuilders = [OutgoingMessageBuilder]()
@@ -289,7 +289,7 @@ public class OutgoingStoryMessage: TransientOutgoingMessage {
                 transaction: tx,
             )
             let skippedRecipients = builder.skippedRecipientIds.map {
-                return recipientDatabaseTable.fetchRecipient(rowId: $0, tx: tx)!.address
+                return recipientStore.fetchRecipient(rowId: $0, tx: tx)!.address
             }
             message.updateWithSkippedRecipients(skippedRecipients, tx: tx)
             return message

@@ -128,17 +128,15 @@ public class ViewOnceMessages: NSObject {
         guard let senderAci = senderAci(forMessage: message, tx: transaction) else {
             return
         }
-        guard let thread = TSContactThread.getOrCreateLocalThread(transaction: transaction) else {
+        guard let localThread = TSContactThread.getOrCreateLocalThread(transaction: transaction) else {
             owsFailDebug("Missing thread.")
             return
         }
-        let readTimestamp: UInt64 = nowMs()
 
         let syncMessage = OutgoingViewOnceOpenSyncMessage(
-            localThread: thread,
+            localThread: localThread,
             senderAci: senderAci,
             message: message,
-            readTimestamp: readTimestamp,
             tx: transaction,
         )
         // this is the sync that we viewed; it doesn't have the attachment on it.
@@ -148,12 +146,16 @@ public class ViewOnceMessages: NSObject {
         SSKEnvironment.shared.messageSenderJobQueueRef.add(message: preparedMessage, transaction: transaction)
 
         if let incomingMessage = message as? TSIncomingMessage {
+            guard let thread = incomingMessage.thread(tx: transaction) else {
+                owsFailDebug("missing thread")
+                return
+            }
             let circumstance: OWSReceiptCircumstance =
                 thread.hasPendingMessageRequest(transaction: transaction)
                     ? .onThisDeviceWhilePendingMessageRequest
                     : .onThisDevice
             incomingMessage.markAsViewed(
-                atTimestamp: readTimestamp,
+                atTimestamp: nowMs(),
                 thread: thread,
                 circumstance: circumstance,
                 transaction: transaction,
@@ -182,7 +184,7 @@ public class ViewOnceMessages: NSObject {
             return .invalidSyncMessage
         }
         let messageIdTimestamp: UInt64 = message.timestamp
-        guard messageIdTimestamp > 0, SDS.fitsInInt64(messageIdTimestamp) else {
+        guard messageIdTimestamp > 0, Timestamp.isValid(messageIdTimestamp) else {
             owsFailDebug("Invalid messageIdTimestamp.")
             return .invalidSyncMessage
         }

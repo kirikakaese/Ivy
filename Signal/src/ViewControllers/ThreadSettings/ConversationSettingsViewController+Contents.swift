@@ -46,6 +46,7 @@ extension ConversationSettingsViewController {
         }
 
         let header = buildMainHeader()
+        firstSection.headerViewEdgesRespectingLayoutMargins = []
         firstSection.customHeaderView = header
 
         // Main section.
@@ -67,7 +68,9 @@ extension ConversationSettingsViewController {
         addBadgesItemIfNecessary(to: contents)
 
         // Group sections
-        if let groupModel = currentGroupModel, !groupModel.isPlaceholder {
+        if thread.shouldShowAsDeletedTombstone {
+            buildTerminatedGroupSettingsSection(contents: contents)
+        } else if let groupModel = currentGroupModel, !groupModel.isPlaceholder {
             contents.add(buildGroupMembershipSection(groupModel: groupModel, sectionIndex: contents.sections.count))
 
             if let groupModelV2 = groupModel as? TSGroupModelV2 {
@@ -115,10 +118,6 @@ extension ConversationSettingsViewController {
             contents.add(buildInternalSection())
         }
 
-        let emptySection = OWSTableSection()
-        emptySection.customFooterHeight = 24
-        contents.add(emptySection)
-
         let setContents = {
             self.setContents(contents, shouldReload: shouldReload)
         }
@@ -144,7 +143,7 @@ extension ConversationSettingsViewController {
             let iconSize: CGFloat = 20
             let imageView = UIImageView(image: iconImage)
             imageView.contentMode = .scaleAspectFit
-            imageView.tintColor = UIColor.Signal.label
+            imageView.tintColor = .Signal.label
             imageView.autoSetDimensions(to: .square(iconSize))
             stackView.addArrangedSubview(imageView)
 
@@ -218,7 +217,7 @@ extension ConversationSettingsViewController {
 
         let dateLabel = UILabel()
         dateLabel.font = .dynamicTypeBody
-        dateLabel.textColor = Theme.primaryTextColor
+        dateLabel.textColor = .Signal.label
         // We always want to show the absolute date with year
         dateLabel.text = DateUtil.formatOldDate(callRecord.callBeganDate)
         stackView.addArrangedSubview(dateLabel)
@@ -379,6 +378,12 @@ extension ConversationSettingsViewController {
             background.cornerRadius = imageView.layer.cornerRadius
             return background
         }()
+        let receivedAtDate: Date? = switch referencedAttachment.reference.owner {
+        case .message(let messageSource): Date(millisecondsSince1970: messageSource.receivedAtTimestamp)
+        case .storyMessage, .thread: nil
+        }
+        button.accessibilityLabel = PhotoGridItemType(referencedAttachment: referencedAttachment)
+            .accessibilityLabel(creationDate: receivedAtDate)
         return button
     }
 
@@ -403,7 +408,7 @@ extension ConversationSettingsViewController {
                 stackView.autoPinEdges(toSuperviewMarginsExcludingEdge: .bottom)
 
                 let totalSpacerSize = CGFloat(self.maximumRecentMedia - 1) * stackView.spacing
-                let availableWidth = self.view.width - ((Self.cellHInnerMargin * 2) + self.cellOuterInsets.totalWidth + self.view.safeAreaInsets.totalWidth)
+                let availableWidth = self.tableViewContentWidth - Self.cellHInnerMargin * 2
                 let imageWidth = (availableWidth - totalSpacerSize) / CGFloat(self.maximumRecentMedia)
 
                 for referencedAttachment in self.recentMedia {
@@ -417,7 +422,7 @@ extension ConversationSettingsViewController {
                     stackView.autoPinEdge(toSuperviewMargin: .bottom)
                 } else {
                     let seeAllLabel = UILabel()
-                    seeAllLabel.textColor = Theme.primaryTextColor
+                    seeAllLabel.textColor = .Signal.label
                     seeAllLabel.font = OWSTableItem.primaryLabelFont
                     seeAllLabel.text = CommonStrings.seeAllButton
 
@@ -665,7 +670,7 @@ extension ConversationSettingsViewController {
                             title: localizedSheetTitle,
                             message: localizedSheetMessage,
                         )
-                        let buttonTitle = OWSLocalizedString("BUTTON_OKAY", comment: "Label for the 'okay' button.")
+                        let buttonTitle = CommonStrings.okButton
                         fallbackSheet.addAction(ActionSheetAction(title: buttonTitle, style: .default))
                         self.presentActionSheet(fallbackSheet)
                         return
@@ -680,7 +685,7 @@ extension ConversationSettingsViewController {
     }
 
     private func addDisappearingMessagesItemIfNecessary(to section: OWSTableSection) {
-        guard !thread.isReleaseNotesThread else { return }
+        guard !thread.isReleaseNotesThread, !thread.shouldShowAsDeletedTombstone else { return }
 
         let canEditConversationAttributes = self.canEditConversationAttributes
         let disappearingMessagesConfiguration = self.disappearingMessagesConfiguration
@@ -700,8 +705,11 @@ extension ConversationSettingsViewController {
                     accessoryText: disappearingMessagesConfiguration.isEnabled
                         ? DateUtil.formatDuration(seconds: disappearingMessagesConfiguration.durationSeconds, useShortFormat: true)
                         : CommonStrings.switchOff,
+                    accessoryAccessibilityLabel: disappearingMessagesConfiguration.isEnabled
+                        ? DateUtil.formatDuration(seconds: disappearingMessagesConfiguration.durationSeconds, useShortFormat: false)
+                        : nil,
                     accessoryType: .disclosureIndicator,
-                    customColor: canEditConversationAttributes && !isTerminatedGroup ? nil : Theme.secondaryTextAndIconColor,
+                    customColor: canEditConversationAttributes && !isTerminatedGroup ? nil : .Signal.secondaryLabel,
                     accessibilityIdentifier: UIView.accessibilityIdentifier(in: self, name: "disappearing_messages"),
                 )
                 cell.isUserInteractionEnabled = canEditConversationAttributes && !isTerminatedGroup
@@ -953,7 +961,7 @@ extension ConversationSettingsViewController {
                     icon: .groupInfoAddMembers,
                     iconSize: AvatarBuilder.smallAvatarSizePoints,
                     innerIconSize: 20,
-                    iconTintColor: Theme.primaryTextColor,
+                    iconTintColor: .Signal.label,
                 )
 
                 let rowLabel = UILabel()
@@ -961,7 +969,7 @@ extension ConversationSettingsViewController {
                     "CONVERSATION_SETTINGS_ADD_MEMBERS",
                     comment: "Label for 'add members' button in conversation settings view.",
                 )
-                rowLabel.textColor = Theme.primaryTextColor
+                rowLabel.textColor = .Signal.label
                 rowLabel.font = OWSTableItem.primaryLabelFont
                 rowLabel.lineBreakMode = .byTruncatingTail
 
@@ -996,6 +1004,7 @@ extension ConversationSettingsViewController {
         }
         let headerTitle = String.localizedStringWithFormat(format, totalMemberCount)
         if groupModel is TSGroupModelV2 {
+            section.headerViewEdgesRespectingLayoutMargins = [.leading] // search icon goes all the way to the right
             section.customHeaderView = buildGroupMembershipSectionHeader(title: headerTitle)
         } else {
             section.headerTitle = headerTitle
@@ -1089,12 +1098,12 @@ extension ConversationSettingsViewController {
                         icon: .groupInfoShowAllMembers,
                         iconSize: AvatarBuilder.smallAvatarSizePoints,
                         innerIconSize: 20,
-                        iconTintColor: Theme.primaryTextColor,
+                        iconTintColor: .Signal.label,
                     )
 
                     let rowLabel = UILabel()
                     rowLabel.text = CommonStrings.seeAllButton
-                    rowLabel.textColor = Theme.primaryTextColor
+                    rowLabel.textColor = .Signal.label
                     rowLabel.font = OWSTableItem.primaryLabelFont
                     rowLabel.lineBreakMode = .byTruncatingTail
 
@@ -1117,27 +1126,12 @@ extension ConversationSettingsViewController {
     }
 
     private func buildGroupMembershipSectionHeader(title: String) -> UIView {
-        let headerView = UIStackView()
-        headerView.axis = .horizontal
-        headerView.alignment = .center
-        headerView.isLayoutMarginsRelativeArrangement = true
-        headerView.layoutMargins = UIEdgeInsets(
-            top: (defaultSpacingBetweenSections ?? 0),
-            leading: OWSTableViewController2.defaultHeaderTextHorizontalInset,
-            bottom: 1,
-            trailing: 0,
-        )
-        headerView.layoutMargins.left += tableView.safeAreaInsets.left
-        headerView.layoutMargins.right += tableView.safeAreaInsets.right
-
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = OWSTableViewController2.defaultHeaderTextColor
         titleLabel.font = OWSTableViewController2.defaultHeaderFont
         titleLabel.numberOfLines = 0
-        headerView.addArrangedSubview(titleLabel)
-
-        headerView.addArrangedSubview(.hStretchingSpacer())
+        titleLabel.accessibilityTraits = .header
 
         let searchButton = UIButton(
             configuration: .plain(),
@@ -1145,13 +1139,24 @@ extension ConversationSettingsViewController {
                 self?.showGroupMemberSearch()
             },
         )
+        // Remove vertical padding around the icon so that `titleLabel`
+        // sits at the same vertical position as titles of other sections.
+        searchButton.configuration?.contentInsets.top = 0
+        searchButton.configuration?.contentInsets.bottom = 0
         searchButton.configuration?.image = UIImage(resource: .search)
         searchButton.tintColor = OWSTableViewController2.defaultHeaderTextColor
         searchButton.accessibilityLabel = OWSLocalizedString(
             "GROUP_MEMBER_SEARCH_BUTTON_ACCESSIBILITY_LABEL",
             comment: "Accessibility label for the button that opens the group member search sheet.",
         )
-        headerView.addArrangedSubview(searchButton)
+        searchButton.accessibilityTraits = .button
+
+        let headerView = UIStackView(arrangedSubviews: [titleLabel, .hStretchingSpacer(), searchButton])
+        headerView.axis = .horizontal
+        headerView.alignment = .center
+        headerView.isLayoutMarginsRelativeArrangement = true
+        headerView.directionalLayoutMargins = OWSTableViewController2.headerTextInsets
+        headerView.accessibilityElements = [titleLabel, searchButton]
 
         return headerView
     }
@@ -1184,24 +1189,19 @@ extension ConversationSettingsViewController {
         )
 
         let canEditMemberLabel = groupViewHelper.canEditMemberLabels
-        let iconColor: UIColor
-        let textColor: UIColor
-        if canEditMemberLabel {
-            iconColor = Theme.primaryIconColor
-            textColor = Theme.primaryTextColor
-        } else {
-            iconColor = UIColor.Signal.label.withAlphaComponent(0.3)
-            textColor = UIColor.Signal.label.withAlphaComponent(0.3)
+        var iconAndTextColor = UIColor.Signal.label
+        if !canEditMemberLabel {
+            iconAndTextColor = iconAndTextColor.withAlphaComponent(0.3)
         }
         section.add(
             OWSTableItem.disclosureItem(
                 icon: .memberLabel,
-                tintColor: iconColor,
+                tintColor: iconAndTextColor,
                 withText: OWSLocalizedString(
                     "CONVERSATION_SETTINGS_MEMBER_TAG",
                     comment: "Label for 'member label' action in conversation settings view.",
                 ),
-                textColor: textColor,
+                textColor: iconAndTextColor,
                 actionBlock: { [weak self] in
                     guard let self else { return }
                     if canEditMemberLabel {
@@ -1271,12 +1271,12 @@ extension ConversationSettingsViewController {
                     icon: .groupInfoAddMembers,
                     iconSize: AvatarBuilder.smallAvatarSizePoints,
                     innerIconSize: 20,
-                    iconTintColor: Theme.primaryTextColor,
+                    iconTintColor: .Signal.label,
                 )
 
                 let rowLabel = UILabel()
                 rowLabel.text = OWSLocalizedString("ADD_TO_GROUP_TITLE", comment: "Title of the 'add to group' view.")
-                rowLabel.textColor = Theme.primaryTextColor
+                rowLabel.textColor = .Signal.label
                 rowLabel.font = OWSTableItem.primaryLabelFont
                 rowLabel.lineBreakMode = .byTruncatingTail
 
@@ -1359,12 +1359,12 @@ extension ConversationSettingsViewController {
                         icon: .groupInfoShowAllMembers,
                         iconSize: AvatarBuilder.smallAvatarSizePoints,
                         innerIconSize: 20,
-                        iconTintColor: Theme.primaryTextColor,
+                        iconTintColor: .Signal.label,
                     )
 
                     let rowLabel = UILabel()
                     rowLabel.text = CommonStrings.seeAllButton
-                    rowLabel.textColor = Theme.primaryTextColor
+                    rowLabel.textColor = .Signal.label
                     rowLabel.font = OWSTableItem.primaryLabelFont
                     rowLabel.lineBreakMode = .byTruncatingTail
 

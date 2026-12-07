@@ -90,7 +90,7 @@ class MediaGalleryFileCell: MediaTileListModeCell {
 
     private let genericAttachmentContainerView: UIView = {
         let view = UIView.container()
-        view.backgroundColor = UIColor(dynamicProvider: { _ in Theme.tableCell2PresentedBackgroundColor })
+        view.backgroundColor = .Signal.tertiaryBackground
         view.translatesAutoresizingMaskIntoConstraints = false
         view.layer.cornerRadius = 10
         view.layer.masksToBounds = true
@@ -125,7 +125,7 @@ class MediaGalleryFileCell: MediaTileListModeCell {
             shouldDimWallpaperInDarkMode: false,
             chatColor: ChatColorSettingStore.Constants.defaultColor.colorSetting,
         )
-        let coreState = CVCoreState(conversationStyle: conversationStyle, mediaCache: fileItem.mediaCache)
+        let coreState = CVCoreState(conversationStyle: conversationStyle, mediaCache: fileItem.mediaCache, loopingPlaybackState: CVLoopingPlaybackState())
         let viewStateSnapshot = CVViewStateSnapshot.mockSnapshotForStandaloneItems(
             coreState: coreState,
             spoilerReveal: spoilerState.revealState,
@@ -137,6 +137,7 @@ class MediaGalleryFileCell: MediaTileListModeCell {
             transaction: transaction,
             avatarBuilder: CVAvatarBuilder(transaction: transaction),
             localAci: localAci,
+            loopingMediaAutoplaySetting: .unlimited,
         )
         guard
             let componentState = try? CVComponentState.build(
@@ -307,6 +308,8 @@ class MediaGalleryFileCell: MediaTileListModeCell {
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+
         if let item {
             configure(item: item, spoilerState: spoilerState)
         }

@@ -6,7 +6,6 @@
 import SignalRingRTC
 import SignalServiceKit
 import SignalUI
-import UIKit
 import WebRTC
 
 // TODO: Add category so that button handlers can be defined where button is created.
@@ -126,13 +125,24 @@ class IndividualCallViewController: OWSViewController, IndividualCallObserver {
         ],
     )
 
-    private lazy var audioAnswerIncomingButton = createButton(
-        iconName: "phone-fill-28",
-        action: UIAction { [weak self] _ in self?.didPressAnswerCall(audioOnly: false) },
+    private lazy var audioAnswerIncomingButton = CallButtonWithTitle(
+        title: OWSLocalizedString(
+            "CALL_VIEW_ACCEPT_INCOMING_CALL_LABEL",
+            comment: "label for accepting incoming calls",
+        ),
+        image: .phoneFill28,
+        backgroundColor: .Signal.green,
+        primaryAction: UIAction { [weak self] _ in self?.didPressAnswerCall(audioOnly: false) },
     )
-    private lazy var audioDeclineIncomingButton = createButton(
-        iconName: "phone-down-fill-28",
-        action: UIAction { [weak self] _ in self?.didPressDeclineCall() },
+
+    private lazy var audioDeclineIncomingButton = CallButtonWithTitle(
+        title: OWSLocalizedString(
+            "CALL_VIEW_DECLINE_INCOMING_CALL_LABEL",
+            comment: "label for declining incoming calls",
+        ),
+        image: .phoneDownFill28,
+        backgroundColor: .Signal.red,
+        primaryAction: UIAction { [weak self] _ in self?.didPressDeclineCall() },
     )
 
     // MARK: - Incoming Video Call Controls
@@ -154,17 +164,31 @@ class IndividualCallViewController: OWSViewController, IndividualCallObserver {
         ],
     )
 
-    private lazy var videoAnswerIncomingButton = createButton(
-        iconName: "video-fill-28",
-        action: UIAction { [weak self] _ in self?.didPressAnswerCall(audioOnly: false) },
+    private lazy var videoAnswerIncomingButton = CallButtonWithTitle(
+        title: OWSLocalizedString(
+            "CALL_VIEW_ACCEPT_INCOMING_CALL_LABEL",
+            comment: "label for accepting incoming calls",
+        ),
+        image: .videoFill28,
+        backgroundColor: .Signal.green,
+        primaryAction: UIAction { [weak self] _ in self?.didPressAnswerCall(audioOnly: false) },
     )
-    private lazy var videoAnswerIncomingAudioOnlyButton = createButton(
-        iconName: "video-slash-fill-28",
-        action: UIAction { [weak self] _ in self?.didPressAnswerCall(audioOnly: true) },
+    private lazy var videoAnswerIncomingAudioOnlyButton = CallButtonWithTitle(
+        title: OWSLocalizedString(
+            "CALL_VIEW_ACCEPT_INCOMING_CALL_AUDIO_ONLY_LABEL",
+            comment: "label for accepting incoming video calls as audio only",
+        ),
+        image: .videoSlashFill28,
+        primaryAction: UIAction { [weak self] _ in self?.didPressAnswerCall(audioOnly: true) },
     )
-    private lazy var videoDeclineIncomingButton = createButton(
-        iconName: "phone-down-fill-28",
-        action: UIAction { [weak self] _ in self?.didPressDeclineCall() },
+    private lazy var videoDeclineIncomingButton = CallButtonWithTitle(
+        title: OWSLocalizedString(
+            "CALL_VIEW_DECLINE_INCOMING_CALL_LABEL",
+            comment: "label for declining incoming calls",
+        ),
+        image: .phoneDownFill28,
+        backgroundColor: .Signal.red,
+        primaryAction: UIAction { [weak self] _ in self?.didPressDeclineCall() },
     )
 
     // MARK: - Video Views
@@ -229,7 +253,11 @@ class IndividualCallViewController: OWSViewController, IndividualCallObserver {
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: { [weak self] _ in
             self?.updateLocalVideoLayout()
-        }, completion: nil)
+        }, completion: { [weak self] _ in
+            // Opening or closing iPhone Duo moves the call between a display
+            // that keeps it in portrait and one that doesn't.
+            self?.callService.sendInitialPhoneOrientationNotification()
+        })
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -442,61 +470,9 @@ class IndividualCallViewController: OWSViewController, IndividualCallObserver {
     }
 
     private func createIncomingCallControls() {
-        audioAnswerIncomingButton.text = OWSLocalizedString(
-            "CALL_VIEW_ACCEPT_INCOMING_CALL_LABEL",
-            comment: "label for accepting incoming calls",
-        )
-        audioAnswerIncomingButton.unselectedBackgroundColor = .Signal.green
-        audioAnswerIncomingButton.accessibilityLabel = OWSLocalizedString(
-            "CALL_VIEW_ACCEPT_INCOMING_CALL_LABEL",
-            comment: "label for accepting incoming calls",
-        )
-
-        audioDeclineIncomingButton.text = OWSLocalizedString(
-            "CALL_VIEW_DECLINE_INCOMING_CALL_LABEL",
-            comment: "label for declining incoming calls",
-        )
-        audioDeclineIncomingButton.unselectedBackgroundColor = .Signal.red
-        audioDeclineIncomingButton.accessibilityLabel = OWSLocalizedString(
-            "CALL_VIEW_DECLINE_INCOMING_CALL_LABEL",
-            comment: "label for declining incoming calls",
-        )
-
         incomingAudioCallControls.axis = .horizontal
         incomingAudioCallControls.alignment = .center
         bottomContainerView.addSubview(incomingAudioCallControls)
-
-        audioAnswerIncomingButton.accessibilityIdentifier = UIView.accessibilityIdentifier(in: self, name: "audioAnswerIncomingButton")
-        audioDeclineIncomingButton.accessibilityIdentifier = UIView.accessibilityIdentifier(in: self, name: "audioDeclineIncomingButton")
-
-        videoAnswerIncomingButton.text = OWSLocalizedString(
-            "CALL_VIEW_ACCEPT_INCOMING_CALL_LABEL",
-            comment: "label for accepting incoming calls",
-        )
-        videoAnswerIncomingButton.unselectedBackgroundColor = .Signal.green
-        videoAnswerIncomingButton.accessibilityLabel = OWSLocalizedString(
-            "CALL_VIEW_ACCEPT_INCOMING_CALL_LABEL",
-            comment: "label for accepting incoming calls",
-        )
-
-        videoAnswerIncomingAudioOnlyButton.text = OWSLocalizedString(
-            "CALL_VIEW_ACCEPT_INCOMING_CALL_AUDIO_ONLY_LABEL",
-            comment: "label for accepting incoming video calls as audio only",
-        )
-        videoAnswerIncomingAudioOnlyButton.accessibilityLabel = OWSLocalizedString(
-            "CALL_VIEW_ACCEPT_INCOMING_CALL_AUDIO_ONLY_LABEL",
-            comment: "label for accepting incoming video calls as audio only",
-        )
-
-        videoDeclineIncomingButton.text = OWSLocalizedString(
-            "CALL_VIEW_DECLINE_INCOMING_CALL_LABEL",
-            comment: "label for declining incoming calls",
-        )
-        videoDeclineIncomingButton.unselectedBackgroundColor = .Signal.red
-        videoDeclineIncomingButton.accessibilityLabel = OWSLocalizedString(
-            "CALL_VIEW_DECLINE_INCOMING_CALL_LABEL",
-            comment: "label for declining incoming calls",
-        )
 
         incomingVideoCallBottomControls.axis = .horizontal
         incomingVideoCallBottomControls.alignment = .center
@@ -512,18 +488,6 @@ class IndividualCallViewController: OWSViewController, IndividualCallObserver {
             }
             leadingSpacer.autoMatch(.width, to: .width, of: trailingSpacer)
         }
-
-        videoAnswerIncomingButton.accessibilityIdentifier = UIView.accessibilityIdentifier(in: self, name: "videoAnswerIncomingButton")
-        videoAnswerIncomingAudioOnlyButton.accessibilityIdentifier = UIView.accessibilityIdentifier(in: self, name: "videoAnswerIncomingAudioOnlyButton")
-        videoDeclineIncomingButton.accessibilityIdentifier = UIView.accessibilityIdentifier(in: self, name: "videoDeclineIncomingButton")
-    }
-
-    private func createButton(iconName: String, action: UIAction) -> CallButton {
-        let button = CallButton(iconName: iconName)
-        button.addAction(action, for: .primaryActionTriggered)
-        button.setContentHuggingHorizontalHigh()
-        button.setCompressionResistanceHorizontalLow()
-        return button
     }
 
     // MARK: - Layout
@@ -960,7 +924,7 @@ class IndividualCallViewController: OWSViewController, IndividualCallObserver {
         let permissionErrorView = PermissionErrorView(
             thread: self.thread,
             contactManager: SSKEnvironment.shared.contactManagerRef,
-            okayButtonAction: UIAction { [weak self] _ in self?.dismissImmediately() },
+            okButtonAction: UIAction { [weak self] _ in self?.dismissImmediately() },
         )
         view.addSubview(permissionErrorView)
         permissionErrorView.autoPinWidthToSuperview(withMargin: 16)
@@ -1234,7 +1198,7 @@ extension IndividualCallViewController: CallViewControllerWindowReference {
             return owsFailDebug("unexpectedly returned to call while we own the video views")
         }
 
-        guard let splitViewSnapshot = SignalApp.shared.snapshotSplitViewController(afterScreenUpdates: false) else {
+        guard let homeViewSnapshot = SignalApp.shared.snapshotHomeTabBarController(afterScreenUpdates: false) else {
             return owsFailDebug("failed to snapshot rootViewController")
         }
 
@@ -1258,7 +1222,7 @@ extension IndividualCallViewController: CallViewControllerWindowReference {
 
         bottomSheetState = .callControls
 
-        animateReturnFromPip(pipSnapshot: pipSnapshot, pipFrame: pipWindow.frame, splitViewSnapshot: splitViewSnapshot)
+        animateReturnFromPip(pipSnapshot: pipSnapshot, pipFrame: pipWindow.frame, homeViewSnapshot: homeViewSnapshot)
     }
 
     func willMoveToPip(pipWindow: UIWindow) {
@@ -1274,10 +1238,10 @@ extension IndividualCallViewController: CallViewControllerWindowReference {
         }
     }
 
-    private func animateReturnFromPip(pipSnapshot: UIView, pipFrame: CGRect, splitViewSnapshot: UIView) {
+    private func animateReturnFromPip(pipSnapshot: UIView, pipFrame: CGRect, homeViewSnapshot: UIView) {
         guard let window = view.window else { return owsFailDebug("missing window") }
-        view.superview?.insertSubview(splitViewSnapshot, belowSubview: view)
-        splitViewSnapshot.autoPinEdgesToSuperviewEdges()
+        view.superview?.insertSubview(homeViewSnapshot, belowSubview: view)
+        homeViewSnapshot.autoPinEdgesToSuperviewEdges()
 
         view.frame = pipFrame
         view.addSubview(pipSnapshot)
@@ -1291,7 +1255,7 @@ extension IndividualCallViewController: CallViewControllerWindowReference {
             self.view.layoutIfNeeded()
         }) { _ in
             self.updateCallUI()
-            splitViewSnapshot.removeFromSuperview()
+            homeViewSnapshot.removeFromSuperview()
             pipSnapshot.removeFromSuperview()
         }
     }
@@ -1361,8 +1325,8 @@ extension IndividualCallViewController: CallServiceStateObserver {
 }
 
 private class PermissionErrorView: UIView {
-    private lazy var okayButton: UIButton = {
-        let button = UIButton(configuration: .largePrimary(title: CommonStrings.okayButton), primaryAction: nil)
+    private lazy var okButton: UIButton = {
+        let button = UIButton(configuration: .largePrimary(title: CommonStrings.okButton), primaryAction: nil)
         button.configuration?.baseBackgroundColor = .Signal.primaryFill
         button.configuration?.contentInsets.leading = 34
         button.configuration?.contentInsets.trailing = 34
@@ -1414,7 +1378,7 @@ private class PermissionErrorView: UIView {
     init(
         thread: TSContactThread,
         contactManager: ContactManager,
-        okayButtonAction: UIAction,
+        okButtonAction: UIAction,
     ) {
         self.thread = thread
         self.contactManager = contactManager
@@ -1428,22 +1392,22 @@ private class PermissionErrorView: UIView {
 
         self.addSubview(needPermissionLabel)
 
-        okayButton.addAction(okayButtonAction, for: .primaryActionTriggered)
-        self.addSubview(okayButton)
+        okButton.addAction(okButtonAction, for: .primaryActionTriggered)
+        self.addSubview(okButton)
 
         contactAvatarView.translatesAutoresizingMaskIntoConstraints = false
         needPermissionLabel.translatesAutoresizingMaskIntoConstraints = false
-        okayButton.translatesAutoresizingMaskIntoConstraints = false
+        okButton.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             contactAvatarView.topAnchor.constraint(equalTo: self.topAnchor),
             contactAvatarView.bottomAnchor.constraint(equalTo: needPermissionLabel.topAnchor, constant: -20),
-            needPermissionLabel.bottomAnchor.constraint(equalTo: okayButton.topAnchor, constant: -20),
-            okayButton.bottomAnchor.constraint(equalTo: self.bottomAnchor),
+            needPermissionLabel.bottomAnchor.constraint(equalTo: okButton.topAnchor, constant: -20),
+            okButton.bottomAnchor.constraint(equalTo: self.bottomAnchor),
             needPermissionLabel.leadingAnchor.constraint(equalTo: self.leadingAnchor),
             needPermissionLabel.trailingAnchor.constraint(equalTo: self.trailingAnchor),
         ])
         contactAvatarView.autoHCenterInSuperview()
-        okayButton.autoHCenterInSuperview()
+        okButton.autoHCenterInSuperview()
     }
 
     required init(coder: NSCoder) {

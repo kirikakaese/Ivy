@@ -68,11 +68,16 @@ enum StorageServiceMergeResult<IdType> {
     /// which it pertains, it's invalid and should be deleted.
     case invalid
 
-    /// The merge completed successfully. The first associated value indicates
-    /// whether or not there are changes on the local device that should be
-    /// synced. The second associated value indicates the identifier for the
-    /// item that was merged.
-    case merged(needsUpdate: Bool, IdType)
+    /// The merge completed successfully.
+    /// - Parameter needsUpdate:
+    /// Whether or not there are changes on the local device for the merged
+    /// item that should be synced.
+    /// - Parameter localId:
+    /// The "local" identifier for the item that was merged.
+    /// - Parameter replacedId:
+    /// The identifier of a local item that the merged item replaced, and whose
+    /// record should therefore be deleted.
+    case merged(needsUpdate: Bool, _ localId: IdType, replacedId: IdType? = nil)
 }
 
 // MARK: - Contact Record
@@ -189,7 +194,7 @@ class StorageServiceContactRecordUpdater: StorageServiceRecordUpdater {
     private let nicknameManager: NicknameManager
     private let profileFetcher: any ProfileFetcher
     private let profileManager: OWSProfileManager
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let recipientManager: any SignalRecipientManager
     private let recipientMerger: RecipientMerger
     private let recipientHidingManager: RecipientHidingManager
@@ -212,7 +217,7 @@ class StorageServiceContactRecordUpdater: StorageServiceRecordUpdater {
         nicknameManager: NicknameManager,
         profileFetcher: ProfileFetcher,
         profileManager: OWSProfileManager,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         recipientManager: any SignalRecipientManager,
         recipientMerger: RecipientMerger,
         recipientHidingManager: RecipientHidingManager,
@@ -235,7 +240,7 @@ class StorageServiceContactRecordUpdater: StorageServiceRecordUpdater {
         self.nicknameManager = nicknameManager
         self.profileFetcher = profileFetcher
         self.profileManager = profileManager
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.recipientManager = recipientManager
         self.recipientMerger = recipientMerger
         self.recipientHidingManager = recipientHidingManager
@@ -254,7 +259,7 @@ class StorageServiceContactRecordUpdater: StorageServiceRecordUpdater {
         unknownFields: UnknownStorage?,
         transaction tx: DBReadTransaction,
     ) -> StorageServiceProtoContactRecord? {
-        guard let recipient = recipientDatabaseTable.fetchRecipient(uniqueId: recipientUniqueId, tx: tx) else {
+        guard let recipient = recipientStore.fetchRecipient(uniqueId: recipientUniqueId, tx: tx) else {
             return nil
         }
 
@@ -1348,7 +1353,7 @@ class StorageServiceAccountRecordUpdater: StorageServiceRecordUpdater {
     private let preferences: Preferences
     private let profileManager: OWSProfileManager
     private let receiptManager: OWSReceiptManager
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let recipientFetcher: RecipientFetcher
     private let registrationStateChangeManager: RegistrationStateChangeManager
     private let storageServiceManager: StorageServiceManager
@@ -1383,7 +1388,7 @@ class StorageServiceAccountRecordUpdater: StorageServiceRecordUpdater {
         preferences: Preferences,
         profileManager: OWSProfileManager,
         receiptManager: OWSReceiptManager,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         recipientFetcher: RecipientFetcher,
         registrationStateChangeManager: RegistrationStateChangeManager,
         storageServiceManager: StorageServiceManager,
@@ -1418,7 +1423,7 @@ class StorageServiceAccountRecordUpdater: StorageServiceRecordUpdater {
         self.preferences = preferences
         self.profileManager = profileManager
         self.receiptManager = receiptManager
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.recipientFetcher = recipientFetcher
         self.registrationStateChangeManager = registrationStateChangeManager
         self.storageServiceManager = storageServiceManager
@@ -1599,7 +1604,7 @@ class StorageServiceAccountRecordUpdater: StorageServiceRecordUpdater {
         builder.setIncludeMutedChatsInBadge(StorageServiceProtoOptionalBool(notificationPreferencesManager.includeMutedThreadsInBadgeCount(tx: tx)))
 
         if
-            let localRecipient = recipientDatabaseTable.fetchRecipient(
+            let localRecipient = recipientStore.fetchRecipient(
                 serviceId: localIdentifiers.aci,
                 transaction: transaction,
             )
@@ -2174,7 +2179,7 @@ class StorageServiceAccountRecordUpdater: StorageServiceRecordUpdater {
         tx: DBWriteTransaction,
     ) -> Bool {
         guard
-            let localRecipient = recipientDatabaseTable.fetchRecipient(
+            let localRecipient = recipientStore.fetchRecipient(
                 serviceId: localIdentifiers.aci,
                 transaction: tx,
             )
@@ -2320,7 +2325,7 @@ extension StorageServiceAccountRecordUpdater {
                     pinnedConversationBuilder.setIdentifier(.legacyGroupID(_groupId))
                 }
             case .recipientId(let recipientId):
-                let recipient = recipientDatabaseTable.fetchRecipient(rowId: recipientId, tx: tx)
+                let recipient = recipientStore.fetchRecipient(rowId: recipientId, tx: tx)
                 var contactBuilder = StorageServiceProtoAccountRecordPinnedConversationContact.builder()
                 if let aci = recipient?.aci {
                     contactBuilder.setServiceIDBinary(aci.serviceIdBinary)
@@ -2353,7 +2358,7 @@ class StorageServiceStoryDistributionListRecordUpdater: StorageServiceRecordUpda
     private let localIdentifiers: LocalIdentifiers
 
     private let privateStoryThreadDeletionManager: any PrivateStoryThreadDeletionManager
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let recipientFetcher: RecipientFetcher
     private let storyRecipientManager: StoryRecipientManager
     private let storyRecipientStore: StoryRecipientStore
@@ -2362,7 +2367,7 @@ class StorageServiceStoryDistributionListRecordUpdater: StorageServiceRecordUpda
     init(
         localIdentifiers: LocalIdentifiers,
         privateStoryThreadDeletionManager: any PrivateStoryThreadDeletionManager,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         recipientFetcher: RecipientFetcher,
         storyRecipientManager: StoryRecipientManager,
         storyRecipientStore: StoryRecipientStore,
@@ -2370,7 +2375,7 @@ class StorageServiceStoryDistributionListRecordUpdater: StorageServiceRecordUpda
     ) {
         self.localIdentifiers = localIdentifiers
         self.privateStoryThreadDeletionManager = privateStoryThreadDeletionManager
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.recipientFetcher = recipientFetcher
         self.storyRecipientManager = storyRecipientManager
         self.storyRecipientStore = storyRecipientStore
@@ -2535,6 +2540,171 @@ class StorageServiceStoryDistributionListRecordUpdater: StorageServiceRecordUpda
     }
 }
 
+// MARK: - Installed Sticker Pack Record
+
+class StorageServiceInstalledStickerPackRecordUpdater: StorageServiceRecordUpdater {
+    typealias IdType = StickerPackId
+    typealias RecordType = StorageServiceProtoInstalledStickerPackRecord
+
+    let stickerManager: StickerManager
+
+    init(stickerManager: StickerManager) {
+        self.stickerManager = stickerManager
+    }
+
+    func unknownFields(for record: StorageServiceProtoInstalledStickerPackRecord) -> UnknownStorage? {
+        record.unknownFields
+    }
+
+    func buildStorageItem(for record: StorageServiceProtoInstalledStickerPackRecord) -> StorageService.StorageItem {
+        return StorageService.StorageItem(identifier: .generate(type: .installedStickerPack), installedStickerPack: record)
+    }
+
+    func buildRecord(
+        for stickerPackId: StickerPackId,
+        unknownFields: SwiftProtobuf.UnknownStorage?,
+        transaction: DBReadTransaction,
+    ) -> StorageServiceProtoInstalledStickerPackRecord? {
+        guard
+            let stickerPackRecord = stickerManager.fetchStickerPack(
+                stickerPackId: stickerPackId.packId,
+                transaction: transaction,
+            )
+        else {
+            return nil
+        }
+
+        var builder = StorageServiceProtoInstalledStickerPackRecord.builder()
+
+        if stickerPackRecord.isInstalled {
+            guard
+                !stickerPackRecord.packKey.isEmpty
+            else {
+                return nil
+            }
+            builder.setPackKey(stickerPackRecord.packKey)
+            builder.setPosition(UInt32(clamping: stickerPackRecord.sortOrder))
+        } else if stickerPackRecord.uninstalledAt > 0 {
+            // If a sticker pack is uninstalled, packKey and position should be unset
+            builder.setDeletedAtTimestamp(UInt64(clamping: stickerPackRecord.uninstalledAt))
+        } else {
+            Logger.warn("Got a local record that is neither installed or uninstalled")
+            return nil
+        }
+
+        builder.setPackID(stickerPackRecord.packId)
+
+        if let unknownFields {
+            builder.setUnknownFields(unknownFields)
+        }
+        return builder.buildInfallibly()
+    }
+
+    func mergeRecord(
+        _ record: StorageServiceProtoInstalledStickerPackRecord,
+        transaction: DBWriteTransaction,
+    ) -> StorageServiceMergeResult<StickerPackId> {
+        guard
+            let packId = record.packID
+        else {
+            owsFailDebug("Missing packId")
+            return .invalid
+        }
+
+        let needsUpdate = stickerManager.mergeInstalledStickerPackFromStorageServiceAndCheckNeedsUpdate(
+            packId: packId,
+            storageServiceRecord: record,
+            tx: transaction,
+        )
+
+        let stickerPackId = StickerPackId(packId: packId)
+
+        return .merged(needsUpdate: needsUpdate, stickerPackId)
+    }
+}
+
+// MARK: - Hidden Sticker Pack Record
+
+class StorageServiceHiddenStickerPackRecordUpdater: StorageServiceRecordUpdater {
+    typealias IdType = StickerPackId
+    typealias RecordType = StorageServiceProtoHiddenStickerPackRecord
+
+    let stickerManager: StickerManager
+
+    init(stickerManager: StickerManager) {
+        self.stickerManager = stickerManager
+    }
+
+    func unknownFields(for record: StorageServiceProtoHiddenStickerPackRecord) -> UnknownStorage? {
+        record.unknownFields
+    }
+
+    func buildStorageItem(for record: StorageServiceProtoHiddenStickerPackRecord) -> StorageService.StorageItem {
+        return StorageService.StorageItem(identifier: .generate(type: .hiddenStickerPack), hiddenStickerPack: record)
+    }
+
+    func buildRecord(
+        for stickerPackId: StickerPackId,
+        unknownFields: SwiftProtobuf.UnknownStorage?,
+        transaction: DBReadTransaction,
+    ) -> StorageServiceProtoHiddenStickerPackRecord? {
+        guard
+            let stickerPackRecord = stickerManager.fetchStickerPack(
+                stickerPackId: stickerPackId.packId,
+                transaction: transaction,
+            )
+        else {
+            return nil
+        }
+
+        var builder = StorageServiceProtoHiddenStickerPackRecord.builder()
+
+        if stickerPackRecord.isHidden {
+            guard
+                !stickerPackRecord.packKey.isEmpty
+            else {
+                return nil
+            }
+            builder.setPackKey(stickerPackRecord.packKey)
+        } else if stickerPackRecord.unhiddenAt > 0 {
+            // If a sticker pack is unhidden, packKey should be unset
+            builder.setUnhiddenAtTimestamp(UInt64(clamping: stickerPackRecord.unhiddenAt))
+        } else {
+            return nil
+        }
+
+        builder.setPackID(stickerPackRecord.packId)
+
+        if let unknownFields {
+            builder.setUnknownFields(unknownFields)
+        }
+        return builder.buildInfallibly()
+    }
+
+    func mergeRecord(
+        _ record: StorageServiceProtoHiddenStickerPackRecord,
+        transaction: DBWriteTransaction,
+    ) -> StorageServiceMergeResult<StickerPackId> {
+        guard
+            let packId = record.packID,
+            !packId.isEmpty
+        else {
+            owsFailDebug("Missing packId")
+            return .invalid
+        }
+
+        let needsUpdate = stickerManager.mergeHiddenStickerPackFromStorageServiceAndCheckNeedsUpdate(
+            packId: packId,
+            storageServiceRecord: record,
+            tx: transaction,
+        )
+
+        let stickerPackId = StickerPackId(packId: packId)
+
+        return .merged(needsUpdate: needsUpdate, stickerPackId)
+    }
+}
+
 // MARK: - Call Link Record
 
 class StorageServiceCallLinkRecordUpdater: StorageServiceRecordUpdater {
@@ -2615,6 +2785,373 @@ class StorageServiceCallLinkRecordUpdater: StorageServiceRecordUpdater {
         }
         self.callLinkStore.update(callLink, tx: tx)
         return .merged(needsUpdate: false, rootKey.bytes)
+    }
+}
+
+// MARK: - Chat Folder Record
+
+class StorageServiceChatFolderRecordUpdater: StorageServiceRecordUpdater {
+    typealias IdType = UUID
+    typealias RecordType = StorageServiceProtoChatFolderRecord
+
+    let chatFolderStore: ChatFolderStore
+    private let groupStore = GroupStore()
+    private let recipientStore: RecipientStore
+    private let recipientFetcher: RecipientFetcher
+
+    init(
+        chatFolderStore: ChatFolderStore,
+        recipientStore: RecipientStore,
+        recipientFetcher: RecipientFetcher,
+    ) {
+        self.chatFolderStore = chatFolderStore
+        self.recipientStore = recipientStore
+        self.recipientFetcher = recipientFetcher
+    }
+
+    func unknownFields(for record: StorageServiceProtoChatFolderRecord) -> UnknownStorage? { record.unknownFields }
+
+    func buildStorageItem(for record: StorageServiceProtoChatFolderRecord) -> StorageService.StorageItem {
+        return StorageService.StorageItem(identifier: .generate(type: .chatFolder), chatFolder: record)
+    }
+
+    // MARK: - Building
+
+    func buildRecord(
+        for chatFolderId: UUID,
+        unknownFields: UnknownStorage?,
+        transaction tx: DBReadTransaction,
+    ) -> StorageServiceProtoChatFolderRecord? {
+        guard let folder = chatFolderStore.fetchRecord(chatFolderId: chatFolderId, tx: tx) else {
+            return nil
+        }
+
+        var builder = StorageServiceProtoChatFolderRecord.builder()
+        builder.setId(chatFolderId.data)
+        builder.setName(folder.name)
+        builder.setPosition(folder.position)
+        builder.setShowOnlyUnread(folder.showOnlyUnread)
+        builder.setShowMutedChats(folder.showMutedChats)
+        builder.setIncludeAllIndividualChats(folder.includeAllIndividualChats)
+        builder.setIncludeAllGroupChats(folder.includeAllGroupChats)
+        switch folder.folderType {
+        case .all: builder.setFolderType(.all)
+        case .custom: builder.setFolderType(.custom)
+        }
+        if folder.isDeleted {
+            builder.setDeletedAtTimestampMs(UInt64(clamping: folder.deletedAtTimestampMs))
+        } else {
+            var included = [StorageServiceProtoRecipient]()
+            var excluded = [StorageServiceProtoRecipient]()
+            for (membershipType, recipient) in recipientProtos(folderRowId: folder.id, tx: tx) {
+                switch membershipType {
+                case .included: included.append(recipient)
+                case .excluded: excluded.append(recipient)
+                }
+            }
+            builder.setIncludedRecipients(included)
+            builder.setExcludedRecipients(excluded)
+        }
+        if let unknownFields {
+            builder.setUnknownFields(unknownFields)
+        }
+        return builder.buildInfallibly()
+    }
+
+    private func recipientProtos(
+        folderRowId: Int64,
+        tx: DBReadTransaction,
+    ) -> [(ChatFolder.MembershipType, StorageServiceProtoRecipient)] {
+        let memberships = chatFolderStore.fetchMemberships(folderRowId: folderRowId, tx: tx)
+        return memberships.compactMap { membership in
+            let identifier: StorageServiceProtoRecipientOneOfIdentifier
+            switch membership.chat {
+            case .contact(let recipientRowId):
+                guard let contactProto = contactProto(recipientRowId: recipientRowId, tx: tx) else {
+                    return nil
+                }
+                identifier = .contact(contactProto)
+            case .group(let groupRowId):
+                guard let masterKey = groupStore.fetchGroup(rowId: groupRowId, tx: tx)?.masterKey else {
+                    return nil
+                }
+                identifier = .groupMasterKey(masterKey.serialize())
+            }
+            var builder = StorageServiceProtoRecipient.builder()
+            builder.setIdentifier(identifier)
+            return (membership.membershipType, builder.buildInfallibly())
+        }
+    }
+
+    private func contactProto(
+        recipientRowId: SignalRecipient.RowId,
+        tx: DBReadTransaction,
+    ) -> StorageServiceProtoRecipientContact? {
+        guard
+            let recipient = recipientStore.fetchRecipient(rowId: recipientRowId, tx: tx),
+            let address = NormalizedDatabaseRecordAddress(
+                aci: recipient.aci,
+                phoneNumber: recipient.phoneNumber?.stringValue,
+                pni: recipient.pni,
+            ),
+            let serviceId = address.serviceId
+        else {
+            return nil
+        }
+        var builder = StorageServiceProtoRecipientContact.builder()
+        builder.setServiceIDBinary(serviceId.serviceIdBinary)
+        if let phoneNumber = address.phoneNumber {
+            builder.setE164(phoneNumber)
+        }
+        return builder.buildInfallibly()
+    }
+
+    // MARK: - Merging
+
+    func mergeRecord(
+        _ record: StorageServiceProtoChatFolderRecord,
+        transaction tx: DBWriteTransaction,
+    ) -> StorageServiceMergeResult<UUID> {
+        guard
+            let id = record.id,
+            let (uuid, byteCount) = UUID.from(data: id),
+            byteCount == id.count
+        else {
+            return .invalid
+        }
+
+        let folderType: ChatFolderRecord.FolderType
+        switch record.folderType {
+        case .all: folderType = .all
+        case .custom: folderType = .custom
+        case .unknown, .UNRECOGNIZED: return .invalid
+        }
+
+        let deletedAtTimestampMs = Int64(clamping: record.deletedAtTimestampMs)
+
+        var localRecord = chatFolderStore.fetchRecord(chatFolderId: uuid, tx: tx)
+        var replacedId: UUID?
+        if localRecord == nil, folderType == .all {
+            // localRecord is nil, meaning we don't have a local record
+            // _with this ID_, but we should still already have a .all folder
+            // _with a different ID_.
+            replacedId = chatFolderStore.fetchOrInsertAllChatsRecord(tx: tx).chatFolderId
+            chatFolderStore.setAllChatsChatFolderId(uuid, tx: tx)
+            localRecord = chatFolderStore.fetchRecord(chatFolderId: uuid, tx: tx)
+        }
+
+        let isDeleted = deletedAtTimestampMs > 0
+
+        if folderType == .all, isDeleted {
+            // All Chats shouldn't ever be deleted, so fix it if it happened.
+            return .merged(needsUpdate: true, uuid, replacedId: replacedId)
+        }
+
+        if let localRecord, localRecord.isDeleted {
+            // Earliest deletion wins. If the local record is deleted but it
+            // isn't deleted remotely, push that.
+            let needsUpdate = !isDeleted || deletedAtTimestampMs > localRecord.deletedAtTimestampMs
+            if isDeleted, deletedAtTimestampMs < localRecord.deletedAtTimestampMs {
+                chatFolderStore.markDeleted(
+                    chatFolderId: uuid,
+                    deletedAtTimestampMs: deletedAtTimestampMs,
+                    tx: tx,
+                )
+            }
+            return .merged(needsUpdate: needsUpdate, uuid, replacedId: replacedId)
+        }
+
+        if isDeleted {
+            if let localRecord {
+                chatFolderStore.markDeleted(
+                    chatFolderId: localRecord.chatFolderId,
+                    deletedAtTimestampMs: deletedAtTimestampMs,
+                    tx: tx,
+                )
+            } else {
+                _ = chatFolderStore.insertCustomFolderRecord(
+                    chatFolderId: uuid,
+                    name: record.name ?? "",
+                    position: ChatFolderRecord.deletedPosition,
+                    showOnlyUnread: record.showOnlyUnread,
+                    showMutedChats: record.showMutedChats,
+                    includeAllIndividualChats: record.includeAllIndividualChats,
+                    includeAllGroupChats: record.includeAllGroupChats,
+                    deletedAtTimestampMs: deletedAtTimestampMs,
+                    tx: tx,
+                )
+            }
+            return .merged(needsUpdate: false, uuid, replacedId: replacedId)
+        }
+
+        let updated: ChatFolderRecord
+        if var localRecord {
+            localRecord.name = record.name ?? ""
+            localRecord.showOnlyUnread = record.showOnlyUnread
+            localRecord.showMutedChats = record.showMutedChats
+            localRecord.includeAllIndividualChats = record.includeAllIndividualChats
+            localRecord.includeAllGroupChats = record.includeAllGroupChats
+            localRecord.position = record.position
+            chatFolderStore.update(localRecord, tx: tx)
+            updated = localRecord
+        } else {
+            // All Chats always has a local record by now, so this is a new
+            // custom folder.
+            updated = chatFolderStore.insertCustomFolderRecord(
+                chatFolderId: uuid,
+                name: record.name ?? "",
+                position: record.position,
+                showOnlyUnread: record.showOnlyUnread,
+                showMutedChats: record.showMutedChats,
+                includeAllIndividualChats: record.includeAllIndividualChats,
+                includeAllGroupChats: record.includeAllGroupChats,
+                deletedAtTimestampMs: 0,
+                tx: tx,
+            )
+        }
+
+        chatFolderStore.replaceMemberships(
+            folderRowId: updated.id,
+            includedChats: chats(record.includedRecipients, tx: tx),
+            excludedChats: chats(record.excludedRecipients, tx: tx),
+            tx: tx,
+        )
+
+        return .merged(needsUpdate: false, uuid, replacedId: replacedId)
+    }
+
+    /// Chats are members through their SignalRecipient or GroupRecord, which
+    /// are created if needed, so they're kept even if their thread doesn't
+    /// exist yet.
+    private func chats(
+        _ recipients: [StorageServiceProtoRecipient],
+        tx: DBWriteTransaction,
+    ) -> Set<ChatFolderChatRecord.Chat> {
+        var chats = Set<ChatFolderChatRecord.Chat>()
+        for recipient in recipients {
+            switch recipient.identifier {
+            case .contact(let contact)?:
+                let serviceId = ServiceId.parseFrom(
+                    serviceIdBinary: contact.serviceIDBinary,
+                    serviceIdString: contact.serviceID,
+                )
+                // Prefer the ACI or PNI. A contact found by phone number alone
+                // has no service ID, so building the folder would leave it out.
+                // The record's phone number isn't trusted to link a PNI to it.
+                let signalRecipient: SignalRecipient
+                if let serviceId {
+                    signalRecipient = recipientFetcher.fetchOrCreate(serviceId: serviceId, tx: tx)
+                } else if let phoneNumber = E164(contact.e164) {
+                    signalRecipient = recipientFetcher.fetchOrCreate(phoneNumber: phoneNumber, tx: tx)
+                } else {
+                    Logger.warn("Dropping chat folder member with an invalid address")
+                    continue
+                }
+                chats.insert(.contact(recipientRowId: signalRecipient.id))
+            case .groupMasterKey(let masterKeyData)?:
+                guard let masterKey = try? GroupMasterKey(contents: masterKeyData) else {
+                    Logger.warn("Dropping chat folder group with an invalid master key")
+                    continue
+                }
+                let secretParams = GroupV2ContextInfo.deriveFrom(masterKey: masterKey).groupSecretParams
+                let groupRecord = groupStore.fetchGroupOrInsert(
+                    secretParams: secretParams,
+                    tx: tx,
+                )
+                chats.insert(.group(groupRowId: groupRecord.rowId))
+            case .legacyGroupID?:
+                // Legacy chats only appear in All chats, so a GV1 group from
+                // another client isn't kept. Editing the folder here uploads
+                // it without the group.
+                continue
+            case nil:
+                continue
+            }
+        }
+        return chats
+    }
+}
+
+class StorageServiceFavoriteStickerRecordUpdater: StorageServiceRecordUpdater {
+    typealias IdType = FavoriteStickerId
+    typealias RecordType = StorageServiceProtoFavoriteStickerRecord
+
+    let stickerManager: StickerManager
+
+    init(
+        stickerManager: StickerManager,
+    ) {
+        self.stickerManager = stickerManager
+    }
+
+    func unknownFields(for record: StorageServiceProtoFavoriteStickerRecord) -> UnknownStorage? {
+        record.unknownFields
+    }
+
+    func buildStorageItem(for record: StorageServiceProtoFavoriteStickerRecord) -> StorageService.StorageItem {
+        return StorageService.StorageItem(identifier: .generate(type: .favoriteStickerPack), favoriteSticker: record)
+    }
+
+    func buildRecord(
+        for favoriteStickerId: FavoriteStickerId,
+        unknownFields: SwiftProtobuf.UnknownStorage?,
+        transaction: DBReadTransaction,
+    ) -> StorageServiceProtoFavoriteStickerRecord? {
+        guard
+            let favoriteStickerRecord = stickerManager.fetchFavoriteStickerRecord(
+                packId: favoriteStickerId.packId,
+                stickerId: favoriteStickerId.stickerId,
+                tx: transaction,
+            )
+        else {
+            return nil
+        }
+
+        var builder = StorageServiceProtoFavoriteStickerRecord.builder()
+
+        // If a sticker is unfavorited, packKey and favoritedAt should be unset
+        if let unfavoritedAt = favoriteStickerRecord.unfavoritedAt {
+            builder.setDeletedAtTimestamp(UInt64(clamping: unfavoritedAt))
+        } else {
+            guard
+                let favoritedAt = favoriteStickerRecord.favoritedAt,
+                let packKey = favoriteStickerRecord.packKey
+            else {
+                return nil
+            }
+            builder.setPackKey(packKey)
+            builder.setFavoritedAtTimestamp(UInt64(clamping: favoritedAt))
+        }
+
+        builder.setPackID(favoriteStickerRecord.packId)
+        builder.setStickerID(favoriteStickerRecord.stickerId)
+
+        if let unknownFields {
+            builder.setUnknownFields(unknownFields)
+        }
+        return builder.buildInfallibly()
+    }
+
+    func mergeRecord(
+        _ record: StorageServiceProtoFavoriteStickerRecord,
+        transaction: DBWriteTransaction,
+    ) -> StorageServiceMergeResult<FavoriteStickerId> {
+        guard
+            let packID = record.packID
+        else {
+            owsFailDebug("invalid sticker pack info")
+            return .invalid
+        }
+
+        let needsUpdate = stickerManager.mergeFavoriteStickerFromStorageServiceAndCheckNeedsUpdate(
+            packID: packID,
+            storageServiceRecord: record,
+            tx: transaction,
+        )
+
+        let favoriteStickerId = FavoriteStickerId(packId: packID, stickerId: record.stickerID)
+
+        return .merged(needsUpdate: needsUpdate, favoriteStickerId)
     }
 }
 

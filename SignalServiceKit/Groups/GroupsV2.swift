@@ -14,7 +14,7 @@ public enum GroupsV2Error: Error {
     case cannotBuildGroupChangeProto_conflictingChange
     case cannotBuildGroupChangeProto_tooManyMembers
     case localUserIsNotARequestingMember
-    case cantApplyChangesToPlaceholder
+    case cantApplyChangesWithoutSnapshot
     case expiredGroupInviteLink
     case terminatedGroup
     case groupBlocked
@@ -86,6 +86,7 @@ public protocol GroupsV2 {
         spamReportingMetadata: GroupUpdateSpamReportingMetadata,
         changeActionsProto: GroupsProtoGroupChangeActions,
         groupSecretParams: GroupSecretParams,
+        receivedDataDeletionRequest: ReceivedGroupDataDeletionRequest?,
     ) async throws
 
     func uploadGroupAvatar(avatarData: Data, groupSecretParams: GroupSecretParams) async throws -> String
@@ -186,6 +187,7 @@ public enum GroupChangeActionFetchSource {
 public struct GroupsV2BuiltGroupChange {
     let proto: GroupsProtoGroupChangeActions
     let groupUpdateMessageBehavior: GroupUpdateMessageBehavior
+    let dataDeletionRequest: GroupDataDeletionRequest?
 }
 
 // MARK: -
@@ -206,6 +208,7 @@ public protocol GroupV2Updates {
         changeActionsProto: GroupsProtoGroupChangeActions,
         groupSendEndorsementsResponse: GroupSendEndorsementsResponse?,
         downloadedAvatars: GroupAvatarStateMap,
+        receivedDataDeletionRequest: ReceivedGroupDataDeletionRequest?,
         transaction: DBWriteTransaction,
     ) throws -> TSGroupThread
 
@@ -470,6 +473,7 @@ public class MockGroupsV2: GroupsV2 {
         spamReportingMetadata: GroupUpdateSpamReportingMetadata,
         changeActionsProto: GroupsProtoGroupChangeActions,
         groupSecretParams: GroupSecretParams,
+        receivedDataDeletionRequest: ReceivedGroupDataDeletionRequest?,
     ) async throws {
         owsFail("Not implemented.")
     }
@@ -595,6 +599,7 @@ public class MockGroupV2Updates: GroupV2Updates {
         changeActionsProto: GroupsProtoGroupChangeActions,
         groupSendEndorsementsResponse: GroupSendEndorsementsResponse?,
         downloadedAvatars: GroupAvatarStateMap,
+        receivedDataDeletionRequest: ReceivedGroupDataDeletionRequest?,
         transaction: DBWriteTransaction,
     ) throws -> TSGroupThread {
         owsFail("Not implemented.")
