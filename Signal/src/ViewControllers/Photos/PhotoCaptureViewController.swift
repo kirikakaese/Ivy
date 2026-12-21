@@ -135,12 +135,7 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
 
         delegate?.photoCaptureViewControllerViewWillAppear(self)
 
-        let previewOrientation: AVCaptureVideoOrientation
-        if UIDevice.current.isIPad, let windowScene = view.window?.windowScene {
-            previewOrientation = AVCaptureVideoOrientation(interfaceOrientation: windowScene.interfaceOrientation) ?? .portrait
-        } else {
-            previewOrientation = .portrait
-        }
+        let previewOrientation = previewOrientationForCurrentWindow()
         UIViewController.attemptRotationToDeviceOrientation()
         cameraCaptureSession.updateVideoPreviewConnection(toOrientation: previewOrientation)
         updateButtonIconOrientations(isAnimated: false, captureOrientation: previewOrientation)
@@ -200,9 +195,8 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        guard UIDevice.current.isIPad else { return }
-
-        // Since we support iPad multitasking, we cannot *disable* rotation of our views.
+        // iPad multitasking and the inner display of iPhone Duo can resize or rotate
+        // our views, and opening or closing iPhone Duo moves us between displays.
         // Rotating the preview layer is really distracting, so we fade out the preview layer
         // while the rotation occurs.
         self.previewView.alpha = 0
@@ -211,11 +205,25 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
                 self.layout = self.layoutForCurrentViewState()
             },
             completion: { _ in
+                let previewOrientation = self.previewOrientationForCurrentWindow()
+                self.cameraCaptureSession.updateVideoPreviewConnection(toOrientation: previewOrientation)
+                // Undo any icon rotation from while the UI was locked to portrait.
+                if self.view.ignoresSupportedInterfaceOrientations {
+                    self.updateButtonIconOrientations(isAnimated: false, captureOrientation: .portrait)
+                }
                 UIView.animate(withDuration: 0.1) {
                     self.previewView.alpha = 1
                 }
             },
         )
+    }
+
+    /// The preview only follows the window where the UI isn't locked to portrait.
+    private func previewOrientationForCurrentWindow() -> AVCaptureVideoOrientation {
+        guard view.ignoresSupportedInterfaceOrientations, let windowScene = view.window?.windowScene else {
+            return .portrait
+        }
+        return AVCaptureVideoOrientation(interfaceOrientation: windowScene.interfaceOrientation) ?? .portrait
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -1148,8 +1156,10 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
     private func updateButtonIconOrientations(isAnimated: Bool, captureOrientation: AVCaptureVideoOrientation) {
         guard UIDevice.current.isIPad == false else { return }
 
+        // Icons only counter-rotate while the UI is locked to portrait.
+        let iconOrientation: AVCaptureVideoOrientation = view.ignoresSupportedInterfaceOrientations ? .portrait : captureOrientation
         let transformFromOrientation: CGAffineTransform
-        switch captureOrientation {
+        switch iconOrientation {
         case .portrait:
             transformFromOrientation = .identity
         case .portraitUpsideDown:
@@ -1693,6 +1703,8 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
         didFindStringValue stringValue: String?,
         dataValue: Data?,
     ) {
+        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+
         guard let qrCodeString = stringValue else {
             return
         }
@@ -1716,12 +1728,17 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
 
                 showUsernameLinkSheet(username: username, aci: aci)
             }
-        } else if let provisioningURL = DeviceProvisioningURL(urlString: qrCodeString) {
-
-            let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+        } else if
+            let provisioningURL = DeviceProvisioningURL(urlString: qrCodeString),
             let registeredState = try? tsAccountManager.registeredStateWithMaybeSneakyTransaction()
+        {
+            guard registeredState.isPrimary else {
+                Logger.warn("Ignoring provisioning URL scanned on linked device.")
+                return
+            }
+
             switch provisioningURL.linkType {
-            case .linkDevice where registeredState?.isPrimary == true:
+            case .linkDevice:
                 qrCodeScanned = true
                 let linkDeviceWarningActionSheet = ActionSheetController(
                     message: OWSLocalizedString(
@@ -1764,9 +1781,6 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
                 } else {
                     presentBlock()
                 }
-
-            case .linkDevice:
-                Logger.warn("Scanned linkDevice provisioning URL, but not a registered primary.")
             }
         }
     }
@@ -1801,12 +1815,11 @@ class PhotoCaptureViewController: OWSViewController, OWSNavigationChildControlle
                 "PHOTO_CAPTURE_USERNAME_QR_CODE_FOUND_CTA",
                 comment: "Button label for opening the chat on a sheet presented from photo capture view indicating that a username QR code was found.",
             ),
-            proceedAction: { [weak self] _ in
+            proceedAction: { _ in
                 SignalApp.shared.presentConversationForAddress(
                     SignalServiceAddress(aci),
-                    animated: false,
+                    animated: true,
                 )
-                self?.dismiss(animated: true)
             },
             fromViewController: self,
             dismissalDelegate: self,

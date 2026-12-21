@@ -29,13 +29,11 @@ class GroupStorySettingsViewController: OWSTableViewController2 {
                 image: Theme.iconImage(.contextMenuOpenInChat),
                 handler: { [weak self] _ in
                     guard let self else { return }
-                    self.dismiss(animated: true) {
-                        SignalApp.shared.presentConversationForThread(
-                            threadUniqueId: self.thread.uniqueId,
-                            action: .compose,
-                            animated: true,
-                        )
-                    }
+                    SignalApp.shared.presentConversationForThread(
+                        threadUniqueId: self.thread.uniqueId,
+                        action: .compose,
+                        animated: true,
+                    )
                 },
             ),
         ])
@@ -112,7 +110,7 @@ class GroupStorySettingsViewController: OWSTableViewController2 {
                         icon: .groupInfoShowAllMembers,
                         iconSize: AvatarBuilder.smallAvatarSizePoints,
                         innerIconSize: 20,
-                        iconTintColor: Theme.primaryTextColor,
+                        iconTintColor: .Signal.label,
                     )
 
                     let rowLabel = UILabel()

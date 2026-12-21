@@ -10,14 +10,9 @@ import LibSignalClient
 enum ContactSyncAttachmentBuilder {
     static func buildAttachmentFile(
         contactsManager: OWSContactsManager,
+        localIdentifiers: LocalIdentifiers,
         tx: DBReadTransaction,
     ) -> URL? {
-        let tsAccountManager = DependenciesBridge.shared.tsAccountManager
-        guard let localAddress = tsAccountManager.localIdentifiers(tx: tx)?.aciAddress else {
-            owsFailDebug("Missing localAddress.")
-            return nil
-        }
-
         let fileUrl = OWSFileSystem.temporaryFileUrl(
             fileExtension: nil,
             isAvailableWhileDeviceLocked: true,
@@ -42,7 +37,7 @@ enum ContactSyncAttachmentBuilder {
             }
             try fetchAndWriteContacts(
                 to: ContactOutputStream(outputStream: outputStream),
-                localAddress: localAddress,
+                localAddress: localIdentifiers.aciAddress,
                 contactsManager: contactsManager,
                 tx: tx,
             )
@@ -82,14 +77,14 @@ enum ContactSyncAttachmentBuilder {
         // all existing stale information via removeRedundantPhoneNumbers.
         var seenAddresses = Set<SignalServiceAddress>()
 
-        let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
 
         for signalAccount in signalAccounts {
             try autoreleasepool {
                 guard let phoneNumber = signalAccount.recipientPhoneNumber else {
                     return
                 }
-                let signalRecipient = recipientDatabaseTable.fetchRecipient(phoneNumber: phoneNumber, transaction: tx)
+                let signalRecipient = recipientStore.fetchRecipient(phoneNumber: phoneNumber, transaction: tx)
                 guard let signalRecipient else {
                     return
                 }

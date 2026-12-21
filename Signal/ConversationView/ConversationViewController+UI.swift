@@ -5,13 +5,11 @@
 
 import LibSignalClient
 import SignalServiceKit
-public import SignalUI
+import SignalUI
 
 extension ConversationViewController {
 
-    public func updateNavigationTitle() {
-        AssertIsOnMainThread()
-
+    func updateNavigationTitle() {
         let title = threadViewModel.name
 
         // Important as it will be displayed in <Back button popup in view controllers
@@ -35,9 +33,7 @@ extension ConversationViewController {
         headerView.updateTitleSpinning()
     }
 
-    public func createHeaderViews() {
-        AssertIsOnMainThread()
-
+    func createHeaderViews() {
         headerView.configure(threadViewModel: threadViewModel)
         headerView.accessibilityLabel = OWSLocalizedString(
             "CONVERSATION_SETTINGS",
@@ -60,8 +56,6 @@ extension ConversationViewController {
 #if USE_DEBUG_UI
     @objc
     private func navigationTitleLongPressed(_ gestureRecognizer: UIGestureRecognizer) {
-        AssertIsOnMainThread()
-
         if gestureRecognizer.state == .began {
             DebugUITableViewController.presentDebugUI(
                 fromViewController: self,
@@ -71,7 +65,7 @@ extension ConversationViewController {
     }
 #endif
 
-    public var unreadCountViewDiameter: CGFloat { 16 }
+    var unreadCountViewDiameter: CGFloat { 16 }
 
     private class JoinGroupCallButton: UIButton {
 
@@ -150,9 +144,7 @@ extension ConversationViewController {
         }
     }
 
-    public func updateBarButtonItems() {
-        AssertIsOnMainThread()
-
+    func updateBarButtonItems() {
         guard !thread.isReleaseNotesThread else {
             return
         }
@@ -174,13 +166,11 @@ extension ConversationViewController {
                 return
             }
             owsAssertDebug(navigationItem.searchController != nil)
-            return
 
         case .selection:
             navigationItem.rightBarButtonItems = [cancelSelectionBarButtonItem]
             navigationItem.leftBarButtonItem = deleteAllBarButtonItem
             navigationItem.hidesBackButton = true
-            return
 
         case .normal:
             if userLeftGroup {
@@ -218,10 +208,12 @@ extension ConversationViewController {
                         AppEnvironment.shared.callService.callServiceState.currentCall == nil
                             || isCurrentCallForThread,
                     )
-                    videoCallButton.accessibilityLabel = OWSLocalizedString(
+                    let videoCallLabel = OWSLocalizedString(
                         "VIDEO_CALL_LABEL",
                         comment: "Accessibility label for placing a video call",
                     )
+                    videoCallButton.title = videoCallLabel
+                    videoCallButton.accessibilityLabel = videoCallLabel
                     groupCallBarButtonItem = videoCallButton
                     barButtons.append(videoCallButton)
                 } else {
@@ -229,20 +221,24 @@ extension ConversationViewController {
                         self?.startIndividualAudioCall()
                     }
                     audioCallButton.isEnabled = AppEnvironment.shared.callService.callServiceState.currentCall == nil
-                    audioCallButton.accessibilityLabel = OWSLocalizedString(
+                    let voiceCallLabel = OWSLocalizedString(
                         "VOICE_CALL_LABEL",
                         comment: "Accessibility label for placing a voice call",
                     )
+                    audioCallButton.title = voiceCallLabel
+                    audioCallButton.accessibilityLabel = voiceCallLabel
                     barButtons.append(audioCallButton)
 
                     let videoCallButton = UIBarButtonItem.button(icon: .buttonVideoCall) { [weak self] in
                         self?.startIndividualVideoCall()
                     }
                     videoCallButton.isEnabled = AppEnvironment.shared.callService.callServiceState.currentCall == nil
-                    videoCallButton.accessibilityLabel = OWSLocalizedString(
+                    let videoCallLabel = OWSLocalizedString(
                         "VIDEO_CALL_LABEL",
                         comment: "Accessibility label for placing a video call",
                     )
+                    videoCallButton.title = videoCallLabel
+                    videoCallButton.accessibilityLabel = videoCallLabel
                     barButtons.append(videoCallButton)
                 }
             }
@@ -254,11 +250,10 @@ extension ConversationViewController {
             }
 #endif
             navigationItem.rightBarButtonItems = barButtons
-            return
         }
     }
 
-    public func updateReleaseNotesBarButtonItems() {
+    func updateReleaseNotesBarButtonItems() {
         let icon: UIImage = threadViewModel.isMuted ? Theme.iconImage(.buttonUnmute) : Theme.iconImage(.buttonMute)
         let muteButton = UIBarButtonItem(
             image: icon,
@@ -275,7 +270,7 @@ extension ConversationViewController {
         navigationItem.rightBarButtonItem = muteButton
     }
 
-    public func updateNavigationBarSubtitleLabel() {
+    func updateNavigationBarSubtitleLabel() {
         let subtitleText = NSMutableAttributedString()
         let subtitleFont = headerView.subtitleLabel.font!
         // To ensure a single source of text color do not set `color` attributes unless you really need to.
@@ -348,7 +343,7 @@ extension ConversationViewController {
         headerView.subtitleLabel.attributedText = subtitleText
     }
 
-    public var safeContentHeight: CGFloat {
+    var safeContentHeight: CGFloat {
         // Don't use self.collectionView.contentSize.height as the collection view's
         // content size might not be set yet.
         //
@@ -363,12 +358,19 @@ extension ConversationViewController {
         voiceMemoDraft: VoiceMessageInterruptedDraft?,
         editTarget: TSOutgoingMessage?,
     ) -> ConversationInputToolbar {
-        AssertIsOnMainThread()
+
         owsAssertDebug(hasViewWillAppearEverBegun)
 
         let quotedReply: DraftQuotedReplyModel?
         if let draftReply {
-            quotedReply = buildDraftQuotedReply(draftReply)
+            if let editTarget {
+                // An edit keeps its existing quote, so rebuild it from the message being edited.
+                quotedReply = self.context.db.read { tx in
+                    buildDraftQuotedReplyForEditing(editTarget, tx: tx)
+                }
+            } else {
+                quotedReply = buildDraftQuotedReply(draftReply)
+            }
         } else {
             quotedReply = nil
         }
@@ -394,6 +396,30 @@ extension ConversationViewController {
 
     func buildDraftQuotedReply(_ draftReply: ThreadReplyInfo) -> DraftQuotedReplyModel? {
         return SSKEnvironment.shared.databaseStorageRef.read { transaction in
+            if let groupIdData = draftReply.privateReplyGroupId {
+                guard
+                    let contactThread = thread as? TSContactThread,
+                    contactThread.contactAddress.aci == draftReply.author,
+                    let groupId = try? GroupIdentifier(contents: groupIdData),
+                    let group = TSGroupThread.fetchThread(forGroupId: groupId, tx: transaction),
+                    let original = InteractionFinder.findMessage(
+                        withTimestamp: draftReply.timestamp,
+                        threadId: group.uniqueId,
+                        author: SignalServiceAddress(draftReply.author),
+                        transaction: transaction,
+                    ) as? TSIncomingMessage,
+                    MessageActionBuilder.canReplyPrivately(message: original, thread: group)
+                else {
+                    return nil
+                }
+                return DependenciesBridge.shared.quotedReplyManager.buildDraftQuotedReply(
+                    originalMessage: original,
+                    privateReplyGroupId: groupId,
+                    loadNormalizedImage: NormalizedImage.loadImage(imageSource:maxPixelSize:),
+                    tx: transaction,
+                )
+            }
+
             let interaction = try? InteractionFinder.fetchInteractions(
                 timestamp: draftReply.timestamp,
                 transaction: transaction,
@@ -415,6 +441,7 @@ extension ConversationViewController {
             }
             return DependenciesBridge.shared.quotedReplyManager.buildDraftQuotedReply(
                 originalMessage: interaction,
+                privateReplyGroupId: nil,
                 loadNormalizedImage: NormalizedImage.loadImage(imageSource:maxPixelSize:),
                 tx: transaction,
             )
@@ -422,14 +449,30 @@ extension ConversationViewController {
         }
     }
 
-}
+    func buildDraftQuotedReplyForEditing(_ message: TSOutgoingMessage, tx: DBReadTransaction) -> DraftQuotedReplyModel? {
+        guard let quote = message.quotedMessage else { return nil }
+        let manager = DependenciesBridge.shared.quotedReplyManager
+        let original = manager.findOriginalMessage(for: quote, replyThreadId: message.uniqueThreadId, tx: tx)
+        if let original, original is OWSPaymentMessage {
+            return DraftQuotedReplyModel.forEditingOriginalPaymentMessage(
+                originalMessage: original,
+                replyMessage: message,
+                quotedReply: quote,
+                tx: tx,
+            )
+        }
+        return manager.buildDraftQuotedReplyForEditing(
+            quotedReplyMessage: message,
+            quotedReply: quote,
+            originalMessage: original,
+            loadNormalizedImage: NormalizedImage.loadImage(imageSource:maxPixelSize:),
+            tx: tx,
+        )
+    }
 
-// MARK: - Keyboard Shortcuts
+    // MARK: - Keyboard Shortcuts
 
-public extension ConversationViewController {
     func focusInputToolbar() {
-        AssertIsOnMainThread()
-
         guard hasViewWillAppearEverBegun else {
             owsFailDebug("InputToolbar not yet ready.")
             return
@@ -439,23 +482,22 @@ public extension ConversationViewController {
         }
 
         inputToolbar.clearDesiredKeyboard()
-        self.popKeyBoard()
+        popKeyBoard()
     }
 
     func openAllMedia() {
-        AssertIsOnMainThread()
-
         guard hasViewWillAppearEverBegun else {
             owsFailDebug("InputToolbar not yet ready.")
             return
         }
 
-        self.showConversationSettingsAndShowAllMedia()
+        showConversationSettingsAndShowAllMedia()
     }
 
-    func openStickerKeyboard() {
-        AssertIsOnMainThread()
-
+    func openStickerKeyboard(
+        page: StickerPickerPage? = nil,
+        bouncing stickerInfo: StickerInfo? = nil,
+    ) {
         guard hasViewWillAppearEverBegun else {
             owsFailDebug("InputToolbar not yet ready.")
             return
@@ -464,12 +506,10 @@ public extension ConversationViewController {
             return
         }
 
-        inputToolbar.showStickerKeyboard()
+        inputToolbar.showStickerKeyboard(page: page, bouncingSticker: stickerInfo)
     }
 
     func openAttachmentKeyboard() {
-        AssertIsOnMainThread()
-
         guard hasViewWillAppearEverBegun else {
             owsFailDebug("InputToolbar not yet ready.")
             return
@@ -482,8 +522,6 @@ public extension ConversationViewController {
     }
 
     func openGifSearch() {
-        AssertIsOnMainThread()
-
         guard hasViewWillAppearEverBegun else {
             owsFailDebug("InputToolbar not yet ready.")
             return
@@ -492,6 +530,6 @@ public extension ConversationViewController {
             return
         }
 
-        self.showGifPicker()
+        showGifPicker()
     }
 }

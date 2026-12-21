@@ -216,7 +216,7 @@ public class BadgeIssueSheetState {
         case .dontAsk:
             return ActionButton(
                 action: .dismiss,
-                text: CommonStrings.okayButton,
+                text: CommonStrings.okButton,
                 hasNotNow: false,
             )
         case .askToDonate(let donationAllowedToken):
@@ -263,10 +263,10 @@ public class BadgeIssueSheetState {
     }
 }
 
-class BadgeIssueSheet: OWSTableSheetViewController {
+class BadgeIssueSheet: NavTableSheetViewController {
     private let state: BadgeIssueSheetState
 
-    weak var delegate: BadgeIssueSheetDelegate?
+    weak var badgeIssueDelegate: BadgeIssueSheetDelegate?
 
     init(badge: ProfileBadge, mode: BadgeIssueSheetState.Mode) {
         let tsAccountManager = DependenciesBridge.shared.tsAccountManager
@@ -282,18 +282,19 @@ class BadgeIssueSheet: OWSTableSheetViewController {
         )
 
         super.init()
-
-        updateTableContents()
     }
 
-    override func tableContents() -> OWSTableContents {
-        let contents = OWSTableContents()
+    override var prefersNavigationBarHidden: Bool { true }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setContents(tableContents())
+    }
+
+    private func tableContents() -> OWSTableContents {
         let headerSection = OWSTableSection()
         headerSection.hasBackground = false
         headerSection.customHeaderHeight = 1
-        contents.add(headerSection)
-
         headerSection.add(.init(customCellBlock: { [weak self] in
             let cell = OWSTableItem.newCell()
             guard let self else { return cell }
@@ -302,7 +303,7 @@ class BadgeIssueSheet: OWSTableSheetViewController {
             let stackView = UIStackView()
             stackView.axis = .vertical
             stackView.alignment = .center
-            stackView.layoutMargins = .init(top: 24, left: 24, bottom: 0, right: 24)
+            stackView.layoutMargins = .init(margin: 24)
             stackView.isLayoutMarginsRelativeArrangement = true
 
             cell.contentView.addSubview(stackView)
@@ -352,14 +353,12 @@ class BadgeIssueSheet: OWSTableSheetViewController {
                 bodyLabel = label
             }
             stackView.addArrangedSubview(bodyLabel)
-            stackView.setCustomSpacing(24, after: bodyLabel)
 
             return cell
-        }, actionBlock: nil))
+        }))
 
         let buttonSection = OWSTableSection()
         buttonSection.hasBackground = false
-        contents.add(buttonSection)
         buttonSection.add(.init(customCellBlock: { [weak self] in
             let cell = OWSTableItem.newCell()
             cell.selectionStyle = .none
@@ -386,19 +385,14 @@ class BadgeIssueSheet: OWSTableSheetViewController {
             stackView.autoPinEdgesToSuperviewEdges()
 
             return cell
-        }, actionBlock: nil))
+        }))
 
-        return contents
-    }
-
-    override func willDismissInteractively() {
-        dismiss()
-        super.willDismissInteractively()
+        return OWSTableContents(sections: [headerSection, buttonSection])
     }
 
     private func didTapAction() {
         dismiss()
-        delegate?.badgeIssueSheetActionTapped(state.actionButton.action)
+        badgeIssueDelegate?.badgeIssueSheetActionTapped(state.actionButton.action)
     }
 
     private func dismiss() {

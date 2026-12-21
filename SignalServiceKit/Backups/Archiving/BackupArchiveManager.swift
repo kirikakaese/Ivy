@@ -4,11 +4,11 @@
 //
 
 import Foundation
-public import LibSignalClient
+import LibSignalClient
 
 public enum BackupArchive {}
 
-public enum BackupRestoreState: Int, Codable {
+public enum BackupRestoreState: Int64, Codable {
     /// Has never restored from a backup in this database's history
     case none = 0
     /// Finished restoring a backup but still has post-restore steps to complete.
@@ -28,14 +28,12 @@ public protocol BackupArchiveManager {
 
     /// Fetch the CDN info for the current backup
     func backupCdnInfo(
-        backupKey: MessageRootBackupKey,
         backupAuth: BackupServiceAuth,
         logger: PrefixedLogger,
     ) async throws -> BackupCdnInfo
 
     /// Download the encrypted backup for the current user to a local file.
     func downloadEncryptedBackup(
-        backupKey: MessageRootBackupKey,
         backupAuth: BackupServiceAuth,
         progress: OWSProgressSink?,
         logger: PrefixedLogger,
@@ -114,7 +112,7 @@ public protocol BackupArchiveManager {
     /// ``importEncryptedBackup(fileUrl:localIdentifiers:isPrimaryDevice:backupKey:backupPurpose:progress:)``
     /// will finalize on its own; however if this process is interrupted (by e.g. cancellation or app termination) callers MUST NOT import again
     /// but MUST call this method to finish the in-progress import finalization steps. This method is idempotent; import is not.
-    func finalizeBackupImport(progress: OWSProgressSink?) async throws
+    func finalizeBackupImport(progress: OWSProgressSink?) async
 
     /// Schedule an SVRB restore.  This value is checked at the beginning of backup export
     /// and will block on a completing the SVRB fetch before beginning the export.

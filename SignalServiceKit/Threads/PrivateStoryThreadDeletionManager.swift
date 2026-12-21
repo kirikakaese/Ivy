@@ -74,7 +74,7 @@ final class PrivateStoryThreadDeletionManagerImpl: PrivateStoryThreadDeletionMan
         tx: DBReadTransaction,
     ) -> UInt64? {
         guard let uniqueId = identifier.uuidString else { return nil }
-        return deletedAtTimestampStore.getUInt64(uniqueId, transaction: tx)
+        return deletedAtTimestampStore.fetchValue(UInt64.self, forKey: uniqueId, tx: tx)
     }
 
     func recordDeletedAtTimestamp(
@@ -96,11 +96,11 @@ final class PrivateStoryThreadDeletionManagerImpl: PrivateStoryThreadDeletionMan
             return
         }
 
-        deletedAtTimestampStore.setUInt64(timestamp, key: uniqueId, transaction: tx)
+        deletedAtTimestampStore.writeValue(timestamp, forKey: uniqueId, tx: tx)
     }
 
     func allDeletedIdentifiers(tx: DBReadTransaction) -> [Data] {
-        deletedAtTimestampStore.allKeys(transaction: tx).compactMap { UUID(uuidString: $0)?.data }
+        deletedAtTimestampStore.fetchKeys(tx: tx).compactMap { UUID(uuidString: $0)?.data }
     }
 
     func cleanUpDeletedTimestamps(tx: DBWriteTransaction) {
@@ -109,16 +109,17 @@ final class PrivateStoryThreadDeletionManagerImpl: PrivateStoryThreadDeletionMan
             return
         }
         var deletedIdentifiers = [Data]()
-        for identifier in deletedAtTimestampStore.allKeys(transaction: tx) {
+        for identifier in deletedAtTimestampStore.fetchKeys(tx: tx) {
             guard
-                let timestamp = deletedAtTimestampStore.getUInt64(
-                    identifier,
-                    transaction: tx,
+                let timestamp = deletedAtTimestampStore.fetchValue(
+                    UInt64.self,
+                    forKey: identifier,
+                    tx: tx,
                 ),
                 timeInterval(sinceTimestamp: timestamp) > remoteConfigProvider.currentConfig().messageQueueTime
             else { continue }
 
-            deletedAtTimestampStore.removeValue(forKey: identifier, transaction: tx)
+            deletedAtTimestampStore.removeValue(forKey: identifier, tx: tx)
 
             /// If we still have a private story thread for this deleted
             /// timestamp, it's now safe to purge it from the database.

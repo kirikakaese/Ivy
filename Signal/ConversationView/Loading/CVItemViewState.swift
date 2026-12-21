@@ -15,7 +15,7 @@ import SignalUI
 //
 // CVItemViewState might be affected by adjacent items, profile changes,
 // the passage of time, etc.
-public struct CVItemViewState: Equatable {
+struct CVItemViewState: Equatable {
     let shouldShowSenderAvatar: Bool
     let accessibilityAuthorName: String?
     let shouldHideFooter: Bool
@@ -35,10 +35,10 @@ public struct CVItemViewState: Equatable {
     let uiMode: ConversationUIMode
     let previousUIMode: ConversationUIMode
 
-    public var isShowingSelectionUI: Bool { uiMode.hasSelectionUI }
-    public var wasShowingSelectionUI: Bool { previousUIMode.hasSelectionUI }
+    var isShowingSelectionUI: Bool { uiMode.hasSelectionUI }
+    var wasShowingSelectionUI: Bool { previousUIMode.hasSelectionUI }
 
-    public class Builder {
+    class Builder {
         var shouldShowSenderAvatar = false
         var accessibilityAuthorName: String?
         var shouldHideFooter = false
@@ -560,19 +560,19 @@ struct CVItemModelBuilder: CVItemBuilding {
         if
             let nextMessage = nextItem?.interaction as? TSMessage,
             let rowId = nextMessage.sqliteRowId,
-            let attachment = DependenciesBridge.shared.attachmentStore
+            let referencedAttachment = DependenciesBridge.shared.attachmentStore
                 .fetchAnyReferencedAttachment(for: .messageBodyAttachment(messageRowId: rowId), tx: transaction),
-            attachment.attachment.asStream()?.contentType.isAudio
-            ?? MimeTypeUtil.isSupportedAudioMimeType(attachment.attachment.mimeType)
+            referencedAttachment.attachment.asStream()?.contentType.isAudio
+            ?? MimeTypeUtil.isSupportedAudioMimeType(referencedAttachment.attachment.mimeType)
         {
-            if let stream = attachment.asReferencedStream {
+            if let stream = referencedAttachment.asReferencedStream {
                 itemViewState.nextAudioAttachment = AudioAttachment(
                     attachmentStream: stream,
                     owningMessage: nextMessage,
                     metadata: nil,
                     receivedAtDate: nextMessage.receivedAtDate,
                 )
-            } else if let pointer = attachment.asReferencedAnyPointer {
+            } else if let pointer = referencedAttachment.asReferencedAnyPointer {
                 itemViewState.nextAudioAttachment = AudioAttachment(
                     attachmentPointer: pointer,
                     owningMessage: nextMessage,

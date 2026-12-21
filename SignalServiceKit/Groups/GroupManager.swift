@@ -436,13 +436,22 @@ public class GroupManager: NSObject {
 
     // MARK: - Remove From Group / Revoke Invite
 
+    /// - Parameter requestDataDeletion: Whether to ask the removed members to delete
+    /// their group data.
     public static func removeFromGroupOrRevokeInviteV2(
         secretParams: GroupSecretParams,
         serviceIds: [ServiceId],
+        requestDataDeletion: Bool,
     ) async throws {
         try await updateGroupV2(secretParams: secretParams, description: "Remove from group or revoke invite") { groupChangeSet in
             for serviceId in serviceIds {
                 groupChangeSet.removeMember(serviceId)
+            }
+            if requestDataDeletion {
+                // Only full members are asked to delete their data. Building the change narrows the
+                // request to the full members it removes, so invited members (by ACI or PNI) are left out.
+                owsAssertDebug(BuildFlags.groupDataDeletionSend)
+                groupChangeSet.setDataDeletionRequest(.membersRemoved(Set(serviceIds.compactMap { $0 as? Aci })))
             }
         }
     }
@@ -580,10 +589,16 @@ public class GroupManager: NSObject {
 
     // MARK: - Group Terminate
 
-    public static func terminateGroup(groupModel: TSGroupModelV2) async throws {
+    /// - Parameter requestDataDeletion: Whether to ask every member, including the
+    /// local user, to delete their group data.
+    public static func terminateGroup(groupModel: TSGroupModelV2, requestDataDeletion: Bool) async throws {
         try await refreshGroupSendEndorsementsIfNeeded(groupModel: groupModel)
         try await updateGroupV2(secretParams: groupModel.secretParams(), description: "Terminate group") { groupChangeSet in
             groupChangeSet.setShouldTerminateGroup()
+            if requestDataDeletion {
+                owsAssertDebug(BuildFlags.groupDataDeletionSend)
+                groupChangeSet.setDataDeletionRequest(.groupTerminated)
+            }
         }
     }
 
@@ -721,6 +736,7 @@ public class GroupManager: NSObject {
                     localDeviceId: localDeviceId,
                     spamReportingMetadata: .createdByLocalAction,
                     updatedLastVerifiedGroupNameHash: nil,
+                    dataDeletionRequest: nil,
                     transaction: tx,
                 )
             } catch {
@@ -746,6 +762,7 @@ public class GroupManager: NSObject {
         isUrgent: Bool = false,
         isDeletingAccount: Bool = false,
         groupChangeProtoData: Data? = nil,
+        dataDeletionRequest: GroupDataDeletionRequest? = nil,
     ) async -> Promise<Void> {
         return await SSKEnvironment.shared.databaseStorageRef.awaitableWrite { transaction -> Promise<Void> in
             let dmConfigurationStore = DependenciesBridge.shared.disappearingMessagesConfigurationStore
@@ -761,6 +778,7 @@ public class GroupManager: NSObject {
                 additionalRecipients: Self.invitedMembers(in: thread),
                 isUrgent: isUrgent,
                 isDeletingAccount: isDeletingAccount,
+                dataDeletionRequest: dataDeletionRequest,
                 transaction: transaction,
             )
             // "changeActionsProtoData" is _not_ an attachment, it is just put on
@@ -927,6 +945,7 @@ public class GroupManager: NSObject {
                 localDeviceId: localDeviceId,
                 spamReportingMetadata: spamReportingMetadata,
                 updatedLastVerifiedGroupNameHash: updatedLastVerifiedGroupNameHash,
+                dataDeletionRequest: nil,
                 transaction: transaction,
             )
             return groupThread
@@ -991,6 +1010,7 @@ public class GroupManager: NSObject {
         localDeviceId: DeviceId,
         spamReportingMetadata: GroupUpdateSpamReportingMetadata,
         updatedLastVerifiedGroupNameHash: Data?,
+        dataDeletionRequest: GroupDataDeletionRequest?,
         transaction: DBWriteTransaction,
     ) {
         guard
@@ -1083,9 +1103,9 @@ public class GroupManager: NSObject {
                             tx: transaction,
                         )
 
-                        // If there is exactly one group, it's the one we are leaving! We should
-                        // rotate, as it's the last group we have in common.
-                        if groupThreads.count == 1 {
+                        // If there are no other such groups we should rotate, as the one we're
+                        // leaving was the last group we had in common.
+                        if !groupThreads.contains(where: { $0.uniqueId != groupThread.uniqueId }) {
                             shouldRotateProfileKey = true
                             break
                         }
@@ -1158,21 +1178,27 @@ public class GroupManager: NSObject {
                 groupUpdateSource: groupUpdateSource,
                 localIdentifiers: localIdentifiers,
                 spamReportingMetadata: spamReportingMetadata,
+                dataDeletionRequest: dataDeletionRequest,
                 transaction: transaction,
             )
         }
     }
 
+    /// Groups with `otherMember` in which they can see our current profile key. We only
+    /// update our profile key in groups we're sharing our profile with, so other groups
+    /// may hold a stale one.
     private static func groupThreadsWithProfileKey(
         otherMember: ServiceId,
         localAci: Aci,
         tx: DBReadTransaction,
     ) -> some Collection<TSGroupThread> {
-        let groupMemberStore = DependenciesBridge.shared.groupMemberStore
+        let groupMemberStore = GroupMemberStore()
+        let profileManager = SSKEnvironment.shared.profileManagerRef
         let uniqueIds = groupMemberStore.groupThreadUniqueIds(withFullMember: otherMember, tx: tx)
         return TSGroupThread.activeGroupThreads(uniqueIds: uniqueIds, tx: tx)
             .lazy
             .filter { $0.groupMembership.hasProfileKeyInGroup(serviceId: localAci) }
+            .filter { profileManager.isGroupId(inProfileWhitelist: $0.groupId, transaction: tx) }
     }
 
     public static func hasGroupThreadWithProfileKey(

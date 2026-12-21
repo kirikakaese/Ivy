@@ -78,9 +78,9 @@ public class OWSReceiptManager: NSObject {
 
     private var isProcessing = AtomicValue(false, lock: .init())
 
-    static let keyValueStore = KeyValueStore(collection: "OWSReadReceiptManagerCollection")
-    private static let toLinkedDevicesReadReceiptMapStore = NewKeyValueStore(collection: "OWSReceiptManager.toLinkedDevicesReadReceiptMapStore")
-    private static let toLinkedDevicesViewedReceiptMapStore = NewKeyValueStore(collection: "OWSReceiptManager.toLinkedDevicesViewedReceiptMapStore")
+    private static let keyValueStore = KeyValueStore(collection: "OWSReadReceiptManagerCollection")
+    private static let toLinkedDevicesReadReceiptMapStore = KeyValueStore(collection: "OWSReceiptManager.toLinkedDevicesReadReceiptMapStore")
+    private static let toLinkedDevicesViewedReceiptMapStore = KeyValueStore(collection: "OWSReceiptManager.toLinkedDevicesViewedReceiptMapStore")
 
     private static let kOwsReceiptManagerAreReadReceiptsEnabled = "areReadReceiptsEnabled"
 
@@ -191,8 +191,8 @@ public class OWSReceiptManager: NSObject {
             return authorAddressAci
         }
         if let authorAddressPhoneNumber = message.authorAddress.phoneNumber {
-            let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
-            return recipientDatabaseTable.fetchRecipient(phoneNumber: authorAddressPhoneNumber, transaction: tx)?.aci
+            let recipientStore = RecipientStore()
+            return recipientStore.fetchRecipient(phoneNumber: authorAddressPhoneNumber, transaction: tx)?.aci
         }
         return nil
     }
@@ -224,7 +224,7 @@ public class OWSReceiptManager: NSObject {
             enqueueLinkedDeviceViewedReceipt(forStoryMessage: storyMessage, transaction: transaction)
             transaction.addSyncCompletion { self.scheduleProcessing() }
 
-            if StoryManager.areViewReceiptsEnabled {
+            if StoryManager.areViewReceiptsEnabled(tx: transaction) {
                 enqueueSenderViewedReceipt(forStoryMessage: storyMessage, transaction: transaction)
             }
         }
@@ -243,7 +243,7 @@ public class OWSReceiptManager: NSObject {
     // MARK: - Settings
 
     public static func areReadReceiptsEnabled(transaction: DBReadTransaction) -> Bool {
-        keyValueStore.getBool(kOwsReceiptManagerAreReadReceiptsEnabled, defaultValue: false, transaction: transaction)
+        return keyValueStore.fetchValue(Bool.self, forKey: kOwsReceiptManagerAreReadReceiptsEnabled, tx: transaction) ?? false
     }
 
     public func setAreReadReceiptsEnabledWithSneakyTransactionAndSyncConfiguration(_ value: Bool) {
@@ -261,7 +261,7 @@ public class OWSReceiptManager: NSObject {
     }
 
     public func setAreReadReceiptsEnabled(_ value: Bool, transaction: DBWriteTransaction) {
-        Self.keyValueStore.setBool(value, key: Self.kOwsReceiptManagerAreReadReceiptsEnabled, transaction: transaction)
+        Self.keyValueStore.writeValue(value, forKey: Self.kOwsReceiptManagerAreReadReceiptsEnabled, tx: transaction)
     }
 
     // MARK: -
@@ -346,7 +346,7 @@ public class OWSReceiptManager: NSObject {
 
     func enqueueLinkedDeviceReadReceipt(
         forMessage message: TSIncomingMessage,
-        transaction: DBWriteTransaction,
+        transaction tx: DBWriteTransaction,
     ) {
         let threadUniqueId = message.uniqueThreadId
 
@@ -361,13 +361,31 @@ public class OWSReceiptManager: NSObject {
         )
 
         if
-            let oldReadReceipt = try? Self.toLinkedDevicesReadReceiptMapStore.fetchJSONAsValue(ReceiptForLinkedDevice.self, forKey: threadUniqueId, tx: transaction),
-            oldReadReceipt.messageIdTimestamp > newReadReceipt.messageIdTimestamp
+            let oldReadReceipt = try? Self.toLinkedDevicesReadReceiptMapStore.fetchJSONAsValue(
+                ReceiptForLinkedDevice.self,
+                forKey: threadUniqueId,
+                tx: tx,
+            ),
+            let oldReadReceiptTargetUniqueId = oldReadReceipt.messageUniqueId,
+            let oldReadReceiptTarget = TSIncomingMessage.fetchIncomingMessageViaCache(
+                uniqueId: oldReadReceiptTargetUniqueId,
+                transaction: tx,
+            ),
+            oldReadReceiptTarget.sortId > message.sortId
         {
-            // If there's an existing "linked device" read receipt for the same thread with
-            // a newer timestamp, discard this "linked device" read receipt.
+            // If there's an existing linked device read receipt for the same
+            // thread that's displayed as more recent, discard this new read
+            // receipt.
+            //
+            // Compared using sortId to de-dupe on the visible ordering in the
+            // chat, rather than timestamps (as edits to old messages carry new
+            // timestamps).
         } else {
-            Self.toLinkedDevicesReadReceiptMapStore.writeValueAsJSON(newReadReceipt, forKey: threadUniqueId, tx: transaction)
+            Self.toLinkedDevicesReadReceiptMapStore.writeValueAsJSON(
+                newReadReceipt,
+                forKey: threadUniqueId,
+                tx: tx,
+            )
         }
     }
 
@@ -493,7 +511,6 @@ public class OWSReceiptManager: NSObject {
 
     private func processReceiptsFromLinkedDevice<T>(
         _ receiptProtos: [T],
-        senderAci: KeyPath<T, String?>,
         senderAciBinary: KeyPath<T, Data?>,
         messageTimestamp: KeyPath<T, UInt64>,
         tx: DBWriteTransaction,
@@ -504,17 +521,12 @@ public class OWSReceiptManager: NSObject {
         let messageTimestamps = receiptProtos.map { $0[keyPath: messageTimestamp] }
         Logger.info("Handling \(receiptProtos.count) \(T.self)(s) w/timestamps: \(messageTimestamps)")
         for receiptProto in receiptProtos {
-            guard
-                let senderAci = Aci.parseFrom(
-                    serviceIdBinary: receiptProto[keyPath: senderAciBinary],
-                    serviceIdString: receiptProto[keyPath: senderAci],
-                )
-            else {
+            guard let senderAci = try? receiptProto[keyPath: senderAciBinary].map({ try Aci.parseFrom(serviceIdBinary: $0) }) else {
                 owsFailDebug("Missing ACI.")
                 continue
             }
             let messageTimestamp = receiptProto[keyPath: messageTimestamp]
-            guard messageTimestamp > 0, SDS.fitsInInt64(messageTimestamp) else {
+            guard messageTimestamp > 0, Timestamp.isValid(messageTimestamp) else {
                 owsFailDebug("Invalid timestamp.")
                 continue
             }
@@ -564,7 +576,6 @@ public class OWSReceiptManager: NSObject {
     ) -> [SSKProtoSyncMessageRead] {
         return processReceiptsFromLinkedDevice(
             readReceiptProtos,
-            senderAci: \.senderAci,
             senderAciBinary: \.senderAciBinary,
             messageTimestamp: \.timestamp,
             tx: tx,
@@ -584,7 +595,6 @@ public class OWSReceiptManager: NSObject {
     ) -> [SSKProtoSyncMessageViewed] {
         return processReceiptsFromLinkedDevice(
             viewedReceiptProtos,
-            senderAci: \.senderAci,
             senderAciBinary: \.senderAciBinary,
             messageTimestamp: \.timestamp,
             tx: tx,
@@ -646,7 +656,12 @@ public class OWSReceiptManager: NSObject {
             if interactionFinder.hasUnreadMessage(beforeSortId: beforeSortId, tx: tx) {
                 return true
             }
-            if interactionFinder.hasMessageWithUnreadReactions(beforeSortId: beforeSortId, tx: tx) {
+            let anyUnreadReaction = ReactionFinder.fetchNextUnreadReaction(
+                inThreadId: thread.sqliteRowId.owsFailUnwrap("must exist"),
+                upThroughMessageId: Int64(beforeSortId),
+                tx: tx,
+            )
+            if anyUnreadReaction != nil {
                 return true
             }
             return false
@@ -785,42 +800,41 @@ public class OWSReceiptManager: NSObject {
         logger: PrefixedLogger,
     ) async -> MarkAsReadBatch {
         let db = DependenciesBridge.shared.db
-        let interactionFinder = InteractionFinder(threadUniqueId: thread.uniqueId)
         let messageSenderJobQueue = SSKEnvironment.shared.messageSenderJobQueueRef
+        let notificationPresenter = SSKEnvironment.shared.notificationPresenterRef
         let tsAccountManager = DependenciesBridge.shared.tsAccountManager
 
         return await db.awaitableWrite { tx -> MarkAsReadBatch in
             var batch = MarkAsReadBatch()
             let localAci = tsAccountManager.localIdentifiers(tx: tx)?.aci
             var receiptsForMessage = [LinkedDeviceReadReceipt]()
-            var cursor = interactionFinder.fetchMessagesWithUnreadReactions(
-                beforeSortId: beforeSortId,
-                tx: tx,
-            )
 
             while
                 batch.canReadMoreRecords,
-                let record = cursor.next()
+                let record = ReactionFinder.fetchNextUnreadReaction(
+                    inThreadId: thread.sqliteRowId.owsFailUnwrap("must exist"),
+                    upThroughMessageId: Int64(beforeSortId),
+                    tx: tx,
+                )
             {
                 batch.recordCount += 1
 
-                let nextInteraction: TSInteraction
-                do {
-                    nextInteraction = try TSInteraction.fromRecord(record)
-                } catch {
-                    owsFailDebug("Failed to instantiate TSInteraction with unread reactions! \(error)", logger: logger)
-                    continue
-                }
+                let interaction = InteractionFinder.fetch(rowId: record.messageId, transaction: tx)
+                    .owsFailUnwrap("must exist or this logic will loop infinitely")
 
-                guard let outgoingMessage = nextInteraction as? TSOutgoingMessage else {
-                    owsFailDebug("TSInteraction with unread reactions was not TSOutgoingMessage?", logger: logger)
-                    continue
+                let reactionFinder = ReactionFinder(messageId: record.messageId)
+                let unreadReactions = reactionFinder.fetchUnreadReactions(inThreadId: record.threadId, tx: tx)
+                for var unreadReaction in unreadReactions {
+                    notificationPresenter.cancelNotifications(reactionId: unreadReaction.id, tx: tx)
+                    unreadReaction.markRead(tx: tx)
                 }
-
-                outgoingMessage.markUnreadReactionsAsRead(transaction: tx)
                 batch.markedCount += 1
 
                 if let localAci {
+                    guard let outgoingMessage = interaction as? TSOutgoingMessage else {
+                        owsFailDebug("can't have reactions on \(type(of: interaction))", logger: logger)
+                        break
+                    }
                     receiptsForMessage.append(LinkedDeviceReadReceipt(
                         senderAci: localAci,
                         messageUniqueId: outgoingMessage.uniqueId,
@@ -899,6 +913,7 @@ public class OWSReceiptManager: NSObject {
         readTimestamp: UInt64,
         tx: DBWriteTransaction,
     ) {
+        let notificationPresenter = SSKEnvironment.shared.notificationPresenterRef
         switch message {
         case let incomingMessage as TSIncomingMessage:
             guard let thread = message.thread(tx: tx) else {
@@ -929,15 +944,26 @@ public class OWSReceiptManager: NSObject {
             )
 
             // Clear notifications for all the now-marked-read messages in one batch.
-            SSKEnvironment.shared.notificationPresenterRef.cancelNotifications(messageIds: [incomingMessage.uniqueId] + markedAsReadIds)
+            notificationPresenter.cancelNotifications(messageIds: [incomingMessage.uniqueId] + markedAsReadIds)
 
             // There may be nothing left to remind about
             unreadReminderManager.reconcile(thread: thread, tx: tx)
         case let outgoingMessage as TSOutgoingMessage:
+            guard let thread = message.thread(tx: tx) else {
+                break
+            }
             // Outgoing messages are always "read", but if we get a receipt
             // from our linked device about one that indicates that any reactions
             // we received on this message should also be marked read.
-            outgoingMessage.markUnreadReactionsAsRead(transaction: tx)
+            let messageId = outgoingMessage.sqliteRowId.owsFailUnwrap("must exist")
+            let unreadReactions = ReactionFinder(messageId: messageId).fetchUnreadReactions(
+                inThreadId: thread.sqliteRowId.owsFailUnwrap("must exist"),
+                tx: tx,
+            )
+            for var unreadReaction in unreadReactions {
+                notificationPresenter.cancelNotifications(reactionId: unreadReaction.id, tx: tx)
+                unreadReaction.markRead(tx: tx)
+            }
         default:
             owsFailDebug("Message was neither incoming nor outgoing!")
         }
@@ -1140,7 +1166,7 @@ public class OWSReceiptManager: NSObject {
             let localAci = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx)!.aci
             let storyMessage = StoryFinder.story(timestamp: sentTimestamp, author: localAci, transaction: tx)
             if let storyMessage {
-                if StoryManager.areViewReceiptsEnabled {
+                if StoryManager.areViewReceiptsEnabled(tx: tx) {
                     storyMessage.markAsViewed(
                         at: viewedTimestamp,
                         by: recipientAci,

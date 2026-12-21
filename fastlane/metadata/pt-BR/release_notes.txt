@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • O Signal agora está otimizado para o iPhone Duo. Assim, basta instalar uma atualização para usar as duas telas. Vamos revelar mais melhorias no futuro.
+=======
+• Melhorias no teclado de figurinhas, incluindo uma nova interface de busca. 
+• Esta atualização também inclui outras melhorias de interface para o iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

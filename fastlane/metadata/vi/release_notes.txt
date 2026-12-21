@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal hiện đã được tối ưu hóa cho iPhone Duo.
+=======
+• Cập nhật bàn phím nhãn dán, bao gồm giao diện tìm kiếm mới.
+• Cải thiện thêm về giao diện cho iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

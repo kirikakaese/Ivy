@@ -32,6 +32,7 @@ class StoryThumbnailView: UIView {
             case (.file(let lhsAttachment), .file(let rhsAttachment)):
                 return lhsAttachment.attachment.id == rhsAttachment.attachment.id
                     && lhsAttachment.reference.hasSameOwner(as: rhsAttachment.reference)
+                    && (lhsAttachment.attachment.streamInfo == nil) == (rhsAttachment.attachment.streamInfo == nil)
             case (.text(let lhsTextAttachment), .text(let rhsTextAttachment)):
                 return lhsTextAttachment == rhsTextAttachment
             case (.missing, .missing):
@@ -49,15 +50,15 @@ class StoryThumbnailView: UIView {
         clipsToBounds = true
 
         switch attachment {
-        case .file(let attachment):
-            if let stream = attachment.attachment.asStream() {
+        case .file(let referencedAttachment):
+            if let stream = referencedAttachment.attachment.asStream() {
                 let imageView = buildThumbnailImageView(stream: stream)
                 addSubview(imageView)
                 imageView.autoPinEdgesToSuperviewEdges()
             } else {
                 let pointerView = UIView()
 
-                if let blurHashImageView = buildBlurHashImageViewIfAvailable(attachment: attachment.attachment) {
+                if let blurHashImageView = buildBlurHashImageViewIfAvailable(attachment: referencedAttachment.attachment) {
                     pointerView.addSubview(blurHashImageView)
                     blurHashImageView.autoPinEdgesToSuperviewEdges()
                 }

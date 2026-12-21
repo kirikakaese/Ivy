@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal er nå optimalisert for iPhone Duo.
+=======
+• Endringer i klistremerketastaturet, blant annet et nytt grensesnitt for søk.
+• Nye forbedringer i grensesnittet for iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

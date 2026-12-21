@@ -33,7 +33,10 @@ public class ContactShareViewController: OWSTableViewController2, ApprovalFooter
 
     private var contactShareDraft: ContactShareDraft
 
-    private lazy var avatarField = ContactShareAvatarField(contactShareDraft: contactShareDraft)
+    private lazy var avatarField = ContactShareAvatarField(
+        contactShareDraft: contactShareDraft,
+        preferContactAvatars: DependenciesBridge.shared.db.read { tx in SSKPreferences.preferContactAvatars(transaction: tx) },
+    )
 
     private lazy var nicknameField: ContactShareField? = {
         guard let nickname = contactShareDraft.signalNickname else { return nil }
@@ -219,11 +222,8 @@ public class ContactShareViewController: OWSTableViewController2, ApprovalFooter
                 "CONTACT_SHARE_SIGNAL_ACCOUNT_NOTICE_FORMAT",
                 comment: "Notice at the top of the 'Share Contact' view when the shared contact includes their Signal account. Embeds {{ contact name }}.",
             )
-            var configuration = UIListContentConfiguration.groupedHeader()
+            var configuration = Self.footerContentConfiguration(style: tableView.style)
             configuration.text = String(format: format, contactShareDraft.displayName)
-            configuration.textProperties.font = Self.defaultFooterFont
-            configuration.textProperties.color = Self.defaultFooterTextColor
-            configuration.textProperties.transform = .none
             configuration.directionalLayoutMargins.top = 16
             let headerView = UITableViewHeaderFooterView()
             headerView.contentConfiguration = configuration

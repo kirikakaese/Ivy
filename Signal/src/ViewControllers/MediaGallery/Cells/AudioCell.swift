@@ -116,7 +116,7 @@ class AudioCell: MediaTileListModeCell {
 
     private let audioMessageContainerView: UIView = {
         let view = UIView.container()
-        view.backgroundColor = UIColor(dynamicProvider: { _ in Theme.tableCell2PresentedBackgroundColor })
+        view.backgroundColor = .Signal.tertiaryBackground
         view.translatesAutoresizingMaskIntoConstraints = false
         view.layer.cornerRadius = 10
         view.layer.masksToBounds = true
@@ -151,7 +151,7 @@ class AudioCell: MediaTileListModeCell {
             shouldDimWallpaperInDarkMode: false,
             chatColor: ChatColorSettingStore.Constants.defaultColor.colorSetting,
         )
-        let coreState = CVCoreState(conversationStyle: conversationStyle, mediaCache: audioItem.mediaCache)
+        let coreState = CVCoreState(conversationStyle: conversationStyle, mediaCache: audioItem.mediaCache, loopingPlaybackState: CVLoopingPlaybackState())
         let viewStateSnapshot = CVViewStateSnapshot.mockSnapshotForStandaloneItems(
             coreState: coreState,
             spoilerReveal: spoilerState.revealState,
@@ -163,6 +163,7 @@ class AudioCell: MediaTileListModeCell {
             transaction: transaction,
             avatarBuilder: CVAvatarBuilder(transaction: transaction),
             localAci: localAci,
+            loopingMediaAutoplaySetting: .unlimited,
         )
         guard
             let componentState = try? CVComponentState.build(
@@ -367,6 +368,8 @@ class AudioCell: MediaTileListModeCell {
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+
         if let item, let spoilerState {
             configure(item: item, spoilerState: spoilerState)
         }

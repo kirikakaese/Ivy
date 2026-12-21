@@ -87,15 +87,18 @@ class LinkPreviewManagerImpl: LinkPreviewManager {
             Logger.error("Discarding link preview; message has attachments.")
             throw LinkPreviewError.invalidPreview
         }
-        guard let messageBody = dataMessage.body, messageBody.contains(proto.url) else {
-            Logger.error("Url not present in body")
-            throw LinkPreviewError.invalidPreview
-        }
+
         guard
-            LinkValidator.canParseURLs(in: messageBody),
-            LinkValidator.isValidLink(linkText: proto.url)
+            let messageBodyText = dataMessage.body,
+            LinkValidator.containsLinkPreviewURL(
+                proto.url,
+                messageBody: MessageBody(
+                    text: messageBodyText,
+                    ranges: MessageBodyRanges(protos: dataMessage.bodyRanges),
+                ),
+            )
         else {
-            Logger.error("Discarding link preview; can't parse URLs in message.")
+            Logger.error("Discarding link preview; url not found in body.")
             throw LinkPreviewError.invalidPreview
         }
 
@@ -231,6 +234,11 @@ class LinkPreviewManagerImpl: LinkPreviewManager {
         // Zero check required. Some devices in the wild will explicitly set zero to mean "no date"
         let date: Date?
         if proto.hasDate, proto.date > 0 {
+            guard Timestamp.isValid(proto.date) else {
+                Logger.error("Invalid preview date.")
+                throw LinkPreviewError.invalidPreview
+            }
+
             date = Date(millisecondsSince1970: proto.date)
         } else {
             date = nil

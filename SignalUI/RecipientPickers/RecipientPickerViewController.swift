@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-import Foundation
 import MessageUI
 public import SignalServiceKit
 import SwiftUI
@@ -105,8 +104,6 @@ public class RecipientPickerViewController: OWSViewController, OWSNavigationChil
         }
 
         updateTableContents()
-
-        applyTheme()
     }
 
     override public func viewWillAppear(_ animated: Bool) {
@@ -120,14 +117,9 @@ public class RecipientPickerViewController: OWSViewController, OWSNavigationChil
         showContactAppropriateViews()
     }
 
-    override public func themeDidChange() {
-        super.themeDidChange()
-        applyTheme()
-    }
-
     public var preferredNavigationBarStyle: OWSNavigationBarStyle { .solid }
 
-    public var navbarBackgroundColorOverride: UIColor? { tableViewController.tableBackgroundColor }
+    public var navbarBackgroundColorOverride: UIColor? { OWSTableViewController2.tableBackgroundColor }
 
     // MARK: Search
 
@@ -243,10 +235,6 @@ public class RecipientPickerViewController: OWSViewController, OWSNavigationChil
     private lazy var noSignalContactsView = createNoSignalContactsView()
 
     var tableView: UITableView { tableViewController.tableView }
-
-    private func applyTheme() {
-        tableViewController.tableView.sectionIndexColor = Theme.primaryTextColor
-    }
 
     // MARK: Context Menu
 
@@ -683,7 +671,7 @@ extension RecipientPickerViewController {
         stackView.layoutMargins = .init(margin: 20)
 
         let result = UIView()
-        result.backgroundColor = tableViewController.tableBackgroundColor
+        result.backgroundColor = OWSTableViewController2.tableBackgroundColor
         result.addSubview(stackView)
         stackView.autoPinWidthToSuperview()
         stackView.autoVCenterInSuperview()
@@ -787,7 +775,7 @@ extension RecipientPickerViewController {
     }
 
     private func noContactsTableItem() -> OWSTableItem {
-        return OWSTableItem.softCenterLabel(
+        OWSTableItem.contentUnavailableCell(
             withText: OWSLocalizedString(
                 "SETTINGS_BLOCK_LIST_NO_CONTACTS",
                 comment: "A label that indicates the user has no Signal contacts that they haven't blocked.",
@@ -852,7 +840,7 @@ extension RecipientPickerViewController {
         })
     }
 
-    private static let keyValueStore = NewKeyValueStore(collection: "RecipientPicker.contactAccess")
+    private static let keyValueStore = KeyValueStore(collection: "RecipientPicker.contactAccess")
     private static let showNotAllowedReminderKey = "shouldShowNotAllowedReminder"
 
     private func shouldShowContactAccessNotAllowedReminderItemWithSneakyTransaction() -> Bool {
@@ -989,10 +977,12 @@ extension RecipientPickerViewController {
             // No Search Results
             return [
                 OWSTableSection(items: [
-                    OWSTableItem.softCenterLabel(withText: OWSLocalizedString(
-                        "SETTINGS_BLOCK_LIST_NO_SEARCH_RESULTS",
-                        comment: "A label that indicates the user's search has no matching results.",
-                    )),
+                    OWSTableItem.contentUnavailableCell(
+                        withText: OWSLocalizedString(
+                            "SETTINGS_BLOCK_LIST_NO_SEARCH_RESULTS",
+                            comment: "A label that indicates the user's search has no matching results.",
+                        ),
+                    ),
                 ]),
             ]
         }
@@ -1370,7 +1360,7 @@ extension RecipientPickerViewController {
                 PhoneNumber.bestEffortFormatPartialUserSpecifiedTextToLookLikeAPhoneNumber(phoneNumber),
             ),
         )
-        actionSheet.addAction(OWSActionSheets.okayAction)
+        actionSheet.addAction(OWSActionSheets.okAction)
         presentActionSheet(actionSheet)
     }
 }
@@ -1476,11 +1466,11 @@ extension RecipientPickerViewController {
 
 class ContactAccessLimitedReminderTableViewCell: UITableViewCell, CustomBackgroundColorCell {
 
-    func customBackgroundColor(forceDarkMode: Bool) -> UIColor {
-        Theme.isDarkThemeEnabled ? .ows_gray80 : .ows_gray05
+    var customBackgroundColor: UIColor {
+        UIColor(light: .ows_gray05, dark: .ows_gray80)
     }
 
-    func customSelectedBackgroundColor(forceDarkMode: Bool) -> UIColor {
-        customBackgroundColor(forceDarkMode: forceDarkMode)
+    var customSelectedBackgroundColor: UIColor {
+        customBackgroundColor
     }
 }

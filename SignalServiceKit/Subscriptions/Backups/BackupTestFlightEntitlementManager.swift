@@ -97,7 +97,7 @@ final class BackupTestFlightEntitlementManagerImpl: BackupTestFlightEntitlementM
     // MARK: -
 
     func setRenewEntitlementIsNecessary(tx: DBWriteTransaction) {
-        kvStore.removeValue(forKey: StoreKeys.lastEntitlementRenewalDate, transaction: tx)
+        kvStore.removeValue(forKey: StoreKeys.lastEntitlementRenewalDate, tx: tx)
     }
 
     func renewEntitlementIfNecessary() async throws {
@@ -122,7 +122,7 @@ final class BackupTestFlightEntitlementManagerImpl: BackupTestFlightEntitlementM
                 tsAccountManager.registrationState(tx: tx).isRegisteredPrimaryDevice,
                 BuildFlags.Backups.avoidStoreKitForTesters,
                 backupPlanManager.backupPlan(tx: tx),
-                kvStore.getDate(StoreKeys.lastEntitlementRenewalDate, transaction: tx),
+                kvStore.fetchValue(Date.self, forKey: StoreKeys.lastEntitlementRenewalDate, tx: tx),
             )
         }
 
@@ -156,10 +156,10 @@ final class BackupTestFlightEntitlementManagerImpl: BackupTestFlightEntitlementM
         try await acquireEntitlement()
 
         await db.awaitableWrite { tx in
-            kvStore.setDate(
+            kvStore.writeValue(
                 dateProvider(),
-                key: StoreKeys.lastEntitlementRenewalDate,
-                transaction: tx,
+                forKey: StoreKeys.lastEntitlementRenewalDate,
+                tx: tx,
             )
         }
     }
@@ -576,7 +576,7 @@ private struct AppAttestManager {
     /// passed attestation, if one exists.
     private func readAttestedKeyId() async -> String? {
         return db.read { tx in
-            return kvStore.getString(StoreKeys.keyId, transaction: tx)
+            return kvStore.fetchValue(String.self, forKey: StoreKeys.keyId, tx: tx)
         }
     }
 
@@ -584,13 +584,13 @@ private struct AppAttestManager {
     /// that has passed attestation.
     private func saveAttestedKeyId(_ keyIdentifier: String) async {
         await db.awaitableWrite { tx in
-            kvStore.setString(keyIdentifier, key: StoreKeys.keyId, transaction: tx)
+            kvStore.writeValue(keyIdentifier, forKey: StoreKeys.keyId, tx: tx)
         }
     }
 
     private func wipeAttestedKeyId() async {
         await db.awaitableWrite { tx in
-            kvStore.removeValue(forKey: StoreKeys.keyId, transaction: tx)
+            kvStore.removeValue(forKey: StoreKeys.keyId, tx: tx)
         }
     }
 }

@@ -78,6 +78,10 @@ public class SDSDatabaseStorage: NSObject, DB {
             )
 
             if didPerformIncrementalMigrations {
+                // There seems to be a rare issue where at least one reader or
+                // writer (e.g. SQLite connection) in the GRDB pool ends up
+                // "stale" after a schema migration and does not reflect the
+                // migrations.
                 try reopenGRDBStorage()
             }
         }
@@ -95,10 +99,8 @@ public class SDSDatabaseStorage: NSObject, DB {
         }
     }
 
-    private func reopenGRDBStorage() throws {
-        // There seems to be a rare issue where at least one reader or writer
-        // (e.g. SQLite connection) in the GRDB pool ends up "stale" after
-        // a schema migration and does not reflect the migrations.
+    /// Replace the GRDB pool, closing all of its connections.
+    func reopenGRDBStorage() throws {
         grdbStorage.pool.releaseMemory()
 #if compiler(>=6.2.3)
         weak let weakPool: DatabasePool?
@@ -482,14 +484,6 @@ public func DEBUG_INDEXED_BY(_ indexName: @autoclosure () -> String, or oldIndex
 #else
     return ""
 #endif
-}
-
-// MARK: -
-
-public enum SDS {
-    public static func fitsInInt64(_ value: UInt64) -> Bool {
-        return value <= Int64.max
-    }
 }
 
 // MARK: -

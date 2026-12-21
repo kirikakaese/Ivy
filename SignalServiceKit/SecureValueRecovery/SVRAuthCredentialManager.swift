@@ -140,11 +140,11 @@ public struct SVRAuthCredentialManager {
     private static let usernameKey = "username"
 
     private func currentUsername(_ transaction: DBReadTransaction) -> String? {
-        return usernameStore.getString(Self.usernameKey, transaction: transaction)
+        return usernameStore.fetchValue(String.self, forKey: Self.usernameKey, tx: transaction)
     }
 
     private func setCurrentUsername(_ newValue: String?, _ transaction: DBWriteTransaction) {
-        usernameStore.setString(newValue, key: Self.usernameKey, transaction: transaction)
+        usernameStore.writeValue(newValue, forKey: Self.usernameKey, tx: transaction)
     }
 
     private func getCredentials(in credentialStore: any SVRAuthCredentialStore, tx: DBReadTransaction) -> [AuthCredential] {

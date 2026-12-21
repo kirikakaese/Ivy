@@ -36,10 +36,10 @@ struct SVRAuthCredentialLocalStore: SVRAuthCredentialStore {
     private static let credentialsKey = "credentials"
 
     func getCredentialData(tx: DBReadTransaction) -> Data? {
-        return kvStore.getData(Self.credentialsKey, transaction: tx)
+        return kvStore.fetchValue(Data.self, forKey: Self.credentialsKey, tx: tx)
     }
 
     func setCredentialData(_ encodedValue: Data?, tx: DBWriteTransaction) {
-        kvStore.setData(encodedValue, key: Self.credentialsKey, transaction: tx)
+        kvStore.writeValue(encodedValue, forKey: Self.credentialsKey, tx: tx)
     }
 }

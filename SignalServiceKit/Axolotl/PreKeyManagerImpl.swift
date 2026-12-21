@@ -50,7 +50,6 @@ public class PreKeyManagerImpl: PreKeyManager {
         identityKeyMismatchManager: IdentityKeyMismatchManager,
         identityManager: OWSIdentityManager,
         messageProcessor: MessageProcessor,
-        preKeyTaskAPIClient: PreKeyTaskAPIClient,
         protocolStoreManager: SignalProtocolStoreManager,
         remoteConfigProvider: any RemoteConfigProvider,
         chatConnectionManager: any ChatConnectionManager,
@@ -63,15 +62,14 @@ public class PreKeyManagerImpl: PreKeyManager {
         self.tsAccountManager = tsAccountManager
 
         self.taskManager = PreKeyTaskManager(
-            apiClient: preKeyTaskAPIClient,
             dateProvider: dateProvider,
             db: db,
             identityKeyMismatchManager: identityKeyMismatchManager,
             identityManager: identityManager,
-            messageProcessor: messageProcessor,
+            messageWaiter: messageProcessor,
             protocolStoreManager: protocolStoreManager,
             remoteConfigProvider: remoteConfigProvider,
-            tsAccountManager: tsAccountManager,
+            serviceProvider: chatConnectionManager,
         )
     }
 
@@ -124,17 +122,18 @@ public class PreKeyManagerImpl: PreKeyManager {
     }
 
     public func checkPreKeysIfNecessary() async throws {
-        try await checkPreKeys(shouldThrottle: true)
+        try await taskQueue.runWithThrowingTask {
+            try await _checkPreKeysIfNecessary()
+        }
     }
 
-    fileprivate func checkPreKeys(shouldThrottle: Bool) async throws {
+    private func _checkPreKeysIfNecessary() async throws {
         guard CurrentAppContext().isMainAppAndActive else {
             throw OWSGenericError("must be the main app")
         }
 
         let shouldCheckOneTimePreKeys = {
             if
-                shouldThrottle,
                 let lastOneTimePreKeyCheckTimestamp = lastOneTimePreKeyCheckTimestamp.get(),
                 fabs(lastOneTimePreKeyCheckTimestamp.timeIntervalSinceNow) < Constants.oneTimePreKeyCheckFrequencySeconds
             {
@@ -146,7 +145,7 @@ public class PreKeyManagerImpl: PreKeyManager {
         // If we can throttle this check, and if we're changing our number, assume
         // that the change number will refresh our pre keys. (This check is
         // optional, so it's fine to skip it.)
-        let shouldSkipPniPreKeyCheck = shouldThrottle && changeNumberState.update(block: { $0.isChangingNumber })
+        let shouldSkipPniPreKeyCheck = changeNumberState.update(block: { $0.isChangingNumber })
         if shouldSkipPniPreKeyCheck {
             logger.warn("Skipping PNI pre key check due to change number.")
         }
@@ -166,42 +165,42 @@ public class PreKeyManagerImpl: PreKeyManager {
             targets.insert(target: .oneTimePreKey)
             targets.insert(target: .oneTimePqPreKey)
         }
-        try await taskQueue.runWithThrowingTask {
-            try await chatConnectionManager.waitForIdentifiedConnectionToOpen()
-            try Task.checkCancellation()
-            try await taskManager.refresh(identity: .aci, targets: targets, auth: .implicit())
-            if shouldCheckPniPreKeys, try tsAccountManager.registeredStateWithMaybeSneakyTransaction().localIdentifiers.hasPhoneNumber {
-                try Task.checkCancellation()
-                try await self.waitUntilNotChangingNumberIfNeeded(targets: targets)
-                try await taskManager.refresh(identity: .pni, targets: targets, auth: .implicit())
-            }
-            if shouldCheckOneTimePreKeys, shouldCheckPniPreKeys {
-                self.refreshOneTimePreKeysCheckDidSucceed()
-            }
+        try await chatConnectionManager.waitForIdentifiedConnectionToOpen()
+        try await taskManager.refresh(identity: .aci, targets: targets)
+        if shouldCheckPniPreKeys, try tsAccountManager.registeredStateWithMaybeSneakyTransaction().localIdentifiers.hasPhoneNumber {
+            try await self.waitUntilNotChangingNumberIfNeeded(targets: targets)
+            try await taskManager.refresh(identity: .pni, targets: targets)
+        }
+        if shouldCheckOneTimePreKeys, shouldCheckPniPreKeys {
+            self.refreshOneTimePreKeysCheckDidSucceed()
         }
     }
 
-    public func createPreKeysForRegistration(forIdentity identity: OWSIdentity) async -> RegistrationPreKeyUploadBundle {
-        logger.info("Create registration prekeys")
-        return await taskManager.createForRegistration(forIdentity: identity)
+    public func createPreKeysForRegistration(signedBy keyPair: IdentityKeyPair) -> RegistrationPreKeyBundle {
+        logger.info("create pre keys")
+        return taskManager.createForRegistration(signedBy: keyPair)
     }
 
-    public func createPreKeysForProvisioning(
+    public func finalizePreKeysFromRegistration(
         forIdentity identity: OWSIdentity,
-        keyPair: IdentityKeyPair,
-    ) async -> RegistrationPreKeyUploadBundle {
-        logger.info("Create provisioning prekeys")
-        return await taskManager.createForProvisioning(forIdentity: identity, keyPair: keyPair)
-    }
-
-    public func finalizeRegistrationPreKeyBundle(_ bundle: RegistrationPreKeyUploadBundle) async {
-        logger.info("Finalize registration prekeys")
-        await taskManager.persistRegistrationBundle(bundle)
+        ecSignedPreKey: SignedPreKeyRecord,
+        kemLastResortPreKey: KyberPreKeyRecord,
+        tx: DBWriteTransaction,
+    ) {
+        logger.info("finalizing \(identity) pre keys")
+        taskManager.persistFromRegistration(
+            forIdentity: identity,
+            ecSignedPreKey: ecSignedPreKey,
+            kemLastResortPreKey: kemLastResortPreKey,
+            tx: tx,
+        )
     }
 
     public func rotateSignedPreKeysIfNeeded() async throws {
         logger.info("Rotating signed prekeys if needed")
-        try await _checkPreKeys(shouldCheckOneTimePreKeys: false, shouldCheckPniPreKeys: true)
+        try await taskQueue.runWithThrowingTask {
+            try await _checkPreKeys(shouldCheckOneTimePreKeys: false, shouldCheckPniPreKeys: true)
+        }
     }
 
     /// Refresh one-time pre-keys for the given identity, and optionally refresh
@@ -223,13 +222,7 @@ public class PreKeyManagerImpl: PreKeyManager {
         try await waitUntilNotChangingNumberIfNeeded(targets: targets)
 
         try await taskQueue.runWithThrowingTask {
-            try Task.checkCancellation()
-            try await taskManager.refresh(
-                identity: identity,
-                targets: targets,
-                force: true,
-                auth: .implicit(),
-            )
+            try await taskManager.refresh(identity: identity, targets: targets, force: true)
         }
     }
 
@@ -237,6 +230,10 @@ public class PreKeyManagerImpl: PreKeyManager {
     /// If we try, they will fail, and we will count the joint pni+aci operation as failed.
     private func hasPniIdentityKey(tx: DBReadTransaction) -> Bool {
         return self.identityManager.identityKeyPair(for: .pni, tx: tx) != nil
+    }
+
+    public func cullPreKeys() async throws(CancellationError) {
+        try await taskManager.cullPreKeys()
     }
 
     // MARK: - Change Number
@@ -274,15 +271,3 @@ public class PreKeyManagerImpl: PreKeyManager {
         )
     }
 }
-
-// MARK: - Debug UI
-
-#if TESTABLE_BUILD
-
-public extension PreKeyManagerImpl {
-    func checkPreKeysImmediately() async throws {
-        try await checkPreKeys(shouldThrottle: false)
-    }
-}
-
-#endif

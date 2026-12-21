@@ -84,9 +84,11 @@ enum DeviceTransfer {
         case assertion
         case backgroundedDevice
         case certificateMismatch
+        case connectionTimeout
         case modeMismatch
         case notEnoughSpace
-        case unsupportedVersion
+        case otherDeviceOutOfDate
+        case thisDeviceOutOfDate
         case otherDeviceTerminated
     }
 
@@ -135,6 +137,19 @@ enum DeviceTransfer {
         static let supportsWifiAware = "wifiAware"
 
         static let transferHost = "transfer"
+    }
+
+    static func checkVersion(_ otherVersion: String?) throws {
+        guard let otherVersion, let otherVersion = Int(otherVersion) else {
+            throw OWSAssertionError("missing or malformed version")
+        }
+        let thisVersion = UrlConstants.currentTransferVersion
+        if otherVersion < thisVersion {
+            throw Error.otherDeviceOutOfDate
+        }
+        if otherVersion > thisVersion {
+            throw Error.thisDeviceOutOfDate
+        }
     }
 
     enum Utils {
@@ -186,12 +201,11 @@ enum DeviceTransfer {
                                 pairedPeerSink.yield(newPeer)
                             }
                         }
-                    } else {
-                        // The 'newly paired peer' is determined by recording the first list of peered devices
-                        // and checking this against any future list to find the first new device.
-                        logger.debug("Setting first known peers \(peerDictionary)")
-                        knownPeerList = peerDictionary
                     }
+                    // The 'newly paired peer' is determined by recording the previous list of peered devices
+                    // and checking this against any future list to find a new device.
+                    logger.debug("Setting known peers \(peerDictionary)")
+                    knownPeerList = peerDictionary
                     updatedPeerListSink.yield(Array(peerDictionary.values))
                 }
             }

@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Ara, Signal està optimitzat per a iPhone Duo.
+=======
+• S'ha actualitzat el teclat d'stickers i ara inclou una nova interfície de cerca.
+• Millores addicionals a l'interfície per a iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

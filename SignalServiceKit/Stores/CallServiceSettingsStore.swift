@@ -20,10 +20,10 @@ public struct CallServiceSettingsStore {
     public func setHighDataInterfaces(_ interfaceSet: NetworkInterfaceSet, tx: DBWriteTransaction) {
         Logger.info("Updating preferred low data interfaces: \(interfaceSet.rawValue)")
 
-        self.keyValueStore.setUInt(
+        self.keyValueStore.writeValue(
             interfaceSet.rawValue,
-            key: Keys.highDataPreferenceKey,
-            transaction: tx,
+            forKey: Keys.highDataPreferenceKey,
+            tx: tx,
         )
 
         tx.addSyncCompletion {
@@ -36,9 +36,10 @@ public struct CallServiceSettingsStore {
 
     public func highDataNetworkInterfaces(tx: DBReadTransaction) -> NetworkInterfaceSet {
         guard
-            let highDataPreference = keyValueStore.getUInt(
-                Keys.highDataPreferenceKey,
-                transaction: tx,
+            let highDataPreference = keyValueStore.fetchValue(
+                UInt64.self,
+                forKey: Keys.highDataPreferenceKey,
+                tx: tx,
             )
         else {
             return .wifiAndCellular

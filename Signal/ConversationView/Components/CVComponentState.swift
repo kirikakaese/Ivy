@@ -5,10 +5,10 @@
 
 import LibSignalClient
 import MobileCoin
-public import SignalServiceKit
+import SignalServiceKit
 import SignalUI
 
-public enum CVAttachment: Equatable {
+enum CVAttachment: Equatable {
     case stream(ReferencedAttachmentStream, isUploading: Bool, imageMetadata: ImageMetadata?)
     case pointer(ReferencedAttachmentPointer, downloadState: AttachmentDownloadState)
     case backupThumbnail(ReferencedAttachmentBackupThumbnail)
@@ -16,15 +16,15 @@ public enum CVAttachment: Equatable {
     /// Typically happens if we restore from a free-tier backup with old media expired from transit tier.
     case undownloadable(ReferencedAttachment)
 
-    public var contentType: Attachment.ContentType {
-        return attachment.attachment.contentType
+    var contentType: Attachment.ContentType {
+        return referencedAttachment.attachment.contentType
     }
 
-    public var attachmentID: Attachment.IDType {
-        return attachment.attachment.id
+    var attachmentID: Attachment.IDType {
+        return referencedAttachment.attachment.id
     }
 
-    public var attachment: ReferencedAttachment {
+    var referencedAttachment: ReferencedAttachment {
         switch self {
         case .stream(let stream, _, _):
             return stream
@@ -37,40 +37,7 @@ public enum CVAttachment: Equatable {
         }
     }
 
-    public var attachmentStream: AttachmentStream? {
-        switch self {
-        case .stream(let stream, _, _):
-            return stream.attachmentStream
-        case .pointer, .backupThumbnail:
-            return nil
-        case .undownloadable:
-            return nil
-        }
-    }
-
-    public var attachmentPointer: AttachmentPointer? {
-        switch self {
-        case .stream, .backupThumbnail:
-            return nil
-        case .pointer(let pointer, _):
-            return pointer.attachmentPointer
-        case .undownloadable:
-            return nil
-        }
-    }
-
-    public var attachmentBackupThumbnail: AttachmentBackupThumbnail? {
-        switch self {
-        case .stream, .pointer:
-            return nil
-        case .backupThumbnail(let thumbnail):
-            return thumbnail.attachmentBackupThumbnail
-        case .undownloadable:
-            return nil
-        }
-    }
-
-    public static func from(
+    static func from(
         referencedAttachment: ReferencedAttachment,
         message: TSMessage,
         tx: DBReadTransaction,
@@ -116,7 +83,7 @@ public enum CVAttachment: Equatable {
         }
     }
 
-    public static func ==(lhs: CVAttachment, rhs: CVAttachment) -> Bool {
+    static func ==(lhs: CVAttachment, rhs: CVAttachment) -> Bool {
         switch (lhs, rhs) {
         case (.stream(let lhsStream, let lhsIsUploading, imageMetadata: _), .stream(let rhsStream, let rhsIsUploading, imageMetadata: _)):
             return lhsStream.attachment.id == rhsStream.attachment.id
@@ -150,7 +117,7 @@ public enum CVAttachment: Equatable {
     }
 }
 
-public struct CVComponentState: Equatable {
+struct CVComponentState: Equatable {
     let messageCellType: CVMessageCellType
 
     struct SenderName: Equatable {
@@ -226,24 +193,30 @@ public struct CVComponentState: Equatable {
     let bodyMedia: BodyMedia?
 
     struct GenericAttachment: Equatable {
-        let attachment: CVAttachment
+        let cvAttachment: CVAttachment
 
         var attachmentStream: AttachmentStream? {
-            attachment.attachmentStream
+            switch cvAttachment {
+            case .stream(let referencedAttachmentStream, isUploading: _, imageMetadata: _):
+                return referencedAttachmentStream.attachmentStream
+            case .pointer, .backupThumbnail, .undownloadable:
+                return nil
+            }
         }
 
         var attachmentPointer: AttachmentPointer? {
-            attachment.attachmentPointer
-        }
-
-        var attachmentBackupThumbnail: AttachmentBackupThumbnail? {
-            attachment.attachmentBackupThumbnail
+            switch cvAttachment {
+            case .pointer(let referencedAttachmentPointer, downloadState: _):
+                return referencedAttachmentPointer.attachmentPointer
+            case .stream, .backupThumbnail, .undownloadable:
+                return nil
+            }
         }
     }
 
     let genericAttachment: GenericAttachment?
 
-    public struct PaymentAttachment: Equatable {
+    struct PaymentAttachment: Equatable {
         let notification: TSPaymentNotification
         let model: TSPaymentModel?
         let otherUserShortName: String
@@ -253,14 +226,14 @@ public struct CVComponentState: Equatable {
 
     var paymentAttachment: PaymentAttachment?
 
-    public struct ArchivedPaymentAttachment: Equatable {
+    struct ArchivedPaymentAttachment: Equatable {
         let amount: String?
         let fee: String?
         let note: String?
         let otherUserShortName: String
         let archivedPayment: ArchivedPayment?
 
-        public static func ==(lhs: Self, rhs: Self) -> Bool {
+        static func ==(lhs: Self, rhs: Self) -> Bool {
             lhs.amount == rhs.amount
                 && lhs.fee == rhs.fee
                 && lhs.note == rhs.note
@@ -318,10 +291,10 @@ public struct CVComponentState: Equatable {
             }
         }
 
-        var attachmentStream: ReferencedAttachmentStream? {
+        var referencedAttachmentStream: ReferencedAttachmentStream? {
             switch self {
-            case .available(stickerMetadata: _, let attachmentStream, isUploading: _, imageMetadata: _):
-                return attachmentStream
+            case .available(stickerMetadata: _, let referencedAttachmentStream, isUploading: _, imageMetadata: _):
+                return referencedAttachmentStream
             case .invalidImage, .downloading, .skipped:
                 return nil
             }
@@ -363,6 +336,8 @@ public struct CVComponentState: Equatable {
     }
 
     let sticker: Sticker?
+
+    let loopingMediaAutoplaySetting: LoopingMediaAutoplay
 
     /// The attachment has no stream and cannot be downloaded because there is no cdn info.
     /// Typically happens if we restore from a free-tier backup with old media expired from transit tier.
@@ -601,6 +576,7 @@ public struct CVComponentState: Equatable {
         messageHasBodyAttachments: Bool,
         hasRenderableContent: Bool,
         poll: Poll?,
+        loopingMediaAutoplaySetting: LoopingMediaAutoplay,
     ) {
         self.messageCellType = messageCellType
         self.senderName = senderName
@@ -634,11 +610,12 @@ public struct CVComponentState: Equatable {
         self.messageHasBodyAttachments = messageHasBodyAttachments
         self.hasRenderableContent = hasRenderableContent
         self.poll = poll
+        self.loopingMediaAutoplaySetting = loopingMediaAutoplaySetting
     }
 
     // MARK: - Equatable
 
-    public static func ==(lhs: CVComponentState, rhs: CVComponentState) -> Bool {
+    static func ==(lhs: CVComponentState, rhs: CVComponentState) -> Bool {
         return lhs.messageCellType == rhs.messageCellType &&
             lhs.senderName == rhs.senderName &&
             lhs.senderAvatar == rhs.senderAvatar &&
@@ -668,7 +645,8 @@ public struct CVComponentState: Equatable {
             lhs.bottomLabel == rhs.bottomLabel &&
             lhs.skippedDownloads == rhs.skippedDownloads &&
             lhs.sendFailureBadge == rhs.sendFailureBadge &&
-            lhs.poll == rhs.poll
+            lhs.poll == rhs.poll &&
+            lhs.loopingMediaAutoplaySetting == rhs.loopingMediaAutoplaySetting
     }
 
     // MARK: - Building
@@ -787,6 +765,7 @@ public struct CVComponentState: Equatable {
                 messageHasBodyAttachments: messageHasBodyAttachments,
                 hasRenderableContent: hasRenderableContent,
                 poll: poll,
+                loopingMediaAutoplaySetting: itemBuildingContext.loopingMediaAutoplaySetting,
             )
         }
 
@@ -1368,10 +1347,10 @@ private extension CVComponentState.Builder {
                 var mediaAlbumHasFailedAttachment = false
                 var mediaAlbumHasSkippedAttachment = false
                 // TODO
-                for attachment in bodyAttachments {
+                for referencedAttachment in bodyAttachments {
                     guard
-                        attachment.attachment.asStream() == nil,
-                        let pointer = attachment.attachment.asAnyPointer()
+                        referencedAttachment.attachment.asStream() == nil,
+                        let pointer = referencedAttachment.attachment.asAnyPointer()
                     else {
                         continue
                     }
@@ -1392,8 +1371,8 @@ private extension CVComponentState.Builder {
                             .paidExpiringSoon(let optimizeLocalStorage):
                             if
                                 optimizeLocalStorage,
-                                canAutoDownloadAttachment(pointer: pointer, reference: attachment),
-                                attachment.attachment.localRelativeFilePathThumbnail != nil
+                                canAutoDownloadAttachment(pointer: pointer, referencedAttachment: referencedAttachment),
+                                referencedAttachment.attachment.localRelativeFilePathThumbnail != nil
                             {
                                 // If optimize storage is enabled, auto-downloads are enabled,
                                 // and the backup thumbnail is present, show the backup thumbnail
@@ -1443,14 +1422,14 @@ private extension CVComponentState.Builder {
         return result
     }
 
-    private func canAutoDownloadAttachment(pointer: AttachmentPointer, reference: ReferencedAttachment) -> Bool {
+    private func canAutoDownloadAttachment(pointer: AttachmentPointer, referencedAttachment: ReferencedAttachment) -> Bool {
         let mediaBandwidthPreferenceStore = DependenciesBridge.shared.mediaBandwidthPreferenceStore
         let reachabilityManager = SSKEnvironment.shared.reachabilityManagerRef
 
         let policy = AutoDownloadPolicy.build(
             context: .body,
-            mimeType: reference.attachment.mimeType,
-            renderingFlag: reference.reference.renderingFlag,
+            mimeType: referencedAttachment.attachment.mimeType,
+            renderingFlag: referencedAttachment.reference.renderingFlag,
             plaintextSize: UInt64(safeCast: pointer.unencryptedByteCount),
         )
         switch policy {
@@ -1837,7 +1816,7 @@ private extension CVComponentState.Builder {
                     owsFailDebug("Invalid attachment.")
                 }
                 mediaAlbumItems.append(CVMediaAlbumItem(
-                    attachment: cvAttachment,
+                    cvAttachment: cvAttachment,
                     attachmentStream: nil,
                     hasCaption: hasCaption,
                     mediaSize: mediaSize,
@@ -1847,7 +1826,7 @@ private extension CVComponentState.Builder {
             case .stream(let referencedAttachmentStream, isUploading: _, let imageMetadata):
                 let attachmentStream = referencedAttachmentStream.attachmentStream
                 let brokenAlbumItem = CVMediaAlbumItem(
-                    attachment: cvAttachment,
+                    cvAttachment: cvAttachment,
                     attachmentStream: nil,
                     hasCaption: hasCaption,
                     mediaSize: .zero,
@@ -1860,9 +1839,9 @@ private extension CVComponentState.Builder {
                     owsFailDebug("Building media album, but have audio or file attachment?")
                     mediaAlbumItems.append(brokenAlbumItem)
                 case .video:
-                    if let mediaSizePixels = attachmentStream.cachedMediaSizePixels {
+                    if let mediaSizePixels = attachmentStream.mediaSizePixels {
                         mediaAlbumItems.append(CVMediaAlbumItem(
-                            attachment: cvAttachment,
+                            cvAttachment: cvAttachment,
                             attachmentStream: attachmentStream,
                             hasCaption: hasCaption,
                             mediaSize: mediaSizePixels,
@@ -1874,11 +1853,11 @@ private extension CVComponentState.Builder {
                     }
                 case .image:
                     if
-                        let mediaSizePixels = attachmentStream.cachedMediaSizePixels,
+                        let mediaSizePixels = attachmentStream.mediaSizePixels,
                         imageMetadata != nil
                     {
                         mediaAlbumItems.append(CVMediaAlbumItem(
-                            attachment: cvAttachment,
+                            cvAttachment: cvAttachment,
                             attachmentStream: attachmentStream,
                             hasCaption: hasCaption,
                             mediaSize: mediaSizePixels,
@@ -1900,7 +1879,7 @@ private extension CVComponentState.Builder {
                     owsFailDebug("Invalid attachment.")
                 }
                 mediaAlbumItems.append(CVMediaAlbumItem(
-                    attachment: cvAttachment,
+                    cvAttachment: cvAttachment,
                     attachmentStream: nil,
                     hasCaption: hasCaption,
                     mediaSize: mediaSize,
@@ -1915,7 +1894,7 @@ private extension CVComponentState.Builder {
                     owsFailDebug("Invalid attachment.")
                 }
                 mediaAlbumItems.append(CVMediaAlbumItem(
-                    attachment: cvAttachment,
+                    cvAttachment: cvAttachment,
                     attachmentStream: nil,
                     hasCaption: hasCaption,
                     mediaSize: mediaSize,
@@ -1941,7 +1920,7 @@ private extension CVComponentState.Builder {
                 message: message,
                 tx: transaction,
             )
-            self.genericAttachment = .init(attachment: cvAttachment)
+            self.genericAttachment = .init(cvAttachment: cvAttachment)
             return
         }
 

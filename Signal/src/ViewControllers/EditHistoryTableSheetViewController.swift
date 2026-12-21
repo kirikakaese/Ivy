@@ -11,13 +11,15 @@ protocol MessageEditHistoryViewDelegate: AnyObject {
     func editHistoryMessageWasDeleted()
 }
 
-class EditHistoryTableSheetViewController: OWSTableSheetViewController {
+class EditHistoryTableSheetViewController: NavTableSheetViewController, CVComponentDelegate, DatabaseChangeDelegate,
+    LongTextViewDelegate
+{
 
     enum Constants {
         static let cellSpacing: CGFloat = 12.0
     }
 
-    weak var delegate: MessageEditHistoryViewDelegate?
+    weak var editHistoryDelegate: MessageEditHistoryViewDelegate?
 
     var parentRenderItems: [CVRenderItem]?
     var renderItems = [CVRenderItem]()
@@ -45,6 +47,13 @@ class EditHistoryTableSheetViewController: OWSTableSheetViewController {
         databaseChangeObserver.appendDatabaseChangeDelegate(self)
     }
 
+    override var prefersNavigationBarHidden: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        reloadTableContents()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
 
@@ -64,7 +73,25 @@ class EditHistoryTableSheetViewController: OWSTableSheetViewController {
         }
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+
+        // Calculate current width for message history conversation snippets and reload table view
+        // if that width doesn't match the width that was used during previous render cycle.
+        let newWidth = conversationSnippetViewWidth()
+        if newWidth != currentConversationSnippetViewWidth {
+            currentConversationSnippetViewWidth = newWidth
+            reloadTableContents()
+        }
+    }
+
     // MARK: - Table Update
+
+    private lazy var currentConversationSnippetViewWidth = conversationSnippetViewWidth()
+
+    private func conversationSnippetViewWidth() -> CGFloat {
+        tableViewContentWidth
+    }
 
     private func loadEditHistory() {
         let messageStillExists = database.read { tx in
@@ -110,21 +137,25 @@ class EditHistoryTableSheetViewController: OWSTableSheetViewController {
         }
 
         if !messageStillExists {
-            delegate?.editHistoryMessageWasDeleted()
+            editHistoryDelegate?.editHistoryMessageWasDeleted()
         }
     }
 
-    override func tableContents() -> OWSTableContents {
+    private func reloadTableContents() {
+        setContents(tableContents())
+    }
+
+    private func tableContents() -> OWSTableContents {
         loadEditHistory()
 
         let contents = OWSTableContents()
 
-        guard let parentItems = parentRenderItems else {
+        guard let parentRenderItems else {
             return contents
         }
 
         let topSection = OWSTableSection()
-        topSection.add(createMessageListTableItem(items: parentItems))
+        topSection.add(createMessageListTableItem(items: parentRenderItems))
         contents.add(topSection)
 
         let header = OWSLocalizedString(
@@ -132,11 +163,11 @@ class EditHistoryTableSheetViewController: OWSTableSheetViewController {
             comment: "Label for Edit History modal",
         )
 
-        let section = OWSTableSection()
-        section.headerTitle = header
-        section.hasBackground = true
+        let section = OWSTableSection(
+            title: header,
+            items: [createMessageListTableItem(items: renderItems)],
+        )
         section.hasSeparators = false
-        section.add(createMessageListTableItem(items: renderItems))
         contents.add(section)
 
         return contents
@@ -205,12 +236,11 @@ class EditHistoryTableSheetViewController: OWSTableSheetViewController {
         tx: DBReadTransaction,
     ) -> [CVRenderItem] {
         var results = [CVRenderItem]()
-        let cellInsets = tableViewController.cellOuterInsets
-        let viewWidth = tableViewController.view.frame.inset(by: cellInsets).width
+        let width = currentConversationSnippetViewWidth
         let conversationStyle = ConversationStyle(
             type: .messageDetails,
             thread: thread,
-            viewWidth: viewWidth,
+            viewWidth: width,
             hasWallpaper: false,
             shouldDimWallpaperInDarkMode: false,
             chatColor: DependenciesBridge.shared.chatColorSettingStore.resolvedChatColor(
@@ -260,31 +290,26 @@ class EditHistoryTableSheetViewController: OWSTableSheetViewController {
         }
         return results
     }
-}
 
-// MARK: - DatabaseChangeDelegate
+    // MARK: - DatabaseChangeDelegate
 
-extension EditHistoryTableSheetViewController: DatabaseChangeDelegate {
     func databaseChangesDidUpdate(databaseChanges: SignalServiceKit.DatabaseChanges) {
         guard databaseChanges.didUpdate(interaction: self.message) else {
             return
         }
 
-        updateTableContents()
+        reloadTableContents()
     }
 
     func databaseChangesDidUpdateExternally() {
-        updateTableContents()
+        reloadTableContents()
     }
 
     func databaseChangesDidReset() {
-        updateTableContents()
+        reloadTableContents()
     }
-}
 
-// MARK: - CVComponentDelegate
-
-extension EditHistoryTableSheetViewController: CVComponentDelegate {
+    // MARK: - CVComponentDelegate
 
     func enqueueReload() {}
 
@@ -499,10 +524,13 @@ extension EditHistoryTableSheetViewController: CVComponentDelegate {
     func didTapContactName(thread: TSContactThread) {}
 
     func didTapUnknownThreadWarningGroup() {}
+
     func didTapUnknownThreadWarningContact() {}
+
     func didTapDeliveryIssueWarning(_ message: TSErrorMessage) {}
 
     func didTapActivatePayments() {}
+
     func didTapSendPayment() {}
 
     func didTapThreadMergeLearnMore(phoneNumber: String) {}
@@ -524,9 +552,9 @@ extension EditHistoryTableSheetViewController: CVComponentDelegate {
     func didTapSafetyTips() {}
 
     func didTapReleaseNotesAnnouncementAction(action: RemoteAnnouncementModel.Manifest.Action) {}
-}
 
-extension EditHistoryTableSheetViewController: LongTextViewDelegate {
+    // MARK: - LongTextViewDelegate
+
     func longTextViewMessageWasDeleted(_ longTextViewController: LongTextViewController) {
         self.dismiss(animated: true)
     }

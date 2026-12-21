@@ -30,11 +30,6 @@ class PhoneNumberPrivacySettingsViewController: OWSTableViewController2 {
         updateTableContents()
     }
 
-    override func themeDidChange() {
-        super.themeDidChange()
-        updateTableContents()
-    }
-
     private func loadValues() {
         let databaseStorage = SSKEnvironment.shared.databaseStorageRef
         let tsAccountManager = DependenciesBridge.shared.tsAccountManager
@@ -91,9 +86,9 @@ class PhoneNumberPrivacySettingsViewController: OWSTableViewController2 {
         let textColor: UIColor = {
             switch sharingMode {
             case .everybody:
-                return Theme.secondaryTextAndIconColor
+                return .Signal.secondaryLabel
             case .nobody:
-                return Theme.primaryTextColor
+                return .Signal.label
             }
         }()
 
@@ -229,44 +224,56 @@ class PhoneNumberPrivacySettingsViewController: OWSTableViewController2 {
 
         // Add all of the possible footer descriptions so that the height
         // doesn't change when the selected setting changes.
+        let textInsets = OWSTableViewController2.footerTextInsets
         let container = UIView.container()
         [
             sharingDescriptionEverybody,
             sharingDescriptionNobodyDiscoverabilityNobody,
             sharingDescriptionNobodyDiscoverabilityEverybody,
         ].forEach { textView in
+            textView.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(textView)
-            textView.autoPinEdges(toSuperviewEdgesExcludingEdge: .bottom)
-            textView.autoPinEdge(toSuperviewEdge: .bottom, relation: .greaterThanOrEqual)
+            NSLayoutConstraint.activate([
+                textView.topAnchor.constraint(equalTo: container.topAnchor, constant: textInsets.top),
+                textView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: textInsets.leading),
+                textView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -textInsets.trailing),
+                textView.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -textInsets.bottom),
+            ])
         }
         return container
     }
 
-    private func sharingDescriptionEverybody() -> UITextView {
-        let textView = buildFooterTextView(withDeepInsets: true)
-        textView.text = OWSLocalizedString(
+    private func buildFooterLabel(text: String) -> UILabel {
+        let label = UILabel()
+        label.textColor = OWSTableViewController2.defaultFooterTextColor
+        label.font = OWSTableViewController2.defaultFooterFont
+        label.adjustsFontForContentSizeCategory = true
+        label.textAlignment = .natural
+        label.lineBreakMode = .byWordWrapping
+        label.numberOfLines = 0
+        label.text = text
+        return label
+    }
+
+    private func sharingDescriptionEverybody() -> UILabel {
+        buildFooterLabel(text: OWSLocalizedString(
             "PHONE_NUMBER_SHARING_EVERYBODY_DESCRIPTION",
             comment: "A user friendly description of the 'everybody' phone number sharing mode.",
-        )
-        return textView
+        ))
     }
 
-    private func sharingDescriptionNobodyDiscoverabilityNobody() -> UITextView {
-        let textView = buildFooterTextView(withDeepInsets: true)
-        textView.text = OWSLocalizedString(
+    private func sharingDescriptionNobodyDiscoverabilityNobody() -> UILabel {
+        buildFooterLabel(text: OWSLocalizedString(
             "PHONE_NUMBER_SHARING_NOBODY_DESCRIPTION_DISCOVERABILITY_NOBODY",
             comment: "A user-friendly description of the 'nobody' phone number sharing mode when phone number discovery is set to 'nobody'.",
-        )
-        return textView
+        ))
     }
 
-    private func sharingDescriptionNobodyDiscoverabilityEverybody() -> UITextView {
-        let textView = buildFooterTextView(withDeepInsets: true)
-        textView.text = OWSLocalizedString(
+    private func sharingDescriptionNobodyDiscoverabilityEverybody() -> UILabel {
+        buildFooterLabel(text: OWSLocalizedString(
             "PHONE_NUMBER_SHARING_NOBODY_DESCRIPTION_DISCOVERABILITY_EVERYBODY",
             comment: "A user-friendly description of the 'nobody' phone number sharing mode when phone number discovery is set to 'everybody'.",
-        )
-        return textView
+        ))
     }
 }
 

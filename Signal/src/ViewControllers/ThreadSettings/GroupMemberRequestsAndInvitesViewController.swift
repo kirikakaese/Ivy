@@ -127,8 +127,8 @@ public class GroupMemberRequestsAndInvitesViewController: OWSTableViewController
         let modeHeader = UIStackView(arrangedSubviews: [segmentedControl])
         modeHeader.axis = .vertical
         modeHeader.alignment = .fill
-        modeHeader.layoutMargins = UIEdgeInsets(top: 20, leading: 20, bottom: 0, trailing: 20)
         modeHeader.isLayoutMarginsRelativeArrangement = true
+        modeHeader.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 20, leading: 0, bottom: 0, trailing: 0)
         modeSection.customHeaderView = modeHeader
         contents.add(modeSection)
 
@@ -196,7 +196,7 @@ public class GroupMemberRequestsAndInvitesViewController: OWSTableViewController
                 }))
             }
         } else {
-            section.add(OWSTableItem.softCenterLabel(
+            section.add(OWSTableItem.contentUnavailableCell(
                 withText: OWSLocalizedString(
                     "PENDING_GROUP_MEMBERS_NO_PENDING_MEMBER_REQUESTS",
                     comment: "Label indicating that a group has no pending member requests.",
@@ -295,7 +295,7 @@ public class GroupMemberRequestsAndInvitesViewController: OWSTableViewController
             comment: "Title for the 'people you invited' section of the 'member requests and invites' view.",
         )
         if membersInvitedByLocalUser.isEmpty {
-            localSection.add(OWSTableItem.softCenterLabel(
+            localSection.add(OWSTableItem.contentUnavailableCell(
                 withText: OWSLocalizedString(
                     "PENDING_GROUP_MEMBERS_NO_PENDING_MEMBERS",
                     comment: "Label indicating that a group has no pending members.",
@@ -341,7 +341,7 @@ public class GroupMemberRequestsAndInvitesViewController: OWSTableViewController
         )
 
         if membersInvitedByOtherUsers.isEmpty {
-            otherUsersSection.add(OWSTableItem.softCenterLabel(
+            otherUsersSection.add(OWSTableItem.contentUnavailableCell(
                 withText: OWSLocalizedString(
                     "PENDING_GROUP_MEMBERS_NO_PENDING_MEMBERS",
                     comment: "Label indicating that a group has no pending members.",
@@ -562,7 +562,7 @@ private extension GroupMemberRequestsAndInvitesViewController {
         GroupViewUtils.updateGroupWithActivityIndicator(
             fromViewController: self,
             updateBlock: {
-                try await GroupManager.removeFromGroupOrRevokeInviteV2(secretParams: groupModelV2.secretParams(), serviceIds: serviceIds)
+                try await GroupManager.removeFromGroupOrRevokeInviteV2(secretParams: groupModelV2.secretParams(), serviceIds: serviceIds, requestDataDeletion: false)
             },
             completion: { [weak self] in
                 self?.reloadContent()

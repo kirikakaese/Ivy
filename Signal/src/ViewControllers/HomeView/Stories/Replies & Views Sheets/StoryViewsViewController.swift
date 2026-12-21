@@ -59,6 +59,13 @@ class StoryViewsViewController: OWSViewController, DatabaseChangeDelegate, UIAda
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        if #available(iOS 26, *) {
+            // Semi-transparent because it's overlaid over glass.
+            view.backgroundColor = .Signal.background.withAlphaComponent(0.7)
+        } else {
+            view.backgroundColor = .Signal.background
+        }
+
         tableView.dataSource = self
         tableView.delegate = self
         tableView.backgroundColor = .clear
@@ -81,67 +88,78 @@ class StoryViewsViewController: OWSViewController, DatabaseChangeDelegate, UIAda
     private var viewers = [Viewer]()
 
     private func updateViewers(reloadStoryMessage: Bool = false) {
-        defer {
-            tableView.reloadData()
-            // If it's a personal story, only allow half-screen sheet only if no views.
-            if isStandaloneVC {
-                sheetPresentationController?.detents = if viewers.isEmpty { [.medium()] } else { [.medium()] }
-            }
-            updateEmptyStateView()
+        let databaseStorage = SSKEnvironment.shared.databaseStorageRef
+
+        let areViewedReceiptsEnabled = databaseStorage.read { tx in
+            let areViewedReceiptsEnabled = StoryManager.areViewReceiptsEnabled(tx: tx)
+            self.viewers = _updateViewers(
+                reloadStoryMessage: reloadStoryMessage,
+                areViewedReceiptsEnabled: areViewedReceiptsEnabled,
+                tx: tx,
+            )
+            return areViewedReceiptsEnabled
         }
 
-        guard StoryManager.areViewReceiptsEnabled else {
-            self.viewers = []
-            return
+        tableView.reloadData()
+        // If it's a personal story, only allow half-screen sheet only if no views.
+        if isStandaloneVC {
+            sheetPresentationController?.detents = if viewers.isEmpty { [.medium()] } else { [.medium()] }
         }
-
-        SSKEnvironment.shared.databaseStorageRef.read { transaction in
-            if reloadStoryMessage {
-                guard let latestStoryMessage = StoryMessage.anyFetch(uniqueId: storyMessage.uniqueId, transaction: transaction) else {
-                    owsFailDebug("Missing story message")
-                    self.viewers = []
-                    return
-                }
-
-                self.storyMessage = latestStoryMessage
-            }
-
-            guard case .outgoing(let recipientStates) = storyMessage.manifest else {
-                owsFailDebug("Invalid story message for views")
-                self.viewers = []
-                return
-            }
-
-            let config: DisplayName.ComparableValue.Config = .current()
-            self.viewers = recipientStates
-                .lazy
-                .filter { $1.isValidForContext(self.context) }
-                .compactMap { serviceId, recipientState -> Viewer? in
-                    guard let viewedTimestamp = recipientState.viewedTimestamp else { return nil }
-                    let address = SignalServiceAddress(serviceId)
-                    return Viewer(
-                        address: address,
-                        comparableName: ComparableDisplayName(
-                            address: address,
-                            displayName: SSKEnvironment.shared.contactManagerRef.displayName(for: address, tx: transaction),
-                            config: config,
-                        ),
-                        viewedTimestamp: viewedTimestamp,
-                    )
-                }.sorted { lhs, rhs in
-                    if lhs.viewedTimestamp != rhs.viewedTimestamp {
-                        return lhs.viewedTimestamp > rhs.viewedTimestamp
-                    }
-                    return lhs.comparableName < rhs.comparableName
-                }
-        }
+        updateEmptyStateView(areViewedReceiptsEnabled: areViewedReceiptsEnabled)
     }
 
-    private func updateEmptyStateView() {
+    private func _updateViewers(
+        reloadStoryMessage: Bool,
+        areViewedReceiptsEnabled: Bool,
+        tx transaction: DBReadTransaction,
+    ) -> [Viewer] {
+        guard areViewedReceiptsEnabled else {
+            return []
+        }
+
+        if reloadStoryMessage {
+            guard let latestStoryMessage = StoryMessage.anyFetch(uniqueId: storyMessage.uniqueId, transaction: transaction) else {
+                owsFailDebug("Missing story message")
+                return []
+            }
+
+            self.storyMessage = latestStoryMessage
+        }
+
+        guard case .outgoing(let recipientStates) = storyMessage.manifest else {
+            owsFailDebug("Invalid story message for views")
+            return []
+        }
+
+        let config: DisplayName.ComparableValue.Config = .current()
+        return recipientStates
+            .lazy
+            .filter { $1.isValidForContext(self.context) }
+            .compactMap { serviceId, recipientState -> Viewer? in
+                guard let viewedTimestamp = recipientState.viewedTimestamp else { return nil }
+                let address = SignalServiceAddress(serviceId)
+                return Viewer(
+                    address: address,
+                    comparableName: ComparableDisplayName(
+                        address: address,
+                        displayName: SSKEnvironment.shared.contactManagerRef.displayName(for: address, tx: transaction),
+                        config: config,
+                    ),
+                    viewedTimestamp: viewedTimestamp,
+                )
+            }.sorted { lhs, rhs in
+                if lhs.viewedTimestamp != rhs.viewedTimestamp {
+                    return lhs.viewedTimestamp > rhs.viewedTimestamp
+                }
+                return lhs.comparableName < rhs.comparableName
+            }
+    }
+
+    private func updateEmptyStateView(areViewedReceiptsEnabled: Bool) {
         emptyStateView.removeAllSubviews()
         emptyStateView.isHidden = viewers.count > 0
 
-        if StoryManager.areViewReceiptsEnabled {
+        if areViewedReceiptsEnabled {
             let label = UILabel()
             label.textAlignment = .center
             label.font = .dynamicTypeHeadline
@@ -182,7 +200,7 @@ class StoryViewsViewController: OWSViewController, DatabaseChangeDelegate, UIAda
                     let privacySettings = OWSNavigationController(rootViewController: StoryPrivacySettingsViewController())
 
                     // Dismiss the story view and present the privacy settings screen
-                    owsAssertDebug(self.presentingViewController?.presentingViewController is ConversationSplitViewController)
+                    owsAssertDebug(self.presentingViewController?.presentingViewController is HomeTabBarController)
                     self.presentingViewController?.presentingViewController?.dismiss(animated: true, completion: {
                         CurrentAppContext().frontmostViewController()?.present(privacySettings, animated: true)
                     })

@@ -74,7 +74,9 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
         // already in landscape we need to force the device to rotate.
         // TODO: There might be a better spot to do this, but generally
         // this should never be initialized unless about to be shown.
-        if !UIDevice.current.isIPad { UIDevice.current.ows_setOrientation(.portrait) }
+        if !UIDevice.current.isIPad, CurrentAppContext().mainWindow?.ignoresSupportedInterfaceOrientations != true {
+            UIDevice.current.ows_setOrientation(.portrait)
+        }
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
@@ -132,7 +134,7 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
     private let avatarImageView = AvatarImageView()
 
     private var avatarImageViewSize: CGFloat {
-        min(160, CGFloat(view.width * 0.4).rounded(.up))
+        min(160, CGFloat(tableViewContentWidth * 0.4).rounded(.up))
     }
 
     private var avatarImageViewSizeConstraint: NSLayoutConstraint?
@@ -224,7 +226,7 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
     }
 
     private func configureAvatarsCell(_ cell: UITableViewCell) {
-        let rowWidth = max(0, view.width - (view.safeAreaInsets.totalWidth + cellOuterInsets.totalWidth + Self.cellHInnerMargin * 2))
+        let rowWidth = tableViewContentWidth - Self.cellHInnerMargin * 2
         let avatarSpacing: CGFloat = 16
         let minAvatarSize: CGFloat = min(66, (rowWidth - (avatarSpacing * 3)) / 4)
         let avatarsPerRow = max(1, Int(floor(rowWidth + avatarSpacing) / (minAvatarSize + avatarSpacing)))
@@ -322,12 +324,13 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
         updateHeaderViewLayout()
     }
 
-    private var previousSizeReference: CGFloat?
+    private var currentReferenceWidth: CGFloat?
 
     private func updateHeaderViewLayout(forceUpdate: Bool = false) {
+        let referenceWidth = tableViewContentWidth
         // Update button layout only when the view size changes.
-        guard view.width != previousSizeReference || forceUpdate else { return }
-        previousSizeReference = view.width
+        guard referenceWidth != currentReferenceWidth || forceUpdate else { return }
+        currentReferenceWidth = referenceWidth
 
         avatarImageViewSizeConstraint?.constant = avatarImageViewSize
 
@@ -408,14 +411,28 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
         headerButtonStack.removeAllSubviews()
         let headerButtons = buildHeaderButtons()
 
+        // Copy-paste from ConversationHeaderBuilder.
+        let minimumButtonWidth = headerButtons.reduce(CGFloat(0), { width, button in
+            guard let button = button as? SettingsHeaderButton else { return width }
+            return max(button.minimumWidth, width)
+        })
+        let preferredButtonWidth = headerButtons.reduce(CGFloat(0), { width, button in
+            guard let button = button as? SettingsHeaderButton else { return width }
+            return max(button.preferredWidth, width)
+        })
         let spacerWidth: CGFloat = 8
-        let totalSpacerWidth = CGFloat(headerButtons.count - 1) * spacerWidth
-        let maxAvailableButtonWidth = view.width - (cellOuterInsets.totalWidth + totalSpacerWidth)
-        let minButtonWidth = maxAvailableButtonWidth / 4
+        let preferredNumberOfButtons = CGFloat(headerButtons.count)
+        let containerWidth = tableViewContentWidth
+        let singleRowButtonWidth = (containerWidth - spacerWidth * (preferredNumberOfButtons - 1)) / preferredNumberOfButtons
 
-        var buttonWidth = max(maxIconButtonWidth, minButtonWidth)
-        let needsTwoRows = buttonWidth * CGFloat(headerButtons.count) > maxAvailableButtonWidth
-        if needsTwoRows { buttonWidth *= 2 }
+        let buttonWidth: CGFloat
+        let needsTwoRows = minimumButtonWidth > singleRowButtonWidth
+        if needsTwoRows {
+            buttonWidth = preferredButtonWidth
+        } else {
+            buttonWidth = preferredButtonWidth.clamp(minimumButtonWidth, singleRowButtonWidth)
+        }
+
         headerButtons.forEach { $0.autoSetDimension(.width, toSize: buttonWidth) }
 
         func addButtonRow(_ buttons: [UIView]) {
@@ -435,17 +452,15 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
         }
     }
 
-    private var maxIconButtonWidth: CGFloat = 0
-
-    private func buildHeaderButton(icon: ThemeIcon, title: String, isEnabled: Bool = true, action: @escaping () -> Void) -> UIView {
+    private func buildHeaderButton(
+        icon: ThemeIcon,
+        title: String,
+        isEnabled: Bool = true,
+        action: @escaping () -> Void,
+    ) -> UIView {
         let button = SettingsHeaderButton(title: title.capitalized, icon: icon, actionHandler: action)
         button.buttonBackgroundColor = .Signal.secondaryGroupedBackground
         button.isEnabled = isEnabled
-
-        if maxIconButtonWidth < button.minimumWidth {
-            maxIconButtonWidth = button.minimumWidth
-        }
-
         return button
     }
 

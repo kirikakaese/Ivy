@@ -32,7 +32,7 @@ public class ReturnToCallViewController: UIViewController {
         guard let window = CurrentAppContext().mainWindow else { return nineBySixteen }
 
         let isFullScreen = window.bounds.size == window.screen.bounds.size
-        if UIDevice.current.isIPad, isFullScreen {
+        if window.ignoresSupportedInterfaceOrientations, isFullScreen {
             if window.bounds.size.width > window.bounds.size.height {
                 return fourByThree
             } else {
@@ -103,6 +103,13 @@ public class ReturnToCallViewController: UIViewController {
         view.backgroundColor = .black
         view.clipsToBounds = true
         view.layer.cornerRadius = 8
+
+        view.isAccessibilityElement = true
+        view.accessibilityTraits = .button
+        view.accessibilityLabel = OWSLocalizedString(
+            "CALLS_TAB_RETURN_TO_CALL_ACTION_TITLE",
+            comment: "Title for a long-press context menu action to return to a call the user is actively participating in, triggered from a call in the Calls Tab.",
+        )
 
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap)))
         view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan)))

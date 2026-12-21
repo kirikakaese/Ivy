@@ -21,7 +21,7 @@ public struct BackupArchiveErrorStore {
             return
         }
 
-        kvStore.setBool(value, key: Self.hasPendingErrorsKey, transaction: tx)
+        kvStore.writeValue(value, forKey: Self.hasPendingErrorsKey, tx: tx)
     }
 
     public func hasError(tx: DBReadTransaction) -> Bool {
@@ -29,6 +29,6 @@ public struct BackupArchiveErrorStore {
             return false
         }
 
-        return kvStore.getBool(Self.hasPendingErrorsKey, defaultValue: false, transaction: tx)
+        return kvStore.fetchValue(Bool.self, forKey: Self.hasPendingErrorsKey, tx: tx) ?? false
     }
 }

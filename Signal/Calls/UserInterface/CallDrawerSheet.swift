@@ -9,17 +9,17 @@ import SignalRingRTC
 import SignalServiceKit
 import SignalUI
 
-protocol CallDrawerDelegate: AnyObject {
-    func didPresentViewController(_ viewController: UIViewController)
-    func didTapDone()
+protocol CallDrawerSheetDelegate: AnyObject {
+    func callDrawerSheet(_ callDrawerSheet: CallDrawerSheet, didPresent viewController: UIViewController)
+    func callDrawerSheetDoneTapped(_ callDrawerSheet: CallDrawerSheet)
 }
 
 // MARK: - GroupCallSheet
 
 class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, CallMemberCellDelegate,
-    CallDrawerSheetDataSourceObserver, EmojiPickerSheetPresenter, CallControlsHeightObserver
+    CallDrawerSheetDataSourceObserver, EmojiPickerSheetPresenter, InCallControlsViewHeightObserver
 {
-    private let callControls: CallControls
+    private let callControlsView: InCallControlsView
 
     // MARK: Properties
 
@@ -31,6 +31,8 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     override var canInteractWithParent: Bool {
         return true
     }
+
+    override var placeOnGlassIfAvailable: Bool { true }
 
     private lazy var tableViewContainer: UIStackView = {
         let stackView = UIStackView()
@@ -54,7 +56,8 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
                 comment: "Title for a 'done' button on a sheet showing the group call members list",
             ),
         ) { [weak self] _ in
-            self?.callDrawerDelegate?.didTapDone()
+            guard let self else { return }
+            self.callDrawerSheetDelegate?.callDrawerSheetDoneTapped(self)
         })
         container.addSubview(doneButton)
         doneButton.setTitleColor(UIColor.Signal.label, for: .normal)
@@ -79,11 +82,16 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
         return label
     }()
 
-    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private lazy var tableView: UITableView = {
+        let tableView = UITableView(frame: .zero, style: .insetGrouped)
+        tableView.backgroundColor = .clear
+        return tableView
+    }()
+
     private let call: SignalCall
     private let callSheetDataSource: CallDrawerSheetDataSource
 
-    private weak var callDrawerDelegate: CallDrawerDelegate?
+    private weak var callDrawerSheetDelegate: CallDrawerSheetDelegate?
 
     private var callLinkDataSource: CallLinkSheetDataSource? {
         self.callSheetDataSource as? CallLinkSheetDataSource
@@ -114,13 +122,13 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
         callSheetDataSource: CallDrawerSheetDataSource,
         callService: CallService,
         confirmationToastManager: CallControlsConfirmationToastManager,
-        callControlsDelegate: CallControlsDelegate,
+        callControlsDelegate: InCallControlsViewDelegate,
+        delegate: CallDrawerSheetDelegate? = nil,
         sheetPanDelegate: (any SheetPanDelegate)?,
-        callDrawerDelegate: CallDrawerDelegate? = nil,
     ) {
         self.call = call
         self.callSheetDataSource = callSheetDataSource
-        self.callControls = CallControls(
+        self.callControlsView = InCallControlsView(
             call: call,
             callService: callService,
             confirmationToastManager: confirmationToastManager,
@@ -130,11 +138,11 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
         super.init()
 
         self.sheetPanDelegate = sheetPanDelegate
-        self.callDrawerDelegate = callDrawerDelegate
+        self.callDrawerSheetDelegate = delegate
 
         self.overrideUserInterfaceStyle = .dark
         callSheetDataSource.addObserver(self, syncStateImmediately: true)
-        callControls.addHeightObserver(self)
+        callControlsView.addHeightObserver(self)
         self.tableViewContainer.alpha = 0
         // Don't add a dim visual effect to the call when the sheet is open.
         self.backdropColor = .clear
@@ -163,7 +171,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
 
     override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
         super.present(viewControllerToPresent, animated: flag, completion: completion)
-        self.callDrawerDelegate?.didPresentViewController(viewControllerToPresent)
+        callDrawerSheetDelegate?.callDrawerSheet(self, didPresent: viewControllerToPresent)
     }
 
     // MARK: - Table setup
@@ -196,13 +204,18 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     private lazy var dataSource = DiffableDataSource(
         tableView: tableView,
     ) { [weak self] tableView, indexPath, id -> UITableViewCell? in
+
+        guard let self else {
+            owsFailBeta("Empty cell")
+            return UITableViewCell()
+        }
+
         switch id {
         case let .member(section: section, id: memberID):
             let cell = tableView.dequeueReusableCell(CallMemberCell.self, for: indexPath)
-
             cell.delegate = self
 
-            guard let viewModel = self?.viewModelsByID[memberID] else {
+            guard let viewModel = self.viewModelsByID[memberID] else {
                 owsFailDebug("missing view model")
                 cell.hideContent()
                 return cell
@@ -219,7 +232,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
         case .callLink(.editName):
             let cell = tableView.dequeueReusableCell(withIdentifier: "UITableViewCell", for: indexPath)
             var config = cell.defaultContentConfiguration()
-            config.text = self?.callLinkAdminManager?.editCallNameButtonTitle
+            config.text = self.callLinkAdminManager?.editCallNameButtonTitle
             cell.contentConfiguration = config
             cell.accessoryType = .disclosureIndicator
             cell.contentView.layoutMargins.top = 14
@@ -227,10 +240,8 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
             return cell
         case .unknownMembers:
             let cell = tableView.dequeueReusableCell(UnknownMembersCell.self, for: indexPath)
-            if let self {
-                cell.parentViewController = self
-                cell.unknownMembers = self.unknownMembers
-            }
+            cell.parentViewController = self
+            cell.unknownMembers = self.unknownMembers
             return cell
         }
     }
@@ -284,7 +295,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
                 ),
             ]).styled(
                 with: .font(.dynamicTypeBody),
-                .color(Theme.darkThemePrimaryColor),
+                .color(.Signal.label),
             )
         }
     }
@@ -293,7 +304,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     private let inCallHeader = HeaderView(section: .inCall)
 
     func setBottomSheetMinimizedHeight() {
-        minimizedHeight = callControls.currentHeight + self.bottomPadding
+        minimizedHeight = callControlsView.currentHeight() + self.bottomPadding
     }
 
     private func setTableViewTopTranslation(to translation: CGFloat) {
@@ -305,7 +316,6 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
 
         tableView.delegate = self
         tableView.tableHeaderView = UIView(frame: CGRect(origin: .zero, size: CGSize(width: 0, height: CGFloat.leastNormalMagnitude)))
-        tableView.backgroundColor = sheetBackgroundColor
         contentView.addSubview(tableViewContainer)
         tableViewContainer.autoPinEdgesToSuperviewEdges()
 
@@ -325,12 +335,27 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
 
         tableView.dataSource = self.dataSource
 
-        callControls.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(callControls)
+        callControlsView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(callControlsView)
         NSLayoutConstraint.activate([
-            callControls.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            callControls.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            callControlsView.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor),
+            callControlsView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            callControlsView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
         ])
+
+        if DebugFlags.internalSettings {
+            // Float above the sheet, over the call view.
+            let button = callControlsView.internalLogBookmarkButton
+            button.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.leadingAnchor.constraint(
+                    equalTo: view.safeAreaLayoutGuide.leadingAnchor,
+                    constant: 16,
+                ),
+                button.bottomAnchor.constraint(equalTo: contentView.topAnchor, constant: -40),
+            ])
+        }
 
         updateMembers()
     }
@@ -430,7 +455,6 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
 
     @MainActor
     private func updateSnapshotAndHeaders() {
-        AssertIsOnMainThread()
         var snapshot = Snapshot()
 
         let isCallAdmin = callLinkDataSource?.isAdmin ?? false
@@ -499,14 +523,14 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
 
     private func changesForSnapToMax() {
         self.tableViewContainer.alpha = 1
-        self.callControls.alpha = 0
+        self.callControlsView.alpha = 0
         self.setTableViewTopTranslation(to: 0)
         self.view.layoutIfNeeded()
     }
 
     private func changesForSnapToMin() {
         self.tableViewContainer.alpha = 0
-        self.callControls.alpha = 1
+        self.callControlsView.alpha = 1
         self.setTableViewTopTranslation(to: HeightConstants.initialTableInset)
         self.view.layoutIfNeeded()
     }
@@ -544,7 +568,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
                     self.setTableViewTopTranslation(to: HeightConstants.initialTableInset)
                 }
                 UIView.addKeyframe(withRelativeStartTime: tableFadePortion, relativeDuration: controlsFadePortion) {
-                    self.callControls.alpha = 1
+                    self.callControlsView.alpha = 1
                 }
             }
         case .height(let height):
@@ -561,12 +585,12 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
                 let denominator = pivotPoint - self.minimizedHeight
                 if denominator <= 0 {
                     owsFailBeta("You've changed the conditions of this if-branch such that the denominator could be zero!")
-                    callControls.alpha = 1
+                    callControlsView.alpha = 1
                 } else {
-                    callControls.alpha = max(0.1, 1 - ((height - self.minimizedHeight) / denominator))
+                    callControlsView.alpha = max(0.1, 1 - ((height - self.minimizedHeight) / denominator))
                 }
             } else if height >= pivotPoint, height < maxHeight {
-                callControls.alpha = 0
+                callControlsView.alpha = 0
 
                 // Table view fades in as sheet opens and fades out as sheet closes.
                 let denominator = maxHeight - pivotPoint
@@ -616,7 +640,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
 
             UIView.animateKeyframes(withDuration: 0, delay: 0) {
                 UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: controlsFadePortion) {
-                    self.callControls.alpha = 0
+                    self.callControlsView.alpha = 0
                 }
                 UIView.addKeyframe(withRelativeStartTime: controlsFadePortion, relativeDuration: tableFadePortion) {
                     self.tableViewContainer.alpha = 1
@@ -628,15 +652,10 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
         self.lastKnownHeight = height
     }
 
-    override func themeDidChange() {
-        // The call drawer always uses dark styling regardless of the
-        // system setting, so ignore.
-    }
-
     // MARK: - UITableViewDelegate
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        let section = dataSource.snapshot().sectionIdentifiers[section]
+        guard let section = dataSource.sectionIdentifier(for: section) else { return nil }
         switch section {
         case .callLink, .admin:
             return nil
@@ -648,7 +667,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     }
 
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        let section = dataSource.snapshot().sectionIdentifiers[section]
+        guard let section = dataSource.sectionIdentifier(for: section) else { return 0 }
         switch section {
         case .callLink:
             return HeightConstants.tableViewTopPadding
@@ -662,8 +681,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        let section = dataSource.snapshot().sectionIdentifiers[indexPath.section]
-        let row = dataSource.snapshot().itemIdentifiers(inSection: section)[indexPath.row]
+        guard let row = dataSource.itemIdentifier(for: indexPath) else { return }
         switch row {
         case .callLink(.share):
             tableView.deselectRow(at: indexPath, animated: true)
@@ -677,7 +695,6 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     }
 
     private func shareCallLink(sourceView: UIView) {
-        AssertIsOnMainThread()
         guard let callLinkDataSource else {
             owsFailDebug("Contains call link section without a call link data source")
             return
@@ -710,11 +727,10 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        let snapshot = dataSource.snapshot()
-        let section = snapshot.sectionIdentifiers[indexPath.section]
-        let rowID = snapshot.itemIdentifiers(inSection: section)[indexPath.row]
 
-        switch rowID {
+        guard let row = dataSource.itemIdentifier(for: indexPath) else { return nil }
+
+        switch row {
         case .callLink, .unknownMembers:
             return nil
         case .member(section: _, id: let memberId):
@@ -794,12 +810,10 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     // MARK: - CallDrawerSheetDataSourceObserver
 
     func callSheetMembershipDidChange(_ dataSource: CallDrawerSheetDataSource) {
-        AssertIsOnMainThread()
         updateMembers()
     }
 
     func callSheetRaisedHandsDidChange(_ dataSource: CallDrawerSheetDataSource) {
-        AssertIsOnMainThread()
         updateSnapshotAndHeaders()
     }
 
@@ -812,7 +826,7 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     // MARK: -
 
     func isPresentingCallControls() -> Bool {
-        return self.presentingViewController != nil && callControls.alpha == 1
+        return self.presentingViewController != nil && callControlsView.alpha == 1
     }
 
     func isPresentingCallInfo() -> Bool {
@@ -820,10 +834,10 @@ class CallDrawerSheet: InteractiveSheetViewController, UITableViewDelegate, Call
     }
 
     func isCrossFading() -> Bool {
-        return self.presentingViewController != nil && callControls.alpha < 1 && tableView.alpha < 1
+        return self.presentingViewController != nil && callControlsView.alpha < 1 && tableView.alpha < 1
     }
 
-    // MARK: - CallControlsHeightObserver
+    // MARK: - InCallControlsViewHeightObserver
 
     func callControlsHeightDidChange(newHeight: CGFloat) {
         self.cancelAnimationAndUpdateConstraints()
@@ -871,15 +885,15 @@ private class CallLinkURLCell: UITableViewCell, ReusableTableViewCell {
         iconBackground.autoSetDimensions(to: .square(Self.iconBackgroundSize))
         iconBackground.layer.cornerRadius = Self.iconBackgroundSize / 2
 
-        let icon = UIImageView(image: Theme.iconImage(.buttonLink))
+        let icon = UIImageView(image: .link)
         iconBackground.addSubview(icon)
-        icon.tintColor = .white
+        icon.tintColor = .Signal.label
         icon.autoCenterInSuperview()
 
         let titleLabel = UILabel()
         hStack.addArrangedSubview(titleLabel)
         titleLabel.font = .dynamicTypeBody
-        titleLabel.textColor = .white
+        titleLabel.textColor = .Signal.label
         titleLabel.text = OWSLocalizedString(
             "GROUP_CALL_MEMBER_LIST_SHARE_CALL_LINK_BUTTON",
             comment: "Title for a button on the group members sheet for sharing that call's link.",
@@ -945,7 +959,7 @@ private class CallMemberCell: UITableViewCell, ReusableTableViewCell {
         var config = UIButton.Configuration.plain()
         config.title = CallStrings.lowerHandButton
         config.titleTextAttributesTransformer = .defaultFont(.dynamicTypeBody)
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = .Signal.label
         config.contentInsets.leading = 0
         config.contentInsets.trailing = 0
         button.configuration = config
@@ -1241,7 +1255,7 @@ private class UnknownMembersCell: UITableViewCell, ReusableTableViewCell {
 
         var infoButtonConfig = UIButton.Configuration.plain()
         infoButtonConfig.image = UIImage(resource: .info)
-        infoButtonConfig.baseForegroundColor = .white
+        infoButtonConfig.baseForegroundColor = .Signal.label
         let infoButton = UIButton(
             configuration: infoButtonConfig,
             primaryAction: UIAction { [weak self] _ in

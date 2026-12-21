@@ -446,10 +446,11 @@ extension TSOutgoingMessage {
         // Quoted Reply
         if let quotedMessage {
             do {
-                let quoteProto = try self.buildQuoteProto(quote: quotedMessage, tx: tx)
-                builder.setQuote(quoteProto)
-                if !quoteProto.bodyRanges.isEmpty {
-                    requiredProtocolVersion = max(requiredProtocolVersion, SSKProtoDataMessageProtocolVersion.mentions.rawValue)
+                if let quoteProto = try self.buildQuoteProto(quote: quotedMessage, replyThread: thread, tx: tx) {
+                    builder.setQuote(quoteProto)
+                    if !quoteProto.bodyRanges.isEmpty {
+                        requiredProtocolVersion = max(requiredProtocolVersion, SSKProtoDataMessageProtocolVersion.mentions.rawValue)
+                    }
                 }
             } catch {
                 owsFailDebug("Could not build quote protobuf: \(error)")
@@ -538,9 +539,7 @@ extension TSOutgoingMessage {
             return nil
         }
 
-        let signature = pniIdentityKeyPair.identityKeyPair.signAlternateIdentity(
-            aciIdentityKeyPair.identityKeyPair.identityKey,
-        )
+        let signature = pniIdentityKeyPair.signAlternateIdentity(aciIdentityKeyPair.identityKey)
 
         let builder = SSKProtoPniSignatureMessage.builder()
         builder.setPni(pni.rawUUID.data)
@@ -562,6 +561,7 @@ extension TSOutgoingMessage {
             let groupContextV2 = try GroupsV2Protos.buildGroupContextProto(
                 groupModel: groupModel,
                 groupChangeProtoData: self.changeActionsProtoData,
+                deleteData: (self as? OutgoingGroupUpdateMessage)?.dataDeletionRequest?.asProto,
             )
             builder.setGroupV2(groupContextV2)
             return .addedWithoutGroupAvatar
@@ -647,8 +647,15 @@ extension TSOutgoingMessage {
             )
         } ?? []
 
+        var incrementalMacLimiter = IncrementalMacLimiter(
+            remoteConfig: .current,
+        )
         return referencedAttachments.compactMap { referencedAttachment in
-            guard let attachmentProto = referencedAttachment.asProtoForSending() else {
+            guard
+                let attachmentProto = incrementalMacLimiter.buildProto(
+                    referencedAttachment: referencedAttachment,
+                )
+            else {
                 owsFailDebug("Failed to generate proto for body attachment!")
                 return nil
             }
@@ -692,11 +699,13 @@ extension TSOutgoingMessage {
 
     private func buildQuoteProto(
         quote: TSQuotedMessage,
+        replyThread: TSThread,
         tx: DBReadTransaction,
-    ) throws -> SSKProtoDataMessageQuote {
+    ) throws -> SSKProtoDataMessageQuote? {
         return try DependenciesBridge.shared.quotedReplyManager.buildProtoForSending(
             quote,
             outgoingMessage: self,
+            replyThread: replyThread,
             tx: tx,
         )
     }
@@ -807,7 +816,7 @@ extension TSOutgoingMessage {
         clearMessageSendLogEntry(forRecipient: recipientAddress, deviceId: deviceId, tx: tx)
 
         let recipientStateMerger = RecipientStateMerger(
-            recipientDatabaseTable: DependenciesBridge.shared.recipientDatabaseTable,
+            recipientStore: RecipientStore(),
             signalServiceAddressCache: SSKEnvironment.shared.signalServiceAddressCacheRef,
         )
         context.addUpdate(

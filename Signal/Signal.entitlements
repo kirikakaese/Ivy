@@ -13,6 +13,7 @@
 		<string>applinks:signaldonations.org</string>
 		<string>applinks:signal.link</string>
 		<string>webcredentials:signal.org</string>
+		<string>webcredentials:login.signal.org</string>
 	</array>
 	<key>com.apple.developer.default-data-protection</key>
 	<string>NSFileProtectionComplete</string>
@@ -49,7 +50,7 @@
 	<key>com.apple.security.hardened-process.dyld-ro</key>
 	<true/>
 	<key>com.apple.security.hardened-process.enhanced-security-version-string</key>
-	<string>1</string>
+	<string>2</string>
 	<key>com.apple.security.hardened-process.hardened-heap</key>
 	<true/>
 	<key>com.apple.security.hardened-process.platform-restrictions-string</key>

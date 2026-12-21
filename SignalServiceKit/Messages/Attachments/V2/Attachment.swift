@@ -94,14 +94,11 @@ public class Attachment {
         public let mac: Data
         public let chunkSize: UInt32
 
-        // NOTE: Incremental mac is unsupported on iOS, the columns are
-        // vestigial. When we add video streaming support, we can make
-        // this init public and start setting it, but we must also
-        // validate the incremental mac on every download (streamed or not)
-        // and reject the download if it is invalid, thus ensuring the
-        // invariant that the incremental mac is valid if set
-        // for all downloaded attachments, same as the digest.
-        private init(mac: Data, chunkSize: UInt32) {
+        // TODO: validate incremental MACs from external sources
+        // Today, we only set and store incremental MACs we computed ourselves.
+        // Before we can accept them from external sources, we need to
+        // validate them.
+        init(mac: Data, chunkSize: UInt32) {
             self.mac = mac
             self.chunkSize = chunkSize
         }
@@ -121,13 +118,17 @@ public class Attachment {
         public let unencryptedByteCount: UInt32
 
         /// A cached pixel size for this attachment, if it is visual media.
-        public var cachedMediaSizePixels: CGSize?
+        public var mediaSizePixels: CGSize?
 
         /// A cached duration for this attachment, if it is video.
-        public var cachedVideoDuration: TimeInterval?
+        public var videoDuration: TimeInterval?
         /// A file path to a cached image file encrypted with this attachment's
         /// `encryptionKey`, if it is video.
-        public var cachedVideoStillFrameRelativeFilePath: String?
+        public var videoStillFrameRelativeFilePath: String?
+        /// Whether this is an MP4 known to have its `moov` box before its
+        /// `mdat` box, because we produced it ourselves.
+        /// - SeeAlso: `AVAssetWriter.shouldOptimizeForNetworkUse`
+        public let videoIsFastStartMp4: Bool
 
         /// File digest info.
         ///
@@ -148,9 +149,10 @@ public class Attachment {
                 encryptionKey: pendingAttachment.encryptionKey,
                 encryptedByteCount: pendingAttachment.encryptedByteCount,
                 unencryptedByteCount: pendingAttachment.unencryptedByteCount,
-                cachedMediaSizePixels: pendingAttachment.mediaPixelSize,
-                cachedVideoDuration: pendingAttachment.videoDuration,
-                cachedVideoStillFrameRelativeFilePath: pendingAttachment.videoStillFrameRelativeFilePath,
+                mediaSizePixels: pendingAttachment.mediaPixelSize,
+                videoDuration: pendingAttachment.videoDuration,
+                videoStillFrameRelativeFilePath: pendingAttachment.videoStillFrameRelativeFilePath,
+                videoIsFastStartMp4: pendingAttachment.videoIsFastStartMp4,
                 ciphertextDigest: pendingAttachment.ciphertextDigest,
                 localRelativeFilePath: pendingAttachment.localRelativeFilePath,
             )
@@ -161,9 +163,10 @@ public class Attachment {
             encryptionKey: Data,
             encryptedByteCount: UInt32,
             unencryptedByteCount: UInt32,
-            cachedMediaSizePixels: CGSize?,
-            cachedVideoDuration: TimeInterval?,
-            cachedVideoStillFrameRelativeFilePath: String?,
+            mediaSizePixels: CGSize?,
+            videoDuration: TimeInterval?,
+            videoStillFrameRelativeFilePath: String?,
+            videoIsFastStartMp4: Bool,
             ciphertextDigest: Data,
             localRelativeFilePath: String,
         ) {
@@ -171,9 +174,10 @@ public class Attachment {
             self.mediaName = Attachment.mediaName(plaintextHash: plaintextHash, encryptionKey: encryptionKey)
             self.encryptedByteCount = encryptedByteCount
             self.unencryptedByteCount = unencryptedByteCount
-            self.cachedMediaSizePixels = cachedMediaSizePixels
-            self.cachedVideoDuration = cachedVideoDuration
-            self.cachedVideoStillFrameRelativeFilePath = cachedVideoStillFrameRelativeFilePath
+            self.mediaSizePixels = mediaSizePixels
+            self.videoDuration = videoDuration
+            self.videoStillFrameRelativeFilePath = videoStillFrameRelativeFilePath
+            self.videoIsFastStartMp4 = videoIsFastStartMp4
             self.ciphertextDigest = ciphertextDigest
             self.localRelativeFilePath = localRelativeFilePath
         }
@@ -240,9 +244,10 @@ public class Attachment {
             guard
                 let durationSeconds,
                 durationSeconds.isFinite,
-                durationSeconds > 0
+                durationSeconds > 0,
+                TimeInterval(durationSeconds) <= .day
             else {
-                // Duration is required for AudioDetails.
+                // A valid duration is required for AudioDetails.
                 return nil
             }
 
@@ -274,9 +279,12 @@ public class Attachment {
         /// Provided by the sender of incoming attachments.
         public let unencryptedByteCount: UInt32
 
-        /// Generated locally for outgoing attachments.
-        /// For incoming attachments, taken off the service proto. If validation fails, the download is rejected.
-        public var integrityCheck: AttachmentIntegrityCheck
+        /// Digest of the uploaded ciphertext. Generated locally for outgoing
+        /// attachments, and taken off the service proto for incoming ones.
+        ///
+        /// May be missing when restored from a Backup whose `integrityCheck`
+        /// was a plaintext hash.
+        public var ciphertextDigest: Data?
 
         /// Incremental mac info used for streaming, if available. Only set for streamable types.
         public let incrementalMacInfo: IncrementalMacInfo?
@@ -296,12 +304,6 @@ public class Attachment {
         /// Expected byte count after decrypting the resource off the media tier (and removing padding).
         /// Provided by the sender of incoming attachments.
         public let unencryptedByteCount: UInt32
-
-        /// Sha256 hash of the plaintext of the media content.
-        ///
-        /// Equivalent to `StreamInfo.plaintextHash`, but may be available
-        /// if the rest of `StreamInfo` is unavailable (e.g. after a restore).
-        public let plaintextHash: Data
 
         /// Incremental mac info used for streaming, if available. Only set for streamable mime types.
         public let incrementalMacInfo: IncrementalMacInfo?
@@ -373,18 +375,19 @@ public class Attachment {
                 encryptionKey: self.encryptionKey,
                 encryptedByteCount: encryptedByteCount,
                 unencryptedByteCount: unencryptedByteCount,
-                cachedMediaSizePixels: {
+                mediaSizePixels: {
                     if
-                        let width = record.cachedMediaWidthPixels.map({ Int($0) }),
-                        let height = record.cachedMediaHeightPixels.map({ Int($0) })
+                        let width = record.mediaWidthPixels.map({ Int($0) }),
+                        let height = record.mediaHeightPixels.map({ Int($0) })
                     {
                         return CGSize(width: width, height: height)
                     } else {
                         return nil
                     }
                 }(),
-                cachedVideoDuration: record.cachedVideoDurationSeconds,
-                cachedVideoStillFrameRelativeFilePath: record.videoStillFrameRelativeFilePath,
+                videoDuration: record.videoDurationSeconds,
+                videoStillFrameRelativeFilePath: record.videoStillFrameRelativeFilePath,
+                videoIsFastStartMp4: record.videoIsFastStartMp4,
                 ciphertextDigest: ciphertextDigest,
                 localRelativeFilePath: localRelativeFilePath,
             )
@@ -406,25 +409,20 @@ public class Attachment {
         )
         self.latestTransitTierInfo = latestTransitTierInfo
 
-        // At read time, we populate "original" transit tier info with _any_ transit
-        // tier info we have in the database row that matches the encryption key.
+        // "Original" transit tier info is an upload of our local file that may
+        // have been supplanted by a reupload, for example when forwarding. The
+        // original must have our local encryption key and ciphertext digest.
         if
-            // If we have a latest transit info on disk
             let latestTransitTierInfo,
-            // It uses the primary encryption key
             latestTransitTierInfo.encryptionKey == encryptionKey,
-            // And represents the same file (same iv -> same digest,
-            // or we have no local digest which means we will use the
-            // transit download as the file when its done, or we have
-            // only plaintext integrity check which means it always matches.)
-
-            record.latestTransitCiphertextDigest == record.ciphertextDigest
-            || record.ciphertextDigest == nil
-            || record.latestTransitCiphertextDigest == nil
-
+            let ciphertextDigest = record.ciphertextDigest,
+            latestTransitTierInfo.ciphertextDigest == ciphertextDigest
         {
             self.originalTransitTierInfo = latestTransitTierInfo
-        } else {
+        } else if
+            let ciphertextDigest = record.ciphertextDigest,
+            record.originalTransitCiphertextDigest == ciphertextDigest
+        {
             self.originalTransitTierInfo = TransitTierInfo(
                 cdnNumber: record.originalTransitCdnNumber,
                 cdnKey: record.originalTransitCdnKey,
@@ -437,6 +435,8 @@ public class Attachment {
                 incrementalMac: record.originalTransitTierIncrementalMac,
                 incrementalMacChunkSize: record.originalTransitTierIncrementalMacChunkSize,
             )
+        } else {
+            self.originalTransitTierInfo = nil
         }
         self.mediaTierInfo = MediaTierInfo(
             cdnNumber: record.mediaTierCdnNumber,
@@ -458,14 +458,6 @@ public class Attachment {
         return AttachmentStream(attachment: self)
     }
 
-    public func asTransitTierPointer() -> AttachmentTransitPointer? {
-        return AttachmentTransitPointer(attachment: self)
-    }
-
-    public func asBackupTierPointer() -> AttachmentBackupPointer? {
-        return AttachmentBackupPointer(attachment: self)
-    }
-
     public func asAnyPointer() -> AttachmentPointer? {
         return AttachmentPointer(attachment: self)
     }
@@ -484,19 +476,10 @@ public class Attachment {
         return mediaName.hexadecimalString
     }
 
-    /// Unencrypted byte count on CDN of the fullsize attachment _before_ encryption and padding,
-    /// as obtained either from the sender or ourselves.
-    /// Media and transit tier byte counts should be interchangeable.
-    /// Still, we shouldn't rely on this for anything critical; assume the value can be spoofed.
-    /// Safe to use for size estimation, UI progress display, etc.
-    public var anyPointerFullsizeUnencryptedByteCount: UInt32? {
-        return mediaTierInfo?.unencryptedByteCount ?? latestTransitTierInfo?.unencryptedByteCount
-    }
-
     public enum TransitUploadStrategy {
         case reuseExistingUpload(Upload.ReusedUploadMetadata)
-        case reuseStreamEncryption(Upload.LocalUploadMetadata)
-        case freshUpload(AttachmentStream)
+        case uploadUsingLocalFileEncryption(Upload.LocalUploadMetadata)
+        case uploadUsingFreshEncryption(AttachmentStream)
         case missingLocalFile
     }
 
@@ -506,21 +489,11 @@ public class Attachment {
             return .missingLocalFile
         }
 
-        let metadata = Upload.LocalUploadMetadata(
-            fileUrl: stream.fileURL,
-            key: encryptionKey,
-            digest: stream.ciphertextDigest,
-            encryptedDataLength: stream.encryptedByteCount,
-            plaintextDataLength: stream.unencryptedByteCount,
-        )
-
         if
             // We have a prior upload
             let latestTransitTierInfo,
-            // That upload includes a digest (if we restore from a backup
-            // with no digest, we can't forward that transit tier info
-            // even though we know about it and its maybe recent).
-            case .ciphertextDigest(let digest) = latestTransitTierInfo.integrityCheck,
+            // That upload includes a digest
+            let digest = latestTransitTierInfo.ciphertextDigest,
             // And we are still in the window to reuse it
             dateProvider().timeIntervalSince(
                 Date(millisecondsSince1970: latestTransitTierInfo.uploadTimestamp),
@@ -528,14 +501,15 @@ public class Attachment {
         {
             // We have unexpired transit tier info. Reuse that upload.
             return .reuseExistingUpload(
-                .init(
+                Upload.ReusedUploadMetadata(
                     cdnKey: latestTransitTierInfo.cdnKey,
                     cdnNumber: latestTransitTierInfo.cdnNumber,
                     key: latestTransitTierInfo.encryptionKey,
                     digest: digest,
                     plaintextDataLength: latestTransitTierInfo.unencryptedByteCount,
                     // Encrypted length is the same regardless of the key used.
-                    encryptedDataLength: metadata.encryptedDataLength,
+                    encryptedDataLength: stream.encryptedByteCount,
+                    incrementalMacInfo: latestTransitTierInfo.incrementalMacInfo,
                 ),
             )
         } else if
@@ -547,10 +521,16 @@ public class Attachment {
             // Reuse our local encryption for sending.
             // Without this, we'd have to reupload all our outgoing attacments
             // in order to copy them to the media tier.
-            return .reuseStreamEncryption(metadata)
+            return .uploadUsingLocalFileEncryption(Upload.LocalUploadMetadata(
+                fileUrl: stream.fileURL,
+                key: encryptionKey,
+                digest: stream.ciphertextDigest,
+                encryptedDataLength: stream.encryptedByteCount,
+                plaintextDataLength: stream.unencryptedByteCount,
+            ))
         } else {
             // Upload from scratch
-            return .freshUpload(stream)
+            return .uploadUsingFreshEncryption(stream)
         }
     }
 }
@@ -570,38 +550,14 @@ private extension Attachment.TransitTierInfo {
         incrementalMac: Data?,
         incrementalMacChunkSize: UInt32?,
     ) {
-        let integrityCheck: AttachmentIntegrityCheck?
-        if let ciphertextDigest {
-            // This is slightly load-bearing but we want to use digest if we
-            // have it because we can only _send_ attachments with digests.
-            // Other mechanisms will ensure we never get to the send flow
-            // without first doing a transit tier upload that sets the
-            // digest, so we just have to ensure we _read_ that digest here
-            // instead of the plaintext hash.
-            integrityCheck = .ciphertextDigest(ciphertextDigest)
-        } else if let plaintextHash {
-            integrityCheck = .plaintextHash(plaintextHash)
-        } else {
-            integrityCheck = nil
-        }
         guard
             let cdnNumber,
             let cdnKey,
             let uploadTimestamp,
             let encryptionKey,
-            let integrityCheck
+            // We must have one of these two to validate a download.
+            ciphertextDigest != nil || plaintextHash != nil
         else {
-            // Don't include encryptionKey/plaintextHash here; they're provided
-            // sometimes. Do include unencryptedByteCount here because it's optional
-            // but should never be present when the required fields are missing.
-            owsAssertDebug(
-                cdnNumber == nil
-                    && cdnKey == nil
-                    && uploadTimestamp == nil
-                    && unencryptedByteCount == nil
-                    && ciphertextDigest == nil,
-                "Have partial transit cdn info!",
-            )
             return nil
         }
         self.cdnNumber = cdnNumber
@@ -611,7 +567,7 @@ private extension Attachment.TransitTierInfo {
         self.encryptionKey = encryptionKey
         // Old clients may have incorrectly persisted `nil` when `0` was provided.
         self.unencryptedByteCount = unencryptedByteCount ?? 0
-        self.integrityCheck = integrityCheck
+        self.ciphertextDigest = ciphertextDigest
         if let incrementalMac, let incrementalMacChunkSize {
             self.incrementalMacInfo = .init(mac: incrementalMac, chunkSize: incrementalMacChunkSize)
         } else {
@@ -637,13 +593,13 @@ private extension Attachment.MediaTierInfo {
         guard
             let uploadEra,
             let unencryptedByteCount,
-            let plaintextHash
+            // We need this to address and validate the media tier upload.
+            plaintextHash != nil
         else {
             return nil
         }
         self.cdnNumber = cdnNumber
         self.unencryptedByteCount = unencryptedByteCount
-        self.plaintextHash = plaintextHash
         self.uploadEra = uploadEra
         self.lastDownloadAttemptTimestamp = lastDownloadAttemptTimestamp
         if let incrementalMac, let incrementalMacChunkSize {

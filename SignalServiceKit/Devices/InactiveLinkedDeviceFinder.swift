@@ -78,7 +78,7 @@ class InactiveLinkedDeviceFinderImpl: InactiveLinkedDeviceFinder {
     }
 
     func findLeastActiveLinkedDevice(tx: DBReadTransaction) -> InactiveLinkedDevice? {
-        if kvStore.hasValue(StoreKeys.isPermanentlyDisabled, transaction: tx) {
+        if kvStore.fetchValue(Bool.self, forKey: StoreKeys.isPermanentlyDisabled, tx: tx) == true {
             // Short-circuit if we've been disabled.
             return nil
         }
@@ -111,12 +111,12 @@ class InactiveLinkedDeviceFinderImpl: InactiveLinkedDeviceFinder {
     }
 
     func permanentlyDisableFinders(tx: DBWriteTransaction) {
-        kvStore.setBool(true, key: StoreKeys.isPermanentlyDisabled, transaction: tx)
+        kvStore.writeValue(true, forKey: StoreKeys.isPermanentlyDisabled, tx: tx)
     }
 
 #if TESTABLE_BUILD
     func reenablePermanentlyDisabledFinders(tx: DBWriteTransaction) {
-        kvStore.removeValue(forKey: StoreKeys.isPermanentlyDisabled, transaction: tx)
+        kvStore.removeValue(forKey: StoreKeys.isPermanentlyDisabled, tx: tx)
     }
 #endif
 }

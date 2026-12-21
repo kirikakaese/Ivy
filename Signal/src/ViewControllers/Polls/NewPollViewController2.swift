@@ -141,6 +141,7 @@ class NewPollViewController2: OWSViewController, UITableViewDelegate, OWSNavigat
         let tableView = UITableView(frame: .zero, style: .insetGrouped)
         tableView.delegate = self
         tableView.rowHeight = UITableView.automaticDimension
+        tableView.preservesSuperviewLayoutMargins = true
         tableView.register(TextViewTableViewCell.self, forCellReuseIdentifier: TextViewTableViewCell.reuseIdentifier)
         tableView.register(ToggleTableViewCell.self, forCellReuseIdentifier: ToggleTableViewCell.reuseIdentifier)
         return tableView
@@ -479,38 +480,32 @@ class NewPollViewController2: OWSViewController, UITableViewDelegate, OWSNavigat
         presentToast(text: toastText)
     }
 
+    // MARK: - Headers and footers
+
+    private static func headerTitle(for section: Section?) -> String? {
+        switch section {
+        case .question:
+            OWSLocalizedString(
+                "POLL_QUESTION_LABEL",
+                comment: "Header for the poll question text box when making a new poll",
+            )
+        case .options:
+            OWSLocalizedString(
+                "POLL_OPTIONS_LABEL",
+                comment: "Header for the poll options text boxes when making a new poll",
+            )
+        case .allowMultipleVotes, nil:
+            nil
+        }
+    }
+
     // MARK: - UITableViewDelegate
 
     func tableView(
         _ tableView: UITableView,
         viewForHeaderInSection section: Int,
     ) -> UIView? {
-        let title: String
-        switch Section(rawValue: section) {
-        case .question:
-            title = OWSLocalizedString(
-                "POLL_QUESTION_LABEL",
-                comment: "Header for the poll question text box when making a new poll",
-            )
-        case .options:
-            title = OWSLocalizedString(
-                "POLL_OPTIONS_LABEL",
-                comment: "Header for the poll options text boxes when making a new poll",
-            )
-        case nil, .allowMultipleVotes:
-            return nil
-        }
-
-        let label = UILabel()
-        label.text = title
-        label.font = .dynamicTypeHeadlineClamped
-        label.textColor = .Signal.label
-        label.numberOfLines = 0
-
-        let container = UIView()
-        container.addSubview(label)
-        label.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(hMargin: 12, vMargin: 12))
-        return container
+        OWSTableHeaderFooter.headerView(title: Self.headerTitle(for: Section(rawValue: section)))
     }
 
     func tableView(
@@ -576,10 +571,9 @@ private class TextViewTableViewCell: UITableViewCell, TextViewWithPlaceholderDel
         selectionStyle = .none
         textView.editorFont = .dynamicTypeBodyClamped
         textView.delegate = self
-        contentView.preservesSuperviewLayoutMargins = false
-        contentView.layoutMargins = UIEdgeInsets(hMargin: 16, vMargin: 7)
         contentView.addSubview(textView)
-        textView.autoPinEdgesToSuperviewMargins()
+        textView.autoPinWidthToSuperviewMargins()
+        textView.autoPinHeightToSuperview(withMargin: 7)
 
         // Not a subview of contentView, because we want this sitting under the
         // "grabber handle" shown when we're in edit mode.

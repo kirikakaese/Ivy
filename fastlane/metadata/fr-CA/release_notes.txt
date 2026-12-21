@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal est désormais optimisé pour l'iPhone Duo : il vous suffit d'une mise à jour pour utiliser deux écrans. D'autres améliorations sont prévues pour bientôt.
+=======
+• Fan de stickers ? Cette nouveauté va vous plaire ! Désormais, le clavier intègre une fonction de recherche pour vous aider à trouver rapidement le sticker adapté à chaque situation.
+• On s'est aussi pliés en quatre pour apporter des améliorations à l'interface et dérouler le tapis rouge à l'iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

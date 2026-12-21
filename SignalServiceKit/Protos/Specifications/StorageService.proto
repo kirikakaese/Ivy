@@ -53,7 +53,11 @@ message ManifestRecord {
       GROUPV2 = 3;
       ACCOUNT = 4;
       STORY_DISTRIBUTION_LIST = 5;
+      INSTALLED_STICKER_PACK = 6;
       CALL_LINK = 7;
+      CHAT_FOLDER = 8;
+      HIDDEN_STICKER_PACK = 10;
+      FAVORITE_STICKER_PACK = 11;
     }
 
     // @required
@@ -76,7 +80,11 @@ message StorageRecord {
     GroupV2Record groupV2 = 3;
     AccountRecord account = 4;
     StoryDistributionListRecord storyDistributionList = 5;
+    InstalledStickerPackRecord installedStickerPack  = 6;
     CallLinkRecord callLink = 7;
+    ChatFolderRecord chatFolder = 8;
+    HiddenStickerPackRecord hiddenStickerPack = 10;
+    FavoriteStickerRecord sticker = 11;
   }
 }
 
@@ -318,10 +326,93 @@ message StoryDistributionListRecord {
   repeated bytes recipientServiceIdsBinary = 7; // service ID binary (i.e. 16 byte UUID for ACI, 1 byte prefix + 16 byte UUID for PNI)
 }
 
+message InstalledStickerPackRecord {
+  bytes packId = 1; // 16 bytes
+  bytes packKey = 2; // 32 bytes, used to derive the AES-256 key
+  // aesKey = HKDF(
+  //   input = packKey,
+  //   salt = 32 zero bytes,
+  //   info = "Sticker Pack"
+  // )
+  uint32 position = 3; // When displayed sticker packs should be first sorted
+  // in ascending order by zero-based `position` and
+  // then by ascending `packId` (lexicographically,
+  // packId can be treated as a hex string).
+  // When installing a sticker pack the client should find
+  // the maximum `position` among currently known stickers
+  // and use `max_position + 1` as the value for the new
+  // `position`.
+  uint64 deletedAtTimestamp = 4; // Timestamp in milliseconds. When present and
+  // non-zero - `packKey` and `position` should
+  // be unset
+}
+
 message CallLinkRecord {
   bytes rootKey = 1; // 16 bytes
   bytes adminPasskey = 2; // Non-empty when the current user is an admin
   uint64 deletedAtTimestampMs = 3; // When present and non-zero, `adminPasskey`
                                    // should be cleared
   reserved /*epoch*/ 4;
+}
+
+message HiddenStickerPackRecord { // Only applies to available/uninstalled sticker packs. Meant to filter out suggested sticker packs to install.
+  bytes packId = 1; // 16 bytes
+  bytes packKey = 2; // 32 bytes, used to derive the AES-256 key
+                     // aesKey = HKDF(
+                     //   input = packKey,
+                     //   salt = 32 zero bytes,
+                     //   info = "Sticker Pack"
+                     // )
+  uint64 unhiddenAtTimestamp = 3; // Timestamp in milliseconds. Should be set when a pack is unhidden (eg later installed or deleted).
+                                  // When present and non-zero - `packKey` should be unset.
+}
+
+message FavoriteStickerRecord { // Can come from uninstalled packs so we must store all relevant information ourselves. If limit is exceeded (500), reject newest one.
+  bytes packId = 1; // 16 bytes
+  bytes packKey = 2; // 32 bytes, used to derive the AES-256 key
+                     // aesKey = HKDF(
+                     //   input = packKey,
+                     //   salt = 32 zero bytes,
+                     //   info = "Sticker Pack"
+                     // )
+  uint32 stickerId = 3;
+  uint64 favoritedAtTimestamp = 4; // Sorted by newest timestamp first. Can be mutated if sticker is reordered via 'Move to top'
+  uint64 deletedAtTimestamp = 5; // Timestamp in milliseconds. When present and
+                                 // non-zero - `packKey`, and `favoritedAtTimestamp` should
+                                 // be unset
+}
+
+message Recipient {
+  message Contact {
+    string serviceId = 1;
+    string e164 = 2;
+    bytes serviceIdBinary = 3; // service ID binary (i.e. 16 byte UUID for ACI, 1 byte prefix + 16 byte UUID for PNI)
+  }
+
+  oneof identifier {
+    Contact contact = 1;
+    bytes legacyGroupId = 2;
+    bytes groupMasterKey = 3;
+  }
+}
+
+message ChatFolderRecord {
+  // Represents the default "All chats" folder record vs all other custom folders
+  enum FolderType {
+    UNKNOWN = 0;
+    ALL = 1;
+    CUSTOM = 2;
+  }
+
+  bytes id = 1;
+  string name = 2;
+  uint32 position = 3;                // Position order of folder, low-to-high from start-to-end
+  bool showOnlyUnread = 4;
+  bool showMutedChats = 5;
+  bool includeAllIndividualChats = 6; // Folder includes all 1:1 chats, unless excluded
+  bool includeAllGroupChats = 7;      // Folder includes all group chats, unless excluded
+  FolderType folderType = 8;
+  repeated Recipient includedRecipients = 9;
+  repeated Recipient excludedRecipients = 10;
+  uint64 deletedAtTimestampMs = 11;   // When non-zero, `position` should be set to 4294967295 (2^32-1) and `includedRecipients` should be empty
 }

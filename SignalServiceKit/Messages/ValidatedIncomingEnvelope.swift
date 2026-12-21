@@ -29,12 +29,12 @@ class ValidatedIncomingEnvelope {
     init(_ envelope: SSKProtoEnvelope, localIdentifiers: LocalIdentifiers) throws {
         self.envelope = envelope
 
-        guard envelope.timestamp >= 1, SDS.fitsInInt64(envelope.timestamp) else {
+        guard envelope.timestamp >= 1, Timestamp.isValid(envelope.timestamp) else {
             throw OWSAssertionError("Invalid timestamp.")
         }
         self.timestamp = envelope.timestamp
 
-        guard envelope.hasServerTimestamp, SDS.fitsInInt64(envelope.serverTimestamp) else {
+        guard envelope.hasServerTimestamp, Timestamp.isValid(envelope.serverTimestamp) else {
             throw OWSAssertionError("Invalid serverTimestamp.")
         }
         self.serverTimestamp = envelope.serverTimestamp
@@ -83,22 +83,14 @@ class ValidatedIncomingEnvelope {
         if let serverGuidBinary = envelope.serverGuidBinary {
             return UUID(data: serverGuidBinary)
         }
-        if let serverGuidString = envelope.serverGuid {
-            return UUID(uuidString: serverGuidString)
-        }
         return nil
     }
 
     // MARK: - Source
 
     func validateSource<T: ServiceId>(_ type: T.Type) throws -> (T, DeviceId) {
-        guard
-            let sourceServiceId = T.parseFrom(
-                serviceIdBinary: envelope.sourceServiceIDBinary,
-                serviceIdString: envelope.sourceServiceID,
-            )
-        else {
-            throw OWSAssertionError("Invalid source.")
+        guard let sourceServiceId = try envelope.sourceServiceIDBinary.map({ try T.parseFrom(serviceIdBinary: $0) }) else {
+            throw OWSAssertionError("missing source")
         }
         guard envelope.hasSourceDevice, let sourceDevice = DeviceId(validating: envelope.sourceDevice) else {
             throw OWSAssertionError("Invalid source device.")
@@ -113,11 +105,8 @@ class ValidatedIncomingEnvelope {
         localIdentifiers: LocalIdentifiers,
     ) throws -> ServiceId {
         let destinationServiceId: ServiceId
-        if envelope.destinationServiceID?.nilIfEmpty != nil || envelope.hasDestinationServiceIDBinary {
-            destinationServiceId = try ServiceId.parseFrom(
-                serviceIdBinary: envelope.destinationServiceIDBinary,
-                serviceIdString: envelope.destinationServiceID,
-            ) ?? { () throws -> ServiceId in throw OWSGenericError("Couldn't parse destination.") }()
+        if let destinationServiceIdBinary = envelope.destinationServiceIDBinary {
+            destinationServiceId = try ServiceId.parseFrom(serviceIdBinary: destinationServiceIdBinary)
         } else {
             // Old, locally-persisted envelopes may not have a destination specified.
             destinationServiceId = localIdentifiers.aci

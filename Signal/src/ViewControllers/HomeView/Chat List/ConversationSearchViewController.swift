@@ -16,7 +16,12 @@ protocol ConversationSearchViewDelegate: AnyObject {
     func conversationSearchDidSelectRow()
 }
 
-class ConversationSearchViewController: OWSViewController {
+class ConversationSearchViewController:
+    OWSViewController,
+    UITableViewDelegate,
+    UITableViewDataSource,
+    UIScrollViewDelegate
+{
 
     weak var delegate: ConversationSearchViewDelegate?
 
@@ -62,13 +67,12 @@ class ConversationSearchViewController: OWSViewController {
 
         tableView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tableView)
-        tableView.autoPinHeight(toHeightOf: view)
-        tableViewHorizontalEdgeConstraints = [
+        NSLayoutConstraint.activate([
+            tableView.topAnchor.constraint(equalTo: view.topAnchor),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: tableView.trailingAnchor),
-        ]
-        NSLayoutConstraint.activate(tableViewHorizontalEdgeConstraints)
-        updateTableViewPaddingIfNeeded()
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
 
         DependenciesBridge.shared.databaseChangeObserver.appendDatabaseChangeDelegate(self)
 
@@ -80,6 +84,7 @@ class ConversationSearchViewController: OWSViewController {
         )
 
         updateSeparators()
+        updateListCellAppearance()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -96,7 +101,10 @@ class ConversationSearchViewController: OWSViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        updateTableViewPaddingIfNeeded()
+
+        if traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass {
+            updateListCellAppearance()
+        }
     }
 
     override func themeDidChange() {
@@ -116,30 +124,20 @@ class ConversationSearchViewController: OWSViewController {
 
     private let tableView = UITableView(frame: .zero, style: .grouped)
 
-    /// Set to `true` when list is displayed in split view controller's "sidebar" on iOS 26 and later.
-    /// Setting this to `true` would add an extra padding on both sides of the table view.
-    /// This value is also passed down to table view cells that make their own layout choices based on the value.
-    private var useSidebarTableViewCellAppearance = false {
-        didSet {
-            guard oldValue != useSidebarTableViewCellAppearance else { return }
-            tableViewHorizontalEdgeConstraints.forEach {
-                $0.constant = useSidebarTableViewCellAppearance ? 16 : 0
-            }
-            tableView.reloadData()
-        }
-    }
+    /// Contains `true` when the view is displayed in an expanded split view controller on iOS 26 and later.
+    /// This flag is passed down to table view cells so that they could use appropriate appearance.
+    private var useSidebarListCellAppearance = false
 
-    private var tableViewHorizontalEdgeConstraints: [NSLayoutConstraint] = []
-
-    /// iOS 26+: checks if this VC is displayed in the collapsed split view controller and updates `useSidebarCallListCellAppearance` accordingly.
-    /// Does nothing on prior iOS versions.
-    private func updateTableViewPaddingIfNeeded() {
+    /// Checks whether view is displayed in an expanded or collapsed split view
+    /// and updates `useSidebarTableViewCellAppearance` accordingly.
+    /// No-op on versions below iOS 26.
+    private func updateListCellAppearance() {
         guard #available(iOS 26, *) else { return }
 
         if let splitViewController = presentingViewController?.splitViewController, !splitViewController.isCollapsed {
-            useSidebarTableViewCellAppearance = true
+            useSidebarListCellAppearance = true
         } else {
-            useSidebarTableViewCellAppearance = false
+            useSidebarListCellAppearance = false
         }
     }
 
@@ -248,11 +246,8 @@ class ConversationSearchViewController: OWSViewController {
             return try FullTextSearcher.shared.searchForHomeScreen(searchText: searchText, tx: tx)
         }
     }
-}
 
-// MARK: -
-
-extension ConversationSearchViewController: UITableViewDelegate {
+    // MARK: - UITableViewDelegate
 
     func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
         guard let searchSection = SearchSection(rawValue: indexPath.section) else {
@@ -318,7 +313,7 @@ extension ConversationSearchViewController: UITableViewDelegate {
             let threadViewModel = searchResult.threadViewModel
             SignalApp.shared.presentConversationForThread(
                 threadUniqueId: threadViewModel.threadUniqueId,
-                focusMessageId: searchResult.messageId,
+                focusMessage: searchResult.messageId.map { ConversationFocusMessage(messageId: $0, shouldHighlight: true) },
                 animated: true,
             )
         }
@@ -335,11 +330,35 @@ extension ConversationSearchViewController: UITableViewDelegate {
 
         cell.isCellVisible = false
     }
-}
 
-// MARK: -
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard let threadViewModel = getThreadViewModelFor(indexPath: indexPath) else {
+            return nil
+        }
 
-extension ConversationSearchViewController: UITableViewDataSource {
+        return trailingSwipeActionsConfiguration(threadViewModel: threadViewModel)
+    }
+
+    func tableView(_ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard let threadViewModel = getThreadViewModelFor(indexPath: indexPath) else {
+            return nil
+        }
+
+        return leadingSwipeActionsConfiguration(threadViewModel: threadViewModel)
+    }
+
+    private func getThreadViewModelFor(indexPath: IndexPath) -> ThreadViewModel? {
+        guard let searchSection = SearchSection(rawValue: indexPath.section) else { return nil }
+
+        if searchSection == .contactThreads {
+            return searchResultSet.contactThreadResults[indexPath.row].threadViewModel
+        } else if searchSection == .groupThreads {
+            return searchResultSet.groupThreadResults[indexPath.row].threadViewModel
+        }
+        return nil
+    }
+
+    // MARK: - UITableViewDataSource
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         guard let searchSection = SearchSection(rawValue: section) else {
@@ -442,7 +461,7 @@ extension ConversationSearchViewController: UITableViewDataSource {
 
             let cellContentToken = cellContentToken(forConfiguration: configuration)
             cell.configure(cellContentToken: cellContentToken, spoilerAnimationManager: spoilerAnimationManager)
-            cell.useSidebarAppearance = useSidebarTableViewCellAppearance
+            cell.useSidebarAppearance = useSidebarListCellAppearance
             return cell
         }
     }
@@ -621,37 +640,7 @@ extension ConversationSearchViewController: UITableViewDataSource {
         UIView()
     }
 
-    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard let threadViewModel = getThreadViewModelFor(indexPath: indexPath) else {
-            return nil
-        }
-
-        return trailingSwipeActionsConfiguration(threadViewModel: threadViewModel)
-    }
-
-    func tableView(_ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard let threadViewModel = getThreadViewModelFor(indexPath: indexPath) else {
-            return nil
-        }
-
-        return leadingSwipeActionsConfiguration(threadViewModel: threadViewModel)
-    }
-
-    private func getThreadViewModelFor(indexPath: IndexPath) -> ThreadViewModel? {
-        guard let searchSection = SearchSection(rawValue: indexPath.section) else { return nil }
-
-        if searchSection == .contactThreads {
-            return searchResultSet.contactThreadResults[indexPath.row].threadViewModel
-        } else if searchSection == .groupThreads {
-            return searchResultSet.groupThreadResults[indexPath.row].threadViewModel
-        }
-        return nil
-    }
-}
-
-// MARK: - UIScrollViewDelegate
-
-extension ConversationSearchViewController {
+    // MARK: - UIScrollViewDelegate
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         delegate?.conversationSearchViewWillBeginDragging()
@@ -707,7 +696,7 @@ class EmptySearchResultCell: UITableViewCell {
 
     func configure(searchText: String) {
         if searchText.isEmpty {
-            activityIndicator.color = Theme.primaryIconColor
+            activityIndicator.color = .Signal.label
             activityIndicator.isHidden = false
             activityIndicator.startAnimating()
             messageLabel.isHidden = true

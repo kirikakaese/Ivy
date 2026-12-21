@@ -3,58 +3,59 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-public import SignalServiceKit
-public import SignalUI
+import SignalServiceKit
+import SignalUI
 
-public class CVComponentStateWrapper: NSObject, CVItemViewModel {
-    public var interaction: TSInteraction
-    public var componentState: CVComponentState
+class CVComponentStateWrapper: CVItemViewModel {
+    var interaction: TSInteraction
+
+    var componentState: CVComponentState
 
     init(interaction: TSInteraction, componentState: CVComponentState) {
         self.interaction = interaction
         self.componentState = componentState
     }
 
-    public var contactShare: ContactShareViewModel? {
+    var contactShare: ContactShareViewModel? {
         AssertIsOnMainThread()
 
         return componentState.contactShareModel
     }
 
-    public var isGiftBadge: Bool {
+    var isGiftBadge: Bool {
         AssertIsOnMainThread()
 
         return componentState.giftBadge != nil
     }
 
-    public var stickerMetadata: (any StickerMetadata)? {
+    var stickerMetadata: (any StickerMetadata)? {
         AssertIsOnMainThread()
 
         return componentState.stickerMetadata
     }
 
-    public var stickerAttachment: AttachmentStream? {
+    var stickerAttachment: AttachmentStream? {
         AssertIsOnMainThread()
 
         return componentState.stickerAttachment
     }
 
-    public var linkPreview: OWSLinkPreview? {
+    var linkPreview: OWSLinkPreview? {
         AssertIsOnMainThread()
 
         return componentState.linkPreviewModel
     }
 
-    public var hasRenderableContent: Bool {
+    var hasRenderableContent: Bool {
         return componentState.hasRenderableContent
     }
 }
 
 // This class should only be accessed on the main thread.
-public class CVItemViewModelImpl: CVComponentStateWrapper {
-    public let renderItem: CVRenderItem
+class CVItemViewModelImpl: CVComponentStateWrapper {
+    let renderItem: CVRenderItem
 
-    public init(renderItem: CVRenderItem) {
+    init(renderItem: CVRenderItem) {
         AssertIsOnMainThread()
 
         self.renderItem = renderItem
@@ -64,25 +65,25 @@ public class CVItemViewModelImpl: CVComponentStateWrapper {
 
     // MARK: -
 
-    public var thread: TSThread {
+    var thread: TSThread {
         AssertIsOnMainThread()
 
         return renderItem.itemModel.thread
     }
 
-    public var messageCellType: CVMessageCellType {
+    var messageCellType: CVMessageCellType {
         AssertIsOnMainThread()
 
         return componentState.messageCellType
     }
 
-    public var paymentAttachment: CVComponentState.PaymentAttachment? {
+    var paymentAttachment: CVComponentState.PaymentAttachment? {
         AssertIsOnMainThread()
 
         return componentState.paymentAttachment
     }
 
-    public var archivedPaymentAttachment: CVComponentState.ArchivedPaymentAttachment? {
+    var archivedPaymentAttachment: CVComponentState.ArchivedPaymentAttachment? {
         AssertIsOnMainThread()
 
         return componentState.archivedPaymentAttachment
@@ -94,13 +95,13 @@ public class CVItemViewModelImpl: CVComponentStateWrapper {
         return componentState.reactions?.reactionState
     }
 
-    public var displayableBodyText: DisplayableText? {
+    var displayableBodyText: DisplayableText? {
         AssertIsOnMainThread()
 
         return componentState.displayableBodyText
     }
 
-    public var isViewOnce: Bool {
+    var isViewOnce: Bool {
         AssertIsOnMainThread()
 
         guard let message = interaction as? TSMessage else {
@@ -109,7 +110,7 @@ public class CVItemViewModelImpl: CVComponentStateWrapper {
         return message.isViewOnceMessage
     }
 
-    public var isSmsMessageRestoredFromBackup: Bool {
+    var isSmsMessageRestoredFromBackup: Bool {
         AssertIsOnMainThread()
 
         guard let message = interaction as? TSMessage else {
@@ -119,25 +120,25 @@ public class CVItemViewModelImpl: CVComponentStateWrapper {
         return message.isSmsMessageRestoredFromBackup
     }
 
-    public var wasRemotelyDeleted: Bool {
+    var wasRemotelyDeleted: Bool {
         AssertIsOnMainThread()
 
         return (interaction as? TSMessage)?.wasRemotelyDeleted == true
     }
 
-    public var audioAttachmentStream: AttachmentStream? {
+    var audioAttachmentStream: AttachmentStream? {
         AssertIsOnMainThread()
 
         return componentState.audioAttachmentStream?.attachmentStream
     }
 
-    public var genericAttachmentStream: AttachmentStream? {
+    var genericAttachmentStream: AttachmentStream? {
         AssertIsOnMainThread()
 
         return componentState.genericAttachmentStream?.attachmentStream
     }
 
-    public var bodyMediaAttachmentStreams: [AttachmentStream] {
+    var bodyMediaAttachmentStreams: [AttachmentStream] {
         AssertIsOnMainThread()
 
         return componentState.bodyMediaAttachmentStreams.map(\.attachmentStream)
@@ -159,27 +160,24 @@ public class CVItemViewModelImpl: CVComponentStateWrapper {
             return true
         }
         if
-            let genericAttachment = componentState.genericAttachment?.attachment.attachment,
+            let genericAttachment = componentState.genericAttachment?.cvAttachment.referencedAttachment,
             genericAttachment.attachment.asStream() == nil
         {
             return true
         }
         if
             let sticker = componentState.sticker,
-            sticker.attachmentStream == nil
+            sticker.referencedAttachmentStream == nil
         {
             return true
         }
         guard let bodyMedia = componentState.bodyMedia else {
             return false
         }
-        return bodyMedia.items.contains(where: { $0.attachment.attachment.attachment.asStream() == nil })
+        return bodyMedia.items.contains(where: { $0.cvAttachment.referencedAttachment.attachment.asStream() == nil })
     }
-}
 
-// MARK: - Actions
-
-extension CVItemViewModelImpl {
+    // MARK: - Actions
 
     var canEditMessage: Bool {
         return DependenciesBridge.shared.editManager.canShowEditMenu(interaction: interaction, thread: thread)
@@ -285,19 +283,19 @@ extension CVItemViewModelImpl {
 
 // MARK: -
 
-public extension CVComponentState {
+extension CVComponentState {
 
     var displayableBodyText: DisplayableText? {
         bodyText?.displayableText
     }
 
     var audioAttachmentStream: ReferencedAttachmentStream? {
-        audioAttachment?.attachmentStream
+        audioAttachment?.referencedAttachmentStream
     }
 
     var genericAttachmentStream: ReferencedAttachmentStream? {
         guard
-            let reference = genericAttachment?.attachment.attachment.reference,
+            let reference = genericAttachment?.cvAttachment.referencedAttachment.reference,
             let stream = genericAttachment?.attachmentStream
         else {
             return nil
@@ -313,7 +311,7 @@ public extension CVComponentState {
             guard let stream = item.attachmentStream else {
                 return nil
             }
-            return .init(reference: item.attachment.attachment.reference, attachmentStream: stream)
+            return .init(reference: item.cvAttachment.referencedAttachment.reference, attachmentStream: stream)
         }
     }
 
@@ -329,7 +327,7 @@ public extension CVComponentState {
     }
 
     var stickerAttachment: AttachmentStream? {
-        sticker?.attachmentStream?.attachmentStream
+        sticker?.referencedAttachmentStream?.attachmentStream
     }
 
     var linkPreviewModel: OWSLinkPreview? {

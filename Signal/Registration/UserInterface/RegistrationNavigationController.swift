@@ -6,6 +6,7 @@
 import LibSignalClient
 public import SignalServiceKit
 public import SignalUI
+import StoreKit
 
 public class RegistrationNavigationController: OWSNavigationController {
 
@@ -55,7 +56,7 @@ public class RegistrationNavigationController: OWSNavigationController {
 
     private func pushNextController(
         _ step: Guarantee<RegistrationStep>,
-        loadingMode: RegistrationLoadingViewController.RegistrationLoadingMode? = .generic,
+        loadingMode: RegistrationLoadingViewController.RegistrationLoadingMode? = .progressView(nil),
     ) {
         guard !isLoading else {
             owsFailDebug("Parallel loads not allowed", logger: logger)
@@ -74,9 +75,9 @@ public class RegistrationNavigationController: OWSNavigationController {
                 ) { [weak self] in
                     self?._pushNextController(step)
                 }
-            default:
+            case .progressView(let loadingText):
                 pushViewController(
-                    RegistrationLoadingViewController(mode: loadingMode),
+                    RegistrationLoadingViewController(loadingText: loadingText),
                     animated: false,
                 ) { [weak self] in
                     self?._pushNextController(step)
@@ -89,7 +90,7 @@ public class RegistrationNavigationController: OWSNavigationController {
     }
 
     private func pushNextStepController(
-        loadingMode: RegistrationLoadingViewController.RegistrationLoadingMode? = .generic,
+        loadingMode: RegistrationLoadingViewController.RegistrationLoadingMode? = .progressView(nil),
     ) {
         pushNextController(
             Guarantee.wrapAsync { [coordinator] in await coordinator.nextStep() },
@@ -118,7 +119,7 @@ public class RegistrationNavigationController: OWSNavigationController {
             for viewController in self.viewControllers.reversed() {
                 // If we already have this controller available, update it and pop to it.
                 if type(of: viewController) == controller.viewType {
-                    if let newController = controller.updateViewController(viewController) {
+                    if let newController = controller.updateViewController(viewController, inPresenter: self) {
                         logger.info("Pushing new version of existing controller for \(step)")
                         controllerToPush = newController
                     } else {
@@ -131,7 +132,7 @@ public class RegistrationNavigationController: OWSNavigationController {
             }
 
             // If we got here, there were no matches and we should push.
-            let vc = controllerToPush ?? controller.makeViewController(self)
+            let vc = controllerToPush ?? controller.makeViewController(inPresenter: self)
 
             if
                 controller.canCancel,
@@ -140,7 +141,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                 // Cancellable controllers need to have a splash view behind
                 logger.info("Pushing splash view and controller for \(step)")
                 let splashController = self.registrationSplashController()
-                let newViewControllers = [splashController.makeViewController(self), vc]
+                let newViewControllers = [splashController.makeViewController(inPresenter: self), vc]
                 self.setViewControllers(self.viewControllers + newViewControllers, animated: true)
                 return
             }
@@ -156,13 +157,13 @@ public class RegistrationNavigationController: OWSNavigationController {
         let canCancel: Bool
         let make: (RegistrationNavigationController) -> UIViewController
         // Return a new controller to push, or nil if it should reuse the same controller.
-        let update: ((T) -> T?)?
+        let update: ((RegistrationNavigationController, T) -> T?)?
 
         init(
             type: T.Type,
             canCancel: Bool = false,
             make: @escaping (RegistrationNavigationController) -> UIViewController,
-            update: ((T) -> T?)?,
+            update: ((RegistrationNavigationController, T) -> T?)?,
         ) {
             self.type = type
             self.canCancel = canCancel
@@ -172,16 +173,16 @@ public class RegistrationNavigationController: OWSNavigationController {
 
         var viewType: UIViewController.Type { T.self }
 
-        func makeViewController(_ presenter: RegistrationNavigationController) -> UIViewController {
+        func makeViewController(inPresenter presenter: RegistrationNavigationController) -> UIViewController {
             return make(presenter)
         }
 
-        func updateViewController<U>(_ vc: U) -> U? where U: UIViewController {
-            guard let vc = vc as? T else {
+        func updateViewController<U>(_ viewController: U, inPresenter presenter: RegistrationNavigationController) -> U? where U: UIViewController {
+            guard let viewController = viewController as? T else {
                 owsFailDebug("Invalid view controller type")
                 return nil
             }
-            if let newController = update?(vc) as? U {
+            if let newController = update?(presenter, viewController) as? U {
                 return newController
             }
             return nil
@@ -216,9 +217,15 @@ public class RegistrationNavigationController: OWSNavigationController {
             return Controller(
                 type: RegistrationSignalLoginSplashViewController.self,
                 make: { presenter in
-                    return RegistrationSignalLoginSplashViewController(state: state, presenter: presenter)
+                    return RegistrationSignalLoginSplashViewController(
+                        state: state,
+                        goToNextStep: { [unowned presenter] in presenter.pushNextStepController() },
+                    )
                 },
-                update: nil,
+                update: { _, controller in
+                    controller.updateState(state)
+                    return nil
+                },
             )
         case .permissions:
             return Controller(
@@ -252,7 +259,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                     make: { presenter in
                         return RegistrationPhoneNumberViewController(state: registrationMode, presenter: presenter)
                     },
-                    update: { controller in
+                    update: { _, controller in
                         controller.updateState(registrationMode)
                         return nil
                     },
@@ -268,7 +275,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                                 presenter: presenter,
                             )
                         },
-                        update: { controller in
+                        update: { _, controller in
                             controller.updateState(initialEntryState)
                             return nil
                         },
@@ -282,7 +289,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                                 presenter: presenter,
                             )
                         },
-                        update: { controller in
+                        update: { _, controller in
                             controller.updateState(confirmationState)
                             return nil
                         },
@@ -295,7 +302,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                 make: { presenter in
                     return RegistrationVerificationViewController(state: state, presenter: presenter)
                 },
-                update: { controller in
+                update: { _, controller in
                     controller.updateState(state)
                     return nil
                 },
@@ -304,9 +311,58 @@ public class RegistrationNavigationController: OWSNavigationController {
             return Controller(
                 type: RegistrationSignalLoginViewController.self,
                 make: { presenter in
-                    return RegistrationSignalLoginViewController(state: state, presenter: presenter)
+                    return RegistrationSignalLoginViewController(
+                        state: state,
+                        goToNextStep: { [unowned presenter] in presenter.pushNextStepController() },
+                        exitRegistration: { [unowned presenter] in presenter.exitRegistration() },
+                    )
                 },
-                update: nil,
+                update: { _, controller in
+                    controller.updateState(state)
+                    return nil
+                },
+            )
+        case .promptForMfa(let state):
+            return Controller(
+                type: RegistrationTwoFactorAuthMethodViewController.self,
+                make: { presenter in
+                    return RegistrationTwoFactorAuthMethodViewController(
+                        state: state,
+                        goToNextStep: { [unowned presenter] in presenter.pushNextStepController() },
+                    )
+                },
+                update: { _, controller in
+                    controller.updateState(state)
+                    return nil
+                },
+            )
+        case .promptForTotp(let state):
+            return Controller(
+                type: RegistrationTwoFactorAuthenticatorCodeViewController.self,
+                make: { presenter in
+                    return RegistrationTwoFactorAuthenticatorCodeViewController(
+                        state: state,
+                        goToNextStep: { [unowned presenter] in presenter.pushNextStepController() },
+                    )
+                },
+                update: { _, controller in
+                    controller.resetCodeAndUpdateState(state)
+                    return nil
+                },
+            )
+        case .promptForWebAuthn(let state):
+            return Controller(
+                type: RegistrationTwoFactorPasskeyViewController.self,
+                make: { presenter in
+                    return RegistrationTwoFactorPasskeyViewController(
+                        state: state,
+                        goToNextStep: { [unowned presenter] in presenter.pushNextStepController() },
+                    )
+                },
+                update: { _, controller in
+                    controller.updateState(state)
+                    return nil
+                },
             )
         case .pinEntry(let state):
             return Controller(
@@ -314,7 +370,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                 make: { presenter in
                     return RegistrationPinViewController(state: state, presenter: presenter)
                 },
-                update: { [weak self] controller in
+                update: { presenter, controller in
                     switch (controller.state.operation, state.operation) {
                     case
                         (.creatingNewPin, .creatingNewPin),
@@ -323,8 +379,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                         controller.updateState(state)
                         return nil
                     default:
-                        guard let self else { return nil }
-                        return RegistrationPinViewController(state: state, presenter: self)
+                        return RegistrationPinViewController(state: state, presenter: presenter)
                     }
                 },
             )
@@ -337,8 +392,8 @@ public class RegistrationNavigationController: OWSNavigationController {
                         presenter: presenter,
                     )
                 },
-                update: {
-                    $0.updateState(state)
+                update: { _, controller in
+                    controller.updateState(state)
                     return nil
                 },
             )
@@ -348,12 +403,9 @@ public class RegistrationNavigationController: OWSNavigationController {
                 make: { presenter in
                     return RegistrationCaptchaViewController(presenter: presenter)
                 },
-                update: { [weak self] _ in
-                    guard let self else {
-                        return nil
-                    }
+                update: { presenter, _ in
                     // Show a fresh captcha controller if we get repeated captcha requests.
-                    return RegistrationCaptchaViewController(presenter: self)
+                    return RegistrationCaptchaViewController(presenter: presenter)
                 },
             )
         case .setupProfile(let state):
@@ -365,17 +417,20 @@ public class RegistrationNavigationController: OWSNavigationController {
                 // No state to update.
                 update: nil,
             )
-        case .chooseRestoreMethod(let restorePath):
+        case .chooseRestoreMethod(let state):
             return Controller(
                 type: RegistrationChooseRestoreMethodViewController.self,
                 make: { [securityScopedBookmarkAccess = coordinator.securityScopedBookmarkAccess] presenter in
                     return RegistrationChooseRestoreMethodViewController(
-                        presenter: presenter,
-                        restorePath: restorePath,
+                        state: state,
                         securityScopedBookmarkAccess: securityScopedBookmarkAccess,
+                        goToNextStep: { [unowned presenter] in presenter.pushNextStepController() },
                     )
                 },
-                update: nil,
+                update: { _, controller in
+                    controller.updateState(state)
+                    return nil
+                },
             )
         case .confirmRestoreFromBackup(let state):
             return Controller(
@@ -405,6 +460,17 @@ public class RegistrationNavigationController: OWSNavigationController {
                 },
                 update: nil,
             )
+        case .setupUsername(let state):
+            return Controller(
+                type: UsernameSelectionViewController.self,
+                make: { presenter in
+                    return UsernameSelectionViewController(
+                        state: state,
+                        goToNextStep: { [unowned presenter] _ in presenter.pushNextStepController() },
+                    )
+                },
+                update: nil,
+            )
         case .reglockTimeout(let state):
             return Controller(
                 type: RegistrationReglockTimeoutViewController.self,
@@ -412,6 +478,17 @@ public class RegistrationNavigationController: OWSNavigationController {
                     return RegistrationReglockTimeoutViewController(state: state, presenter: presenter)
                 },
                 // No state to update.
+                update: nil,
+            )
+        case .reviewAndConfirmSignalLogin(let state):
+            return Controller(
+                type: RegistrationSignalLoginDetailsViewController.self,
+                make: { presenter in
+                    return RegistrationSignalLoginDetailsViewController(
+                        state: state,
+                        goToNextStep: { [unowned presenter] in presenter.pushNextStepController() },
+                    )
+                },
                 update: nil,
             )
         case .enterRecoveryKey(let state):
@@ -426,32 +503,48 @@ public class RegistrationNavigationController: OWSNavigationController {
                 // No state to update.
                 update: nil,
             )
-        case let .showErrorSheet(errorSheet):
+        case .showError(let error):
             let title: String?
             let message: String
-            switch errorSheet {
-            case .sessionCanNeverRequestVerificationCode:
+            do {
+                throw error
+            } catch is AppExpiredError, is Registration.UnknownChallengeError {
+                present(UIAlertController.registrationAppUpdateBanner(), animated: true)
+                return nil
+            } catch Registration.VerificationCodeError.providerFailure {
                 title = nil
                 message = OWSLocalizedString(
                     "REGISTRATION_PROVIDER_FAILURE_MESSAGE_PERMANENT",
                     comment: "Error shown if an SMS/call service provider is unable to send a verification code to the provided number.",
                 )
-            case .becameDeregistered(let localIdentifiers):
-                handleDeregistrationReset(localIdentifiers: localIdentifiers.wrappedValue)
+            } catch let error as Registration.BecameDeregisteredError {
+                handleDeregistrationReset(localIdentifiers: error.localIdentifiers)
                 return nil
-            case .verificationCodeSubmissionUnavailable:
+            } catch Registration.VerificationCodeError.tooManyAttempts {
                 title = nil
                 message = OWSLocalizedString(
                     "REGISTRATION_SUBMIT_CODE_ATTEMPTS_EXHAUSTED_ALERT",
                     comment: "Alert shown when running out of attempts at submitting a verification code.",
                 )
-            case .submittingVerificationCodeBeforeAnyCodeSent:
+            } catch Registration.VerificationCodeError.wrongCode {
                 title = nil
                 message = OWSLocalizedString(
                     "REGISTRATION_VERIFICATION_ERROR_INVALID_VERIFICATION_CODE",
                     comment: "During registration and re-registration, users may have to enter a code to verify ownership of their phone number. If they enter an invalid code, they will see this error message.",
                 )
-            case .networkError:
+            } catch is Registration.SignalLoginPurchaseNotAllowedInBuildError {
+                title = couldNotPurchaseSignalLoginTitle()
+                message = OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_PURCHASE_BUILD",
+                    comment: "An error occurred while attempting to purchase a Signal Login because purchases aren't allowed in TestFlight builds.",
+                )
+            } catch Product.PurchaseError.productUnavailable, StoreKitError.notAvailableInStorefront {
+                title = couldNotPurchaseSignalLoginTitle()
+                message = OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_PURCHASE_AVAILABILITY",
+                    comment: "An error occurred while attempting to purchase a Signal Login because the product isn't available in this country/storefront.",
+                )
+            } catch where error.isNetworkFailureOrTimeout {
                 title = OWSLocalizedString(
                     "REGISTRATION_NETWORK_ERROR_TITLE",
                     comment: "A network error occurred during registration, and an error is shown to the user. This is the title on that error sheet.",
@@ -460,7 +553,7 @@ public class RegistrationNavigationController: OWSNavigationController {
                     "REGISTRATION_NETWORK_ERROR_BODY",
                     comment: "A network error occurred during registration, and an error is shown to the user. This is the body on that error sheet.",
                 )
-            case .sessionInvalidated, .genericError:
+            } catch {
                 title = nil
                 message = CommonStrings.somethingWentWrongTryAgainLaterError
             }
@@ -472,14 +565,18 @@ public class RegistrationNavigationController: OWSNavigationController {
             actionSheet.isCancelable = false
             self.presentActionSheet(actionSheet)
             return nil
-        case .appUpdateBanner:
-            present(UIAlertController.registrationAppUpdateBanner(), animated: true)
-            return nil
         case .done:
             logger.info("Finished with registration!")
-            SignalApp.shared.showConversationSplitView()
+            SignalApp.shared.showHomeTabBarController()
             return nil
         }
+    }
+
+    private func couldNotPurchaseSignalLoginTitle() -> String {
+        return OWSLocalizedString(
+            "REGISTRATION_SIGNAL_LOGIN_PURCHASE_ERROR_TITLE",
+            comment: "An error occurred while attempting to purchase a Signal Login.",
+        )
     }
 
     private func handleDeregistrationReset(localIdentifiers: ReregisteringLocalIdentifiers) {
@@ -581,7 +678,7 @@ extension RegistrationNavigationController: RegistrationPhoneNumberPresenter {
     func goToNextStep(withE164 e164: E164) {
         userActionLogger.info("Submitted phone number")
         coordinator.submitE164(e164)
-        pushNextStepController(loadingMode: .submittingPhoneNumber(e164: e164.stringValue))
+        pushNextStepController(loadingMode: .progressView(.submittingPhoneNumber(e164: e164.stringValue)))
     }
 
     func switchToDeviceLinking() {
@@ -595,7 +692,7 @@ extension RegistrationNavigationController: RegistrationPhoneNumberPresenter {
             owsFailBeta("Unable to exit registration")
             return
         }
-        SignalApp.shared.showConversationSplitView()
+        SignalApp.shared.showHomeTabBarController()
     }
 
     func registerWithoutNumber() {
@@ -608,7 +705,7 @@ extension RegistrationNavigationController: RegistrationChangePhoneNumberPresent
     func submitProspectiveChangeNumberE164(newE164: E164) {
         userActionLogger.info("Submitted prospective change-number number")
         coordinator.submitProspectiveChangeNumberE164(newE164)
-        pushNextStepController(loadingMode: .submittingPhoneNumber(e164: newE164.stringValue))
+        pushNextStepController(loadingMode: .progressView(.submittingPhoneNumber(e164: newE164.stringValue)))
     }
 }
 
@@ -617,7 +714,7 @@ extension RegistrationNavigationController: RegistrationChangePhoneNumberConfirm
     func confirmChangeNumber(newE164: E164) {
         userActionLogger.info("Confirmed new phone number")
         coordinator.submitE164(newE164)
-        pushNextStepController(loadingMode: .submittingPhoneNumber(e164: newE164.stringValue))
+        pushNextStepController(loadingMode: .progressView(.submittingPhoneNumber(e164: newE164.stringValue)))
     }
 }
 
@@ -651,7 +748,7 @@ extension RegistrationNavigationController: RegistrationVerificationPresenter {
 
     func submitVerificationCode(_ code: String) {
         userActionLogger.info("Submitted verification code")
-        pushNextController(coordinator.submitVerificationCode(code), loadingMode: .submittingVerificationCode)
+        pushNextController(coordinator.submitVerificationCode(code), loadingMode: .progressView(.submittingVerificationCode))
     }
 }
 
@@ -733,7 +830,7 @@ extension RegistrationNavigationController: RegistrationReglockTimeoutPresenter 
             return
         case .exitRegistration:
             logger.info("Exiting registration after reglock timeout")
-            SignalApp.shared.showConversationSplitView()
+            SignalApp.shared.showHomeTabBarController()
         case .restartRegistration(let nextStepGuarantee):
             pushNextController(nextStepGuarantee)
         }
@@ -755,21 +852,7 @@ extension RegistrationNavigationController: RegistrationEnterAccountEntropyPoolP
 
     func forgotKeyAction() {
         userActionLogger.info("Missing recovery key")
-        coordinator.updateRestoreMethod(method: .declined)
-        pushNextStepController()
-    }
-}
-
-extension RegistrationNavigationController: RegistrationChooseRestoreMethodPresenter {
-    func didChooseRestoreMethod(method: RegistrationRestoreMethod) {
-        userActionLogger.info("Picked restore method \(method)")
-        coordinator.updateRestoreMethod(method: method)
-        pushNextStepController()
-    }
-
-    func didCancelRestoreMethodSelection() {
-        userActionLogger.info("Backed out of picking a restore method")
-        coordinator.resetRestoreMode()
+        coordinator.declineRestore()
         pushNextStepController()
     }
 }
@@ -805,7 +888,7 @@ extension RegistrationNavigationController: RegistrationTransferStatusPresenter 
 extension RegistrationNavigationController: RegistrationRestoreFromBackupConfirmationPresenter {
     func skipRestoreFromBackup() {
         userActionLogger.info("Skipped restoring from a backup")
-        coordinator.updateRestoreMethod(method: .declined)
+        coordinator.declineRestore()
         pushNextStepController()
     }
 
@@ -831,35 +914,13 @@ extension RegistrationNavigationController: RegistrationRestoreFromBackupConfirm
     }
 }
 
-extension RegistrationNavigationController: RegistrationSignalLoginPresenter {
-    func submitLogin(aci: Aci, aep: SignalServiceKit.AccountEntropyPool) { }
-}
-
-extension RegistrationNavigationController: RegistrationSignalLoginSplashPresenter {
-    func exitSignalLogin() {
-        coordinator.exitSignalLogin()
-        pushNextStepController()
-    }
-
-    func submitLoginSelection(_ selection: RegistrationSignalLoginSelection) {
-        switch selection {
-        case .existingLogin:
-            coordinator.beginSignalLogin(useExisting: true)
-            pushNextStepController()
-        case .purchaseLogin:
-            coordinator.beginSignalLogin(useExisting: false)
-            pushNextStepController()
-        }
-    }
-}
-
 private protocol AnyController {
 
     var canCancel: Bool { get }
 
     var viewType: UIViewController.Type { get }
 
-    func makeViewController(_: RegistrationNavigationController) -> UIViewController
+    func makeViewController(inPresenter presenter: RegistrationNavigationController) -> UIViewController
 
-    func updateViewController<T: UIViewController>(_: T) -> T?
+    func updateViewController<T: UIViewController>(_ viewController: T, inPresenter presenter: RegistrationNavigationController) -> T?
 }

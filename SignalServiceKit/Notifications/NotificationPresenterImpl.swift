@@ -6,6 +6,8 @@
 import Foundation
 import Intents
 public import LibSignalClient
+public import UIKit
+import UserNotifications
 
 /// There are two primary components in our system notification integration:
 ///
@@ -29,6 +31,44 @@ public enum AppNotificationAction: String {
     case reply = "Signal.AppNotifications.Action.reply"
     case showThread = "Signal.AppNotifications.Action.showThread"
     case reactWithThumbsUp = "Signal.AppNotifications.Action.reactWithThumbsUp"
+
+    var notificationAction: UNNotificationAction {
+        switch self {
+        case .callBack:
+            return UNNotificationAction(
+                identifier: rawValue,
+                title: CallStrings.callBackButtonTitle,
+                options: .foreground,
+                icon: UNNotificationActionIcon(systemImageName: "phone"),
+            )
+        case .markAsRead:
+            return UNNotificationAction(
+                identifier: rawValue,
+                title: MessageStrings.markAsReadNotificationAction,
+                icon: UNNotificationActionIcon(systemImageName: "message"),
+            )
+        case .reply:
+            return UNTextInputNotificationAction(
+                identifier: rawValue,
+                title: MessageStrings.replyNotificationAction,
+                icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
+                textInputButtonTitle: MessageStrings.sendButton,
+                textInputPlaceholder: "",
+            )
+        case .showThread:
+            return UNNotificationAction(
+                identifier: rawValue,
+                title: CallStrings.showThreadButtonTitle,
+                icon: UNNotificationActionIcon(systemImageName: "bubble.left.and.bubble.right"),
+            )
+        case .reactWithThumbsUp:
+            return UNNotificationAction(
+                identifier: rawValue,
+                title: MessageStrings.reactWithThumbsUpNotificationAction,
+                icon: UNNotificationActionIcon(systemImageName: "hand.thumbsup"),
+            )
+        }
+    }
 }
 
 /// Represents "default" notification actions. These happen when you tap a
@@ -55,7 +95,8 @@ public struct AppNotificationUserInfo {
     public var defaultAction: AppNotificationDefaultAction?
     public var isMissedCall: Bool?
     public var messageId: String?
-    public var reactionId: String?
+    public var reactionId: ReactionRecord.RowId?
+    public var reactionUniqueId: String?
     public var roomId: Data?
     public var storyMessageId: String?
     public var storyTimestamp: UInt64?
@@ -79,7 +120,8 @@ public struct AppNotificationUserInfo {
         }
         self.isMissedCall = userInfo[UserInfoKey.isMissedCall] as? Bool
         self.messageId = userInfo[UserInfoKey.messageId] as? String
-        self.reactionId = userInfo[UserInfoKey.reactionId] as? String
+        self.reactionId = (userInfo[UserInfoKey.reactionId] as? Int64).map { ReactionRecord.RowId(rawValue: $0) }
+        self.reactionUniqueId = userInfo[UserInfoKey.reactionUniqueId] as? String
         self.roomId = (userInfo[UserInfoKey.roomId] as? String).flatMap {
             let result = Data(base64Encoded: $0)
             owsAssertDebug(result != nil, "Couldn't parse roomId.")
@@ -97,7 +139,8 @@ public struct AppNotificationUserInfo {
         static let defaultAction = "Signal.AppNotificationsUserInfoKey.defaultAction"
         static let isMissedCall = "Signal.AppNotificationsUserInfoKey.isMissedCall"
         static let messageId = "Signal.AppNotificationsUserInfoKey.messageId"
-        static let reactionId = "Signal.AppNotificationsUserInfoKey.reactionId"
+        static let reactionId = "Signal.AppNotificationsUserInfoKey.reactionRowId"
+        static let reactionUniqueId = "Signal.AppNotificationsUserInfoKey.reactionId"
         static let roomId = "Signal.AppNotificationsUserInfoKey.roomId"
         static let storyMessageId = "Signal.AppNotificationsUserInfoKey.storyMessageId"
         static let storyTimestamp = "Signal.AppNotificationsUserInfoKey.storyTimestamp"
@@ -123,7 +166,10 @@ public struct AppNotificationUserInfo {
             result[UserInfoKey.messageId] = messageId
         }
         if let reactionId {
-            result[UserInfoKey.reactionId] = reactionId
+            result[UserInfoKey.reactionId] = reactionId.rawValue
+        }
+        if let reactionUniqueId {
+            result[UserInfoKey.reactionUniqueId] = reactionUniqueId
         }
         if let roomId {
             result[UserInfoKey.roomId] = roomId.base64EncodedString()
@@ -271,6 +317,15 @@ public enum AppNotificationCategory: String, CaseIterable {
             return []
         }
     }
+
+    var notificationCategory: UNNotificationCategory {
+        return UNNotificationCategory(
+            identifier: rawValue,
+            actions: actions.map { $0.notificationAction },
+            intentIdentifiers: [],
+            options: [],
+        )
+    }
 }
 
 // MARK: -
@@ -279,14 +334,15 @@ let kAudioNotificationsThrottleCount = 2
 let kAudioNotificationsThrottleInterval: TimeInterval = 5
 
 public class NotificationPresenterImpl: NotificationPresenter {
-    private let presenter = UserNotificationPresenter()
-
     private var db: any DB { DependenciesBridge.shared.db }
     private var contactManager: any ContactManager { SSKEnvironment.shared.contactManagerRef }
     private var databaseStorage: SDSDatabaseStorage { SSKEnvironment.shared.databaseStorageRef }
     private var identityManager: any OWSIdentityManager { DependenciesBridge.shared.identityManager }
     private var notificationPreferencesManager: NotificationPreferencesManager { DependenciesBridge.shared.notificationPreferencesManager }
+    private let recipientStore = RecipientStore()
     private var tsAccountManager: any TSAccountManager { DependenciesBridge.shared.tsAccountManager }
+
+    private static var notificationCenter: UNUserNotificationCenter { UNUserNotificationCenter.current() }
 
     public init() {}
 
@@ -300,9 +356,19 @@ public class NotificationPresenterImpl: NotificationPresenter {
 
     // MARK: - Notifications Permissions
 
+    /// Request notification permissions.
     public func registerNotificationSettings() async {
-        return await presenter.registerNotificationSettings()
+        do {
+            let granted = try await Self.notificationCenter.requestAuthorization(options: [.badge, .sound, .alert])
+            Logger.info("Notification permission? \(granted)")
+        } catch {
+            owsFailDebug("Notification permission request failed with error: \(error)")
+        }
+        let categories = AppNotificationCategory.allCases.map { $0.notificationCategory }
+        Self.notificationCenter.setNotificationCategories(Set(categories))
     }
+
+    // MARK: - Suppression
 
     private func notificationSuppressionRuleIfMainAppAndActive() async -> NotificationSuppressionRule? {
         guard CurrentAppContext().isMainApp else {
@@ -399,7 +465,6 @@ public class NotificationPresenterImpl: NotificationPresenter {
         let thread = notificationInfo.thread
 
         if
-            BuildFlags.improvedNotifications,
             thread.isMuted,
             !notificationPreferencesManager.notifyForCallsWhenMuted(thread: thread, tx: tx)
         {
@@ -484,7 +549,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
 
         let threadUniqueId = thread.uniqueId
         enqueueNotificationAction(afterCommitting: tx) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: category,
                 title: callPreview?.notificationTitle,
                 body: notificationBody,
@@ -510,7 +575,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
 
         let threadUniqueId = thread.uniqueId
         enqueueNotificationAction(afterCommitting: tx) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .missedCallFromNoLongerVerifiedIdentity,
                 title: callPreview?.notificationTitle,
                 body: notificationBody,
@@ -540,7 +605,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
 
         let threadUniqueId = thread.uniqueId
         enqueueNotificationAction(afterCommitting: tx) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: category,
                 title: callPreview?.notificationTitle,
                 body: notificationBody,
@@ -583,22 +648,12 @@ public class NotificationPresenterImpl: NotificationPresenter {
             let localUserIsMentioned = mentionedAcis.contains(localIdentifiers.aci)
             let localUserIsQuoted = incomingMessage.quotedMessage?.authorAddress.isEqualToAddress(localIdentifiers.aciAddress) ?? false
 
-            let notifyForMentions = if BuildFlags.improvedNotifications {
-                notificationPreferencesManager.notifyForMentionsWhenMuted(thread: thread, tx: transaction)
-            } else {
-                thread.shouldNotifyForMentionsWhenMutedLegacy
-            }
-
-            if localUserIsMentioned, notifyForMentions {
+            if localUserIsMentioned, notificationPreferencesManager.notifyForMentionsWhenMuted(thread: thread, tx: transaction) {
                 return true
             }
 
             if localUserIsQuoted {
-                if BuildFlags.improvedNotifications {
-                    return notificationPreferencesManager.notifyForRepliesWhenMuted(thread: thread, tx: transaction)
-                } else {
-                    return thread.shouldNotifyForMentionsWhenMutedLegacy
-                }
+                return notificationPreferencesManager.notifyForRepliesWhenMuted(thread: thread, tx: transaction)
             }
 
             return false
@@ -723,7 +778,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         userInfo.threadId = threadUniqueId
 
         enqueueNotificationAction(afterCommitting: transaction) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .pollEndNotification,
                 title: notificationTitle,
                 body: notificationBody,
@@ -788,11 +843,11 @@ public class NotificationPresenterImpl: NotificationPresenter {
         let intent = thread.generateSendMessageIntent(context: .senderAddress(SignalServiceAddress(voteAuthor)), transaction: transaction)
 
         enqueueNotificationAction(afterCommitting: transaction) {
-            if await self.presenter.existingPollVoteNotification(author: voteAuthor.serviceIdBinary, pollId: message.uniqueId) {
+            if await self.existingPollVoteNotification(author: voteAuthor.serviceIdBinary, pollId: message.uniqueId) {
                 return
             }
 
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .pollVoteNotification,
                 title: notificationTitle,
                 body: notificationBody,
@@ -989,11 +1044,11 @@ public class NotificationPresenterImpl: NotificationPresenter {
         let threadUniqueId = thread.uniqueId
         let editTargetUniqueId = editTarget?.uniqueId
         enqueueNotificationAction(afterCommitting: transaction) {
-            if let editTargetUniqueId, await !self.presenter.replaceNotification(messageId: editTargetUniqueId) {
+            if let editTargetUniqueId, await !self.replaceNotification(messageId: editTargetUniqueId) {
                 // The original notification was already dismissed. Don't show the edited one either.
                 return
             }
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: category,
                 title: notificationTitle,
                 body: notificationBody,
@@ -1054,7 +1109,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
 
         let threadUniqueId = thread.uniqueId
         enqueueNotificationAction(afterCommitting: transaction) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: category,
                 title: notificationTitle,
                 body: notificationBody,
@@ -1067,7 +1122,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
     }
 
     public func notifyUser(
-        forReaction reaction: OWSReaction,
+        forReaction reaction: ReactionRecord,
         onOutgoingMessage message: TSOutgoingMessage,
         thread: TSThread,
         transaction: DBWriteTransaction,
@@ -1088,9 +1143,11 @@ public class NotificationPresenterImpl: NotificationPresenter {
             return
         }
 
+        let reactor = recipientStore.fetchRecipient(rowId: reaction.reactorId, tx: transaction).owsFailUnwrap("must exist")
+
         let notificationTitle = self.notificationTitle(
             for: notifiableThread,
-            senderAddress: reaction.reactor,
+            senderAddress: reactor.address,
             isGroupStoryReply: false,
             previewType: previewType,
             tx: transaction,
@@ -1175,13 +1232,13 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.threadId = thread.uniqueId
         userInfo.messageId = message.uniqueId
-        userInfo.reactionId = reaction.uniqueId
+        userInfo.reactionId = reaction.id
 
-        let intent = thread.generateSendMessageIntent(context: .senderAddress(reaction.reactor), transaction: transaction)
+        let intent = thread.generateSendMessageIntent(context: .senderAddress(reactor.address), transaction: transaction)
 
         let threadUniqueId = thread.uniqueId
         enqueueNotificationAction(afterCommitting: transaction) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: category,
                 title: notificationTitle,
                 body: notificationBody,
@@ -1215,7 +1272,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         userInfo.threadId = threadId
 
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .infoOrErrorMessage,
                 title: notificationTitle,
                 body: notificationBody,
@@ -1248,7 +1305,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         userInfo.defaultAction = .submitDebugLogs
 
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .internalError,
                 title: ResolvableValue(resolvedValue: title),
                 body: message,
@@ -1287,7 +1344,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         userInfo.roomId = roomId
 
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .infoOrErrorMessage,
                 title: notificationTitle,
                 body: notificationBody,
@@ -1302,7 +1359,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.defaultAction = .showLinkedDevices
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .newDeviceLinked,
                 title: ResolvableValue(resolvedValue: OWSLocalizedString(
                     "LINKED_DEVICE_NOTIFICATION_TITLE",
@@ -1326,9 +1383,9 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.defaultAction = .showBackupsSettings
         enqueueNotificationAction {
-            await self.presenter.cancelPendingNotificationsForBackupsEnabled()
+            await self.cancelPendingNotificationsForBackupsEnabled()
 
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .backupsEnabled,
                 title: ResolvableValue(resolvedValue: OWSLocalizedString(
                     "BACKUPS_TURNED_ON_TITLE",
@@ -1358,7 +1415,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         userInfo.messageId = messageUniqueId
         userInfo.defaultAction = .showMessage
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .attachmentBackfill,
                 title: nil,
                 body: body,
@@ -1374,7 +1431,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.defaultAction = .showBackupsSettings
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .backupsMediaTierQuotaConsumed,
                 title: ResolvableValue(resolvedValue: OWSLocalizedString(
                     "BACKUP_SETTINGS_OUT_OF_STORAGE_SPACE_NOTIFICATION_TITLE",
@@ -1395,7 +1452,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.defaultAction = .submitDebugLogsForBackupsMediaError
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .listMediaIntegrityCheckFailure,
                 title: ResolvableValue(resolvedValue: OWSLocalizedString(
                     "BACKUPS_MEDIA_ERROR_NOTIFICATION_TITLE",
@@ -1578,7 +1635,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         }
 
         enqueueNotificationAction(afterCommitting: transaction) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .infoOrErrorMessage,
                 title: notificationTitle,
                 body: notificationBody,
@@ -1639,7 +1696,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         userInfo.storyMessageId = storyMessageId
 
         enqueueNotificationAction(afterCommitting: transaction) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .failedStorySend,
                 title: ResolvableValue(resolvedValue: notificationTitle),
                 body: notificationBody,
@@ -1659,7 +1716,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.defaultAction = .showChatList
         enqueueNotificationAction {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .transferRelaunch,
                 title: nil,
                 body: notificationBody,
@@ -1682,7 +1739,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         var userInfo = AppNotificationUserInfo()
         userInfo.defaultAction = .reregister
         enqueueNotificationAction(afterCommitting: tx) {
-            await self.notifyViaPresenter(
+            await self.notify(
                 category: .deregistration,
                 title: nil,
                 body: notificationBody,
@@ -1701,7 +1758,19 @@ public class NotificationPresenterImpl: NotificationPresenter {
         case constant(Sound)
     }
 
-    private func notifyViaPresenter(
+    // Delay notification of incoming messages when it's likely to be read by a linked device to
+    // avoid notifying a user on their phone while a conversation is actively happening on desktop.
+    private let kNotificationDelayForRemoteRead: TimeInterval = 20
+
+    private var hasReceivedSyncMessageRecentlyWithSneakyTransaction: Bool {
+        let db = DependenciesBridge.shared.db
+        let deviceManager = DependenciesBridge.shared.deviceManager
+        return db.read { tx in
+            return deviceManager.hasReceivedSyncMessage(inLastSeconds: 60, transaction: tx)
+        }
+    }
+
+    private func notify(
         category: AppNotificationCategory,
         title resolvableTitle: ResolvableValue<String>?,
         body: String,
@@ -1712,15 +1781,17 @@ public class NotificationPresenterImpl: NotificationPresenter {
         replacingIdentifier: String? = nil,
         forceBeforeRegistered: Bool = false,
     ) async {
-        let notificationSuppressionRule = await self.notificationSuppressionRuleIfMainAppAndActive()
+        let notificationSuppressionRuleIfMainAppAndActive = await self.notificationSuppressionRuleIfMainAppAndActive()
+        let isMainAppAndActive = notificationSuppressionRuleIfMainAppAndActive != nil
+        let notificationSuppressionRule = notificationSuppressionRuleIfMainAppAndActive ?? .none
         let sound: Sound?
         switch soundQuery {
         case .none:
             sound = nil
         case .global:
-            sound = self.requestGlobalSound(isMainAppAndActive: notificationSuppressionRule != nil)
+            sound = self.requestGlobalSound(isMainAppAndActive: isMainAppAndActive)
         case .thread(let threadUniqueId):
-            sound = self.requestSound(forThreadUniqueId: threadUniqueId, isMainAppAndActive: notificationSuppressionRule != nil)
+            sound = self.requestSound(forThreadUniqueId: threadUniqueId, isMainAppAndActive: isMainAppAndActive)
         case .constant(let constantSound):
             sound = constantSound
         }
@@ -1741,19 +1812,173 @@ public class NotificationPresenterImpl: NotificationPresenter {
             resolvedInteraction = nil
         }
 
-        await self.presenter.notify(
-            category: category,
-            title: await resolvedTitle,
-            body: body,
-            threadIdentifier: threadIdentifier,
-            userInfo: userInfo,
-            interaction: resolvedInteraction,
-            sound: sound,
-            replacingIdentifier: replacingIdentifier,
-            forceBeforeRegistered: forceBeforeRegistered,
-            isMainAppAndActive: notificationSuppressionRule != nil,
-            notificationSuppressionRule: notificationSuppressionRule ?? .none,
+        let title = await resolvedTitle
+
+        // TODO: It might make sense to have the callers check this instead. Further investigation is required.
+        guard forceBeforeRegistered || tsAccountManager.registrationStateWithMaybeSneakyTransaction.isRegistered else {
+            Logger.info("suppressing notification since user hasn't yet completed registration.")
+            return
+        }
+        // TODO: It might make sense to have the callers check this instead. Further investigation is required.
+        if case .incomingGroupStoryReply = category, !StoryManager.areStoriesEnabled {
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.categoryIdentifier = category.rawValue
+        content.userInfo = userInfo.build()
+        if let sound, sound != .standard(.none) {
+            content.sound = sound.notificationSound(isQuiet: isMainAppAndActive)
+        }
+
+        var notificationIdentifier: String = UUID().uuidString
+        if let replacingIdentifier {
+            notificationIdentifier = replacingIdentifier
+            Logger.debug("replacing notification with identifier: \(notificationIdentifier)")
+            cancelNotificationSync(identifier: notificationIdentifier)
+        }
+
+        let trigger: UNNotificationTrigger?
+        let checkForCancel = (
+            category == .incomingMessageWithActions_CanReply
+                || category == .incomingMessageWithActions_CannotReply
+                || category == .incomingMessageWithoutActions
+                || category == .incomingReactionWithActions_CanReply
+                || category == .incomingReactionWithActions_CannotReply
+                || category == .incomingReactionWithoutActions,
         )
+        if checkForCancel, !isMainAppAndActive, hasReceivedSyncMessageRecentlyWithSneakyTransaction {
+            assert(userInfo.threadId != nil)
+            trigger = UNTimeIntervalNotificationTrigger(timeInterval: kNotificationDelayForRemoteRead, repeats: false)
+        } else if category == .newDeviceLinked {
+            let db = DependenciesBridge.shared.db
+            let deviceStore = DependenciesBridge.shared.deviceStore
+            let linkedDeviceDetails = db.read { tx in
+                deviceStore.mostRecentlyLinkedDeviceDetails(tx: tx)
+            }
+
+            let delay = {
+                if let linkedDeviceDetails {
+                    return linkedDeviceDetails.notificationDelay
+                } else {
+                    owsFailDebug("mostRecentlyLinkedDeviceDetails should be set before scheduling notification")
+                    return TimeInterval.random(in: .hour...(3 * .hour))
+                }
+            }()
+
+            trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+        } else if category == .backupsEnabled {
+            let delay = TimeInterval.random(in: .hour...(3 * .hour))
+            trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+        } else {
+            trigger = nil
+        }
+
+        if shouldPresentNotification(category: category, userInfo: userInfo, notificationSuppressionRule: notificationSuppressionRule) {
+            if let displayableTitle = title?.filterForDisplay {
+                content.title = displayableTitle
+            }
+            content.body = body.filterForDisplay
+        } else {
+            // Play sound and vibrate, but without a `body` no banner will show.
+        }
+
+        if let threadIdentifier {
+            content.threadIdentifier = threadIdentifier
+        }
+
+        var contentToUse: UNNotificationContent = content
+        if let interaction = resolvedInteraction {
+            do {
+                try await interaction.donate()
+            } catch {
+                owsFailDebug("Failed to donate incoming message intent \(error)")
+            }
+
+            if let intent = interaction.intent as? UNNotificationContentProviding {
+                do {
+                    contentToUse = try content.updating(from: intent)
+                } catch {
+                    owsFailDebug("Failed to update UNNotificationContent for comm style notification")
+                }
+            }
+        }
+
+        let request = UNNotificationRequest(identifier: notificationIdentifier, content: contentToUse, trigger: trigger)
+
+        do {
+            try await Self.notificationCenter.add(request)
+        } catch {
+            owsFailDebug("Error presenting notification with identifier \(notificationIdentifier): \(error)")
+        }
+    }
+
+    private func shouldPresentNotification(
+        category: AppNotificationCategory,
+        userInfo: AppNotificationUserInfo,
+        notificationSuppressionRule: NotificationSuppressionRule,
+    ) -> Bool {
+        switch category {
+        case .incomingMessageFromNoLongerVerifiedIdentity,
+             .missedCallWithActions,
+             .missedCallWithoutActions,
+             .missedCallFromNoLongerVerifiedIdentity,
+             .transferRelaunch,
+             .deregistration,
+             .newDeviceLinked,
+             .backupsEnabled,
+             .backupsMediaTierQuotaConsumed,
+             .attachmentBackfill,
+             .nse_lowDiskSpace,
+             .nse_dbNotAvailable,
+             .nse_clockSkew:
+            // Always show these notifications
+            return true
+
+        case .internalError, .listMediaIntegrityCheckFailure:
+            // Only show errors alerts on builds run by a test population (beta, internal, etc.)
+            return DebugFlags.testPopulationErrorAlerts
+
+        case .incomingMessageWithActions_CanReply,
+             .incomingMessageWithActions_CannotReply,
+             .incomingMessageWithoutActions,
+             .incomingReactionWithActions_CanReply,
+             .incomingReactionWithActions_CannotReply,
+             .incomingReactionWithoutActions,
+             .infoOrErrorMessage,
+             .pollEndNotification,
+             .pollVoteNotification,
+             .releaseNotesMessage,
+             .unreadReminder:
+            // Don't show these notifications when the thread is visible.
+            if
+                let notificationThreadUniqueId = userInfo.threadId,
+                case .messagesInThread(let suppressedThreadUniqueId) = notificationSuppressionRule,
+                suppressedThreadUniqueId == notificationThreadUniqueId
+            {
+                return false
+            }
+            return true
+
+        case .incomingGroupStoryReply:
+            // Show notifications any time we're not currently showing the group reply sheet for that story
+            if
+                let notificationThreadUniqueId = userInfo.threadId,
+                let notificationStoryTimestamp = userInfo.storyTimestamp,
+                case .groupStoryReplies(let suppressedThreadUniqueId, let suppressedStoryTimestamp) = notificationSuppressionRule,
+                suppressedThreadUniqueId == notificationThreadUniqueId,
+                suppressedStoryTimestamp == notificationStoryTimestamp
+            {
+                return false
+            }
+            return true
+
+        case .failedStorySend:
+            if case .failedStorySends = notificationSuppressionRule {
+                return false
+            }
+            return true
+        }
     }
 
     // MARK: - Unread reminders
@@ -1768,7 +1993,7 @@ public class NotificationPresenterImpl: NotificationPresenter {
         tx: DBWriteTransaction,
     ) {
         enqueueNotificationAction(afterCommitting: tx) {
-            await self.presenter.scheduleUnreadReminder(
+            await self.scheduleUnreadReminder(
                 threadUniqueId: threadUniqueId,
                 threadIdentifier: threadIdentifier,
                 title: title,
@@ -1782,53 +2007,243 @@ public class NotificationPresenterImpl: NotificationPresenter {
 
     public func cancelUnreadReminder(threadUniqueId: String, tx: DBReadTransaction) {
         enqueueNotificationAction(afterCommitting: tx) {
-            self.presenter.cancelUnreadReminder(threadUniqueId: threadUniqueId)
+            self.cancelNotificationSync(identifier: Self.unreadReminderIdentifier(forThreadUniqueId: threadUniqueId))
+        }
+    }
+
+    private static func unreadReminderIdentifier(forThreadUniqueId threadUniqueId: String) -> String {
+        return "Signal.UnreadReminder.\(threadUniqueId)"
+    }
+
+    private func scheduleUnreadReminder(
+        threadUniqueId: String,
+        threadIdentifier: String?,
+        title: String?,
+        body: String,
+        initialDelay: TimeInterval,
+        latestFireDate: Date,
+        sound: Sound?,
+    ) async {
+        let content = UNMutableNotificationContent()
+        content.categoryIdentifier = AppNotificationCategory.unreadReminder.rawValue
+
+        var userInfo = AppNotificationUserInfo()
+        userInfo.threadId = threadUniqueId
+        userInfo.defaultAction = .showThread
+        content.userInfo = userInfo.build()
+
+        if let title = title?.filterForDisplay, !title.isEmpty {
+            content.title = title
+        }
+        content.body = body.filterForDisplay
+        if let threadIdentifier {
+            content.threadIdentifier = threadIdentifier
+        }
+
+        if let sound, sound != .standard(.none) {
+            content.sound = sound.notificationSound(isQuiet: false)
+        }
+
+        let identifier = Self.unreadReminderIdentifier(forThreadUniqueId: threadUniqueId)
+
+        var existingReminderFireDate: Date?
+        let allPendingRequests = await Self.notificationCenter.pendingNotificationRequests()
+        if let pendingRequest = allPendingRequests.first(where: { $0.identifier == identifier }) {
+            existingReminderFireDate = (pendingRequest.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate()
+        }
+
+        cancelNotificationSync(identifier: identifier)
+
+        let effectiveFireDate = existingReminderFireDate ?? Date().addingTimeInterval(initialDelay)
+        guard effectiveFireDate < latestFireDate else {
+            Logger.info("not scheduling unread reminder that would fire too late.")
+            return
+        }
+
+        let trigger = UNTimeIntervalNotificationTrigger(
+            timeInterval: max(effectiveFireDate.timeIntervalSinceNow, 1),
+            repeats: false,
+        )
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+        do {
+            try await Self.notificationCenter.add(request)
+        } catch {
+            owsFailDebug("Error scheduling unread reminder\(error)")
         }
     }
 
     // MARK: - Cancellation
 
-    public func cancelNotifications(threadId: String) {
+    public func cancelNotifications(threadId: String, exceptMessageId: String?) {
         enqueueNotificationAction {
-            await self.presenter.cancelNotifications(threadId: threadId)
+            await self.removeNotifications(matchingUserInfo: { userInfo in
+                userInfo.threadId == threadId
+                    && (exceptMessageId == nil || userInfo.messageId != exceptMessageId)
+            })
         }
     }
 
     public func cancelNotifications(messageIds: [String]) {
         enqueueNotificationAction {
-            await self.presenter.cancelNotifications(messageIds: messageIds)
+            let messageIds = Set(messageIds)
+            await self.removeNotifications(matchingUserInfo: { userInfo in
+                userInfo.messageId.map { messageIds.contains($0) } ?? false
+            })
         }
     }
 
-    public func cancelNotifications(reactionId: String) {
+    public func cancelNotifications(reactionId: ReactionRecord.RowId, tx: DBReadTransaction) {
+        let uniqueIdRecord = failIfThrows {
+            return try ReactionUniqueIdRecord.fetchOne(tx.database, key: reactionId)
+        }
+        let reactionUniqueId = uniqueIdRecord?.uniqueId
         enqueueNotificationAction {
-            await self.presenter.cancelNotifications(reactionId: reactionId)
+            await self.removeNotifications(matchingUserInfo: { userInfo in
+                if userInfo.reactionId == reactionId {
+                    return true
+                }
+                if let reactionUniqueId, userInfo.reactionUniqueId == reactionUniqueId {
+                    return true
+                }
+                return false
+            })
         }
     }
 
     public func cancelNotificationsForMissedCalls(threadUniqueId: String) {
         enqueueNotificationAction {
-            await self.presenter.cancelNotificationsForMissedCalls(withThreadUniqueId: threadUniqueId)
+            await self.removeNotifications(matchingUserInfo: { userInfo in
+                userInfo.isMissedCall == true && userInfo.threadId == threadUniqueId
+            })
         }
     }
 
     public func cancelNotifications(for storyMessage: StoryMessage) {
         let storyMessageId = storyMessage.uniqueId
         enqueueNotificationAction {
-            await self.presenter.cancelNotificationsForStoryMessage(withUniqueId: storyMessageId)
+            await self.removeNotifications(matchingUserInfo: { userInfo in
+                userInfo.storyMessageId == storyMessageId
+            })
+        }
+    }
+
+    private func replaceNotification(messageId: String) async -> Bool {
+        return await removeNotifications(matchingUserInfo: { userInfo in
+            userInfo.messageId == messageId
+        })
+    }
+
+    private func cancelPendingNotificationsForBackupsEnabled() async {
+        await removeNotifications(delivered: false) {
+            $0.content.categoryIdentifier == AppNotificationCategory.backupsEnabled.rawValue
         }
     }
 
     public func clearAllNotifications() {
-        presenter.clearAllNotifications()
+        Logger.info("Clearing all notifications")
+
+        Self.notificationCenter.removeAllPendingNotificationRequests()
+        Self.notificationCenter.removeAllDeliveredNotifications()
     }
 
     public func clearNotificationsForAppActivate() {
-        presenter.clearNotificationsForAppActivate()
+        Logger.info("Clearing notifications for app activate.")
+
+        Task {
+            await self.removeNotifications { request in
+                guard
+                    let appNotificationCategory = AppNotificationCategory(
+                        rawValue: request.content.categoryIdentifier,
+                    )
+                else {
+                    return true
+                }
+
+                return appNotificationCategory.shouldClearOnAppActivate
+            }
+        }
     }
 
     public func clearDeliveredNewLinkedDevicesNotifications() {
-        presenter.clearDeliveredNewLinkedDevicesNotifications()
+        Logger.info("Clearing delivered new linked device notifications")
+
+        Task {
+            await self.removeNotifications(pending: false) {
+                $0.content.categoryIdentifier == AppNotificationCategory.newDeviceLinked.rawValue
+            }
+        }
+    }
+
+    /// Removes pending and/or delivered notifications matching `predicate`.
+    /// - Returns: Whether any notifications were removed.
+    @discardableResult
+    private func removeNotifications(
+        pending: Bool = true,
+        delivered: Bool = true,
+        where predicate: (UNNotificationRequest) -> Bool,
+    ) async -> Bool {
+        let pendingIds: [String]
+        if pending {
+            pendingIds = await Self.notificationCenter.pendingNotificationRequests()
+                .filter { predicate($0) }
+                .map(\.identifier)
+        } else {
+            pendingIds = []
+        }
+
+        let deliveredIds: [String]
+        if delivered {
+            deliveredIds = await Self.notificationCenter.deliveredNotifications()
+                .filter { predicate($0.request) }
+                .map(\.request.identifier)
+        } else {
+            deliveredIds = []
+        }
+
+        Self.notificationCenter.removePendingNotificationRequests(withIdentifiers: pendingIds)
+        Self.notificationCenter.removeDeliveredNotifications(withIdentifiers: deliveredIds)
+
+        return !pendingIds.isEmpty || !deliveredIds.isEmpty
+    }
+
+    @discardableResult
+    private func removeNotifications(
+        matchingUserInfo predicate: (AppNotificationUserInfo) -> Bool,
+    ) async -> Bool {
+        return await removeNotifications(where: { request in
+            predicate(AppNotificationUserInfo(request.content.userInfo))
+        })
+    }
+
+    private func getNotificationsRequests() async -> [UNNotificationRequest] {
+        return await (
+            Self.notificationCenter.deliveredNotifications().map({ $0.request })
+                + Self.notificationCenter.pendingNotificationRequests()
+        )
+    }
+
+    private func existingPollVoteNotification(author: Data, pollId: String) async -> Bool {
+        let notificationRequests = await getNotificationsRequests()
+        for request in notificationRequests {
+            let userInfo = AppNotificationUserInfo(request.content.userInfo)
+            if
+                let requestPollAuthor = userInfo.voteAuthorServiceIdBinary,
+                let requestPollId = userInfo.messageId,
+                requestPollAuthor == author,
+                requestPollId == pollId
+            {
+                return true
+            }
+        }
+        return false
+    }
+
+    // This method is thread-safe.
+    private func cancelNotificationSync(identifier: String) {
+        Logger.warn("Canceling notification for identifier: \(identifier)")
+
+        Self.notificationCenter.removeDeliveredNotifications(withIdentifiers: [identifier])
+        Self.notificationCenter.removePendingNotificationRequests(withIdentifiers: [identifier])
     }
 
     // MARK: - Serialization
@@ -1945,5 +2360,36 @@ extension TruncatedList: Collection {
 
     func index(after i: Index) -> Index {
         return contents.index(after: i)
+    }
+}
+
+// MARK: -
+
+public protocol ConversationSplit {
+    var visibleThread: TSThread? { get }
+}
+
+public protocol StoryGroupReplier: UIViewController {
+    var storyMessage: StoryMessage { get }
+    var threadUniqueId: String? { get }
+}
+
+public protocol LinkAndSyncProgressUI {
+    var shouldSuppressNotifications: Bool { get }
+}
+
+extension Sound {
+    func notificationSound(isQuiet: Bool) -> UNNotificationSound {
+        guard let filename = filename(quiet: isQuiet) else {
+            owsFailDebug("[Notification Sounds] sound filename was unexpectedly nil")
+            return UNNotificationSound.default
+        }
+        if
+            !FileManager.default.fileExists(atPath: (Sounds.soundsDirectory as NSString).appendingPathComponent(filename)),
+            !FileManager.default.fileExists(atPath: (Bundle.main.bundlePath as NSString).appendingPathComponent(filename))
+        {
+            Logger.info("[Notification Sounds] sound file doesn't exist!")
+        }
+        return UNNotificationSound(named: UNNotificationSoundName(rawValue: filename))
     }
 }

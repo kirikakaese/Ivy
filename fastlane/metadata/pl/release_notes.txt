@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal jest już gotowy na iPhone’a Duo. Wystarczy zainstalować najnowszą aktualizację, by korzystać z aplikacji na dwóch ekranach. Na tym nie koniec. Z czasem dodamy kolejne usprawnienia.
+=======
+• Klawiatura naklejek jest lepsza niż kiedykolwiek. Dodaliśmy też nową wyszukiwarkę, dzięki której łatwiej znajdziesz idealną naklejkę na każdą (dosłownie każdą) sytuację.
+• Ta aktualizacja przynosi też kilka dodatkowych usprawnień interfejsu na iPhonie Duo.
+>>>>>>> upstream/8.41.0.2075

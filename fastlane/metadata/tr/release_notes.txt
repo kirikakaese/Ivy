@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal artık iPhone Duo için de optimize edilmiştir. İleride ek iyileştirmeleri de açıklayacağız.
+=======
+• Yeni bir arama arayüzü dahil çıkartma klavyesi güncellemeleri
+• iPhone Duo için ek arayüz iyileştirmeleri
+>>>>>>> upstream/8.41.0.2075

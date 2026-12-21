@@ -18,17 +18,18 @@ public class InactivePrimaryDeviceStore: NSObject {
         value: Bool,
         transaction: DBWriteTransaction,
     ) {
-        kvStore.setBool(
+        kvStore.writeValue(
             value,
-            key: StoreKeys.hasInactivePrimaryDeviceAlert,
-            transaction: transaction,
+            forKey: StoreKeys.hasInactivePrimaryDeviceAlert,
+            tx: transaction,
         )
     }
 
     public func valueForInactivePrimaryDeviceAlert(transaction: DBReadTransaction) -> Bool {
-        return kvStore.getBool(
-            StoreKeys.hasInactivePrimaryDeviceAlert,
-            transaction: transaction,
+        return kvStore.fetchValue(
+            Bool.self,
+            forKey: StoreKeys.hasInactivePrimaryDeviceAlert,
+            tx: transaction,
         ) ?? false
     }
 }

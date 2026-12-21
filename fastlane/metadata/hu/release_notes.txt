@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • A Signal mostantól optimalizálva van iPhone Duóra.
+=======
+• Matrica billentyűzet frissítések, beleértve egy új keresőfelületet is.
+• További felületfejlesztések az iPhone Duóhoz.
+>>>>>>> upstream/8.41.0.2075

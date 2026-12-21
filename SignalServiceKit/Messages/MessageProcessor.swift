@@ -7,7 +7,7 @@ import Foundation
 import GRDB
 import LibSignalClient
 
-public class MessageProcessor {
+public class MessageProcessor: MessageWaiter {
 
     private enum Constants {
         // We want a value that is just high enough to yield perf benefits.
@@ -22,19 +22,7 @@ public class MessageProcessor {
         !pendingEnvelopes.isEmpty
     }
 
-    public struct Stages: OptionSet {
-        public var rawValue: UInt8
-
-        public init(rawValue: UInt8) {
-            self.rawValue = rawValue
-        }
-
-        public static let messageFetcher = Stages(rawValue: 1 << 0)
-        public static let messageProcessor = Stages(rawValue: 1 << 1)
-        public static let groupMessageProcessor = Stages(rawValue: 1 << 2)
-    }
-
-    public func waitForFetchingAndProcessing(stages: Stages = [.messageFetcher, .messageProcessor, .groupMessageProcessor]) async throws(CancellationError) {
+    public func waitForFetchingAndProcessingImpl(stages: MessageWaiterStages) async throws(CancellationError) {
         guard CurrentAppContext().shouldProcessIncomingMessages else {
             return
         }
@@ -109,7 +97,7 @@ public class MessageProcessor {
             return
         }
 
-        guard SDS.fitsInInt64(serverDeliveryTimestamp) else {
+        guard Timestamp.isValid(serverDeliveryTimestamp) else {
             owsFailDebug("Invalid serverDeliveryTimestamp, envelopeSource: \(envelopeSource).")
             completion()
             return
@@ -237,6 +225,12 @@ public class MessageProcessor {
             }
             guard let localDeviceId = tsAccountManager.storedDeviceId(tx: tx).ifValid else {
                 return
+            }
+
+            // If we manage to process this message without crashing, we suspect we
+            // don't have a delivery loop.
+            if CurrentAppContext().isNSE {
+                DeliveryLoopStore(collection: .messageDelivery).resetCounter(tx: tx)
             }
 
             var remainingEnvelopes = batchEnvelopes[...]

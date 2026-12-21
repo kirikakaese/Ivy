@@ -220,11 +220,11 @@ final class InteractionDeleteManagerImpl: InteractionDeleteManager {
                 "Thread did not match interaction!",
             )
 
-            if let localIdentifiers = tsAccountManager.localIdentifiers(tx: tx) {
+            if let registeredState = try? tsAccountManager.registeredState(tx: tx) {
                 deleteForMeOutgoingSyncMessageManager.send(
                     deletedMessages: interactions.compactMap { $0 as? TSMessage },
                     thread: interactionsThread,
-                    localIdentifiers: localIdentifiers,
+                    localIdentifiers: registeredState.localIdentifiers,
                     tx: tx,
                 )
             }
@@ -321,7 +321,6 @@ final class InteractionDeleteManagerImpl: InteractionDeleteManager {
             FullTextSearchIndexer.delete(message, tx: tx)
 
             message.removeAllAttachments(tx: tx)
-            message.removeAllReactions(transaction: tx)
             message.removeAllMentions(transaction: tx)
             message.touchStoryMessageIfNecessary(replyCountIncrement: .replyDeleted, transaction: tx)
         }

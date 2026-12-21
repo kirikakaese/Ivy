@@ -17,7 +17,7 @@ public class RegistrationIdMismatchManagerImpl: RegistrationIdMismatchManager {
     }
 
     private let db: DB
-    private let kvStore = NewKeyValueStore(collection: "RegistrationIdMismatchManagerImpl")
+    private let kvStore = KeyValueStore(collection: "RegistrationIdMismatchManagerImpl")
     private let tsAccountManager: TSAccountManager
     private let udManager: OWSUDManager
     public init(db: DB, tsAccountManager: TSAccountManager, udManager: OWSUDManager) {
@@ -61,7 +61,7 @@ public class RegistrationIdMismatchManagerImpl: RegistrationIdMismatchManager {
                 kvStore.writeValue(true, forKey: Constants.haveRegistrationIdsBeenChecked, tx: $0)
             }
         } catch {
-            owsFailDebug("Failed to validate registration IDs: \(error)")
+            owsFailDebugUnlessNetworkFailure(error)
             return
         }
     }

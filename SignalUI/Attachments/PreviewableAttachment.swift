@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-public import AVFoundation
+import AVFoundation
 public import SignalServiceKit
 
 /// Represents an attachment the user *might* choose to send.
@@ -29,6 +29,8 @@ public struct PreviewableAttachment {
     public enum AttachmentType {
         case image(NormalizedImage)
         case animatedImage
+        case normalizedVideo(NormalizedVideo)
+        case finalizedVideo(NormalizedVideo.FinalizedVideo)
         case other
     }
 
@@ -43,6 +45,15 @@ public struct PreviewableAttachment {
     public var isVideo: Bool { self.rawValue.isVideo }
     public var isVisualMedia: Bool { self.rawValue.isVisualMedia }
     public var isAudio: Bool { self.rawValue.isAudio }
+
+    var normalizedVideo: NormalizedVideo? {
+        switch attachmentType {
+        case .normalizedVideo(let normalizedVideo):
+            return normalizedVideo
+        case .image, .animatedImage, .finalizedVideo, .other:
+            return nil
+        }
+    }
 
     // Factory method for an image attachment.
     public static func imageAttachment(dataSource: DataSourcePath, dataUTI: String, canBeBorderless: Bool = false) throws -> Self {
@@ -112,98 +123,62 @@ public struct PreviewableAttachment {
         )
     }
 
-    // Factory method for video attachments.
-    public static func videoAttachment(
-        dataSource: DataSourcePath,
-        dataUTI: String,
+    /// Factory method for video attachments that are ready to send as-is.
+    static func finalizedVideoAttachment(
+        finalizedVideo: NormalizedVideo.FinalizedVideo,
         attachmentLimits: OutgoingAttachmentLimits,
     ) throws -> Self {
+        let dataSource = finalizedVideo.dataSource
+        let dataUTI = finalizedVideo.dataUTI
+
         try OWSMediaUtils.validateVideoExtension(ofPath: dataSource.fileUrl.path)
         try OWSMediaUtils.validateVideoAsset(atPath: dataSource.fileUrl.path)
-        return try newAttachment(
+        try validateNewAttachment(
             dataSource: dataSource,
             dataUTI: dataUTI,
             validUTISet: SignalAttachment.videoUTISet,
             maxFileSize: attachmentLimits.maxPlaintextVideoBytes,
         )
-    }
 
-    @MainActor
-    public static func compressVideoAsMp4(
-        dataSource: DataSourcePath,
-        attachmentLimits: OutgoingAttachmentLimits,
-        sessionCallback: (@MainActor (AVAssetExportSession) -> Void)? = nil,
-    ) async throws -> Self {
-        return try await compressVideoAsMp4(
-            asset: AVAsset(url: dataSource.fileUrl),
-            baseFilename: dataSource.sourceFilename,
-            attachmentLimits: attachmentLimits,
-            sessionCallback: sessionCallback,
+        return Self(
+            rawValue: SignalAttachment(dataSource: dataSource, dataUTI: dataUTI),
+            attachmentType: .finalizedVideo(finalizedVideo),
         )
     }
 
-    @MainActor
-    public static func compressVideoAsMp4(
-        asset: AVAsset,
-        baseFilename: String?,
+    /// Factory method for video attachments that are ready to send as-is.
+    public static func finalizedVideoAttachment(
+        dataSource: DataSourcePath,
+        dataUTI: String,
+        isFastStartMp4: Bool,
         attachmentLimits: OutgoingAttachmentLimits,
-        sessionCallback: (@MainActor (AVAssetExportSession) -> Void)? = nil,
-    ) async throws -> Self {
-        let startTime = MonotonicDate()
+    ) throws -> Self {
+        return try finalizedVideoAttachment(
+            finalizedVideo: NormalizedVideo.FinalizedVideo(
+                dataSource: dataSource,
+                dataUTI: dataUTI,
+                isFastStartMp4: isFastStartMp4,
+            ),
+            attachmentLimits: attachmentLimits,
+        )
+    }
 
-        guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset640x480) else {
-            throw SignalAttachmentError.couldNotConvertToMpeg4
-        }
-
-        exportSession.shouldOptimizeForNetworkUse = true
-        exportSession.metadataItemFilter = AVMetadataItemFilter.forSharing()
-
-        if let sessionCallback {
-            sessionCallback(exportSession)
-        }
-
-        let exportURL = OWSFileSystem.temporaryFileUrl(fileExtension: "mp4", isAvailableWhileDeviceLocked: false)
-
-        try await exportSession.exportAsync(to: exportURL, as: .mp4)
-
-        switch exportSession.status {
-        case .unknown:
-            throw OWSAssertionError("Unknown export status.")
-        case .waiting:
-            throw OWSAssertionError("Export status: .waiting.")
-        case .exporting:
-            throw OWSAssertionError("Export status: .exporting.")
-        case .completed:
-            break
-        case .failed:
-            if let error = exportSession.error {
-                owsFailDebug("Error: \(error)")
-                throw error
-            } else {
-                throw OWSAssertionError("Export failed without error.")
-            }
-        case .cancelled:
-            throw CancellationError()
-        @unknown default:
-            throw OWSAssertionError("Unknown export status: \(exportSession.status.rawValue)")
-        }
-
-        let mp4Filename: String?
-        if let baseFilename {
-            let baseFilenameWithoutExtension = (baseFilename as NSString).deletingPathExtension
-            mp4Filename = (baseFilenameWithoutExtension as NSString).appendingPathExtension("mp4") ?? baseFilenameWithoutExtension
-        } else {
-            mp4Filename = nil
-        }
-
-        let dataSource = DataSourcePath(fileUrl: exportURL, ownership: .owned)
-        dataSource.sourceFilename = mp4Filename
-
-        let endTime = MonotonicDate()
-        let formattedDuration = OWSOperation.formattedNs((endTime - startTime).nanoseconds)
-        Logger.info("transcoded video in \(formattedDuration)s")
-
-        return try videoAttachment(dataSource: dataSource, dataUTI: UTType.mpeg4Movie.identifier, attachmentLimits: attachmentLimits)
+    /// Factory method for video attachments that need to be finalized via
+    /// ``NormalizedVideo`` before sending.
+    public static func normalizedVideoAttachment(
+        dataSource: DataSourcePath,
+        dataUTI: String,
+        source: NormalizedVideo.Source,
+    ) throws(SignalAttachmentError) -> Self {
+        let normalizedVideo = try NormalizedVideo.forDataSource(
+            dataSource,
+            dataUTI: dataUTI,
+            source: source,
+        )
+        return Self(
+            rawValue: SignalAttachment(dataSource: dataSource, dataUTI: dataUTI),
+            attachmentType: .normalizedVideo(normalizedVideo),
+        )
     }
 
     // MARK: Audio Attachments
@@ -293,7 +268,12 @@ public struct PreviewableAttachment {
             guard types.contains(.video) else {
                 throw SignalAttachmentError.invalidFileFormat
             }
-            return try videoAttachment(dataSource: dataSource, dataUTI: dataUTI, attachmentLimits: attachmentLimits)
+            return try finalizedVideoAttachment(
+                dataSource: dataSource,
+                dataUTI: dataUTI,
+                isFastStartMp4: false,
+                attachmentLimits: attachmentLimits,
+            )
         }
         if SignalAttachment.audioUTISet.contains(dataUTI) {
             guard types.contains(.audio) else {
@@ -315,9 +295,26 @@ public struct PreviewableAttachment {
         validUTISet: Set<String>?,
         maxFileSize: UInt64,
     ) throws(SignalAttachmentError) -> Self {
-        assert(!dataUTI.isEmpty)
+        try validateNewAttachment(
+            dataSource: dataSource,
+            dataUTI: dataUTI,
+            validUTISet: validUTISet,
+            maxFileSize: maxFileSize,
+        )
 
-        let attachment = SignalAttachment(dataSource: dataSource, dataUTI: dataUTI)
+        return Self(
+            rawValue: SignalAttachment(dataSource: dataSource, dataUTI: dataUTI),
+            attachmentType: .other,
+        )
+    }
+
+    private static func validateNewAttachment(
+        dataSource: DataSourcePath,
+        dataUTI: String,
+        validUTISet: Set<String>?,
+        maxFileSize: UInt64,
+    ) throws(SignalAttachmentError) {
+        assert(!dataUTI.isEmpty)
 
         if let validUTISet {
             guard validUTISet.contains(dataUTI) else {
@@ -334,8 +331,5 @@ public struct PreviewableAttachment {
         guard fileSize <= maxFileSize else {
             throw .fileSizeTooLarge
         }
-
-        // Attachment is valid
-        return Self(rawValue: attachment, attachmentType: .other)
     }
 }

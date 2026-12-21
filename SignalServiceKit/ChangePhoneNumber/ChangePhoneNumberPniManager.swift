@@ -36,7 +36,7 @@ public protocol ChangePhoneNumberPniManager {
     /// error is returned, automatic retry is not recommended.
     func generatePniIdentity(
         forNewE164 newE164: E164,
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
     ) async throws -> (PniDistribution.Parameters, ChangePhoneNumberPni.PendingState)
 
@@ -46,7 +46,7 @@ public protocol ChangePhoneNumberPniManager {
     /// server has committed a new PNI identity, with the state from a prior
     /// call to ``generatePniIdentity``.
     func finalizePniIdentity(
-        identityKey: ECKeyPair,
+        identityKey: IdentityKeyPair,
         signedPreKey: Result<LibSignalClient.SignedPreKeyRecord, DecodingError>,
         lastResortPreKey: Result<LibSignalClient.KyberPreKeyRecord, DecodingError>,
         registrationId: UInt32,
@@ -62,14 +62,14 @@ public enum ChangePhoneNumberPni {
     /// Represents a change-number operation that has not yet been finalized.
     public struct PendingState {
         public let newE164: E164
-        public let pniIdentityKeyPair: ECKeyPair
+        public let pniIdentityKeyPair: IdentityKeyPair
         public let localDevicePniSignedPreKeyRecord: LibSignalClient.SignedPreKeyRecord
         public let localDevicePniPqLastResortPreKeyRecord: LibSignalClient.KyberPreKeyRecord
         public let localDevicePniRegistrationId: UInt32
 
         public init(
             newE164: E164,
-            pniIdentityKeyPair: ECKeyPair,
+            pniIdentityKeyPair: IdentityKeyPair,
             localDevicePniSignedPreKeyRecord: LibSignalClient.SignedPreKeyRecord,
             localDevicePniPqLastResortPreKeyRecord: LibSignalClient.KyberPreKeyRecord,
             localDevicePniRegistrationId: UInt32,
@@ -124,15 +124,15 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
 
     func generatePniIdentity(
         forNewE164 newE164: E164,
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
     ) async throws -> (PniDistribution.Parameters, ChangePhoneNumberPni.PendingState) {
         logger.info("Generating PNI identity!")
 
         let pniIdentityKeyPair = identityManager.generateNewIdentityKeyPair()
 
-        let localDevicePniSignedPreKeyRecord = SignedPreKeyStoreImpl.generateSignedPreKey(keyId: PreKeyId.random(), signedBy: pniIdentityKeyPair.keyPair.privateKey)
-        let localDevicePniPqLastResortPreKeyRecord = pniKyberPreKeyStore.generateLastResortKyberPreKeyForChangeNumber(signedBy: pniIdentityKeyPair.keyPair.privateKey)
+        let localDevicePniSignedPreKeyRecord = SignedPreKeyStoreImpl.generateSignedPreKey(keyId: PreKeyId.random(), signedBy: pniIdentityKeyPair.privateKey)
+        let localDevicePniPqLastResortPreKeyRecord = pniKyberPreKeyStore.generateLastResortKyberPreKeyForChangeNumber(signedBy: pniIdentityKeyPair.privateKey)
 
         let pendingState = ChangePhoneNumberPni.PendingState(
             newE164: newE164,
@@ -143,7 +143,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
         )
 
         let parameters = try await self.pniDistributionParameterBuilder.buildPniDistributionParameters(
-            localAci: localAci,
+            localIdentifiers: localIdentifiers,
             localDeviceId: localDeviceId,
             localNewPhoneNumber: newE164,
             localPniIdentityKeyPair: pniIdentityKeyPair,
@@ -157,7 +157,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
     // MARK: - Saving the New Identity
 
     func finalizePniIdentity(
-        identityKey: ECKeyPair,
+        identityKey: IdentityKeyPair,
         signedPreKey: Result<LibSignalClient.SignedPreKeyRecord, DecodingError>,
         lastResortPreKey: Result<LibSignalClient.KyberPreKeyRecord, DecodingError>,
         registrationId: UInt32,
@@ -172,7 +172,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
         var refreshSignedPreKey = false
 
         do throws(DecodingError) {
-            pniKyberPreKeyStore.storeLastResortPreKeyFromChangeNumber(try lastResortPreKey.get(), tx: tx)
+            pniKyberPreKeyStore.storeLastResortPreKeyFromRegistration(try lastResortPreKey.get(), tx: tx)
         } catch {
             logger.warn("couldn't save last resort kyber key: \(error)")
             // We expect to be deregistered, but if we're not, we'll recover when we
@@ -181,7 +181,7 @@ class ChangePhoneNumberPniManagerImpl: ChangePhoneNumberPniManager {
         }
 
         do throws(DecodingError) {
-            pniSignedPreKeyStore.storeSignedPreKey(try signedPreKey.get(), tx: tx)
+            pniSignedPreKeyStore.storeSignedPreKeyFromRegistration(try signedPreKey.get(), tx: tx)
         } catch {
             logger.warn("couldn't save signed pre key: \(error)")
             // We expect to be deregistered, but if we're not, we'll recover when we

@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-public import LibSignalClient
+import LibSignalClient
 import SignalServiceKit
 import SignalUI
+public import UIKit
 
 protocol MemberLabelViewControllerPresenter: UIViewController {
     func reloadMemberLabelIfNeeded()
@@ -20,7 +21,7 @@ public final class MemberLabelCoordinator: NSObject, UIAdaptivePresentationContr
 
     var groupModel: TSGroupModelV2
     private var memberLabel: MemberLabel?
-    private let kvStore: NewKeyValueStore
+    private let kvStore: KeyValueStore
     private var groupNameColors: GroupNameColors
     private let localIdentifiers: LocalIdentifiers
     private let db: DB
@@ -57,7 +58,7 @@ public final class MemberLabelCoordinator: NSObject, UIAdaptivePresentationContr
         self.localIdentifiers = localIdentifiers
         self.db = db
         self.profileManager = profileManager
-        self.kvStore = NewKeyValueStore(collection: "MemberLabelCoordinator")
+        self.kvStore = KeyValueStore(collection: "MemberLabelCoordinator")
     }
 
     func presentWithEducationSheet(
