@@ -86,18 +86,6 @@ public class SSKProtoEnvelope: NSObject, Codable, NSSecureCoding {
     }
 
     @objc
-    public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
-        }
-        return proto.destinationServiceID
-    }
-    @objc
-    public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
-    }
-
-    @objc
     public var content: Data? {
         guard hasContent else {
             return nil
@@ -110,18 +98,6 @@ public class SSKProtoEnvelope: NSObject, Codable, NSSecureCoding {
     }
 
     @objc
-    public var serverGuid: String? {
-        guard hasServerGuid else {
-            return nil
-        }
-        return proto.serverGuid
-    }
-    @objc
-    public var hasServerGuid: Bool {
-        return proto.hasServerGuid
-    }
-
-    @objc
     public var serverTimestamp: UInt64 {
         return proto.serverTimestamp
     }
@@ -131,36 +107,12 @@ public class SSKProtoEnvelope: NSObject, Codable, NSSecureCoding {
     }
 
     @objc
-    public var sourceServiceID: String? {
-        guard hasSourceServiceID else {
-            return nil
-        }
-        return proto.sourceServiceID
-    }
-    @objc
-    public var hasSourceServiceID: Bool {
-        return proto.hasSourceServiceID
-    }
-
-    @objc
     public var urgent: Bool {
         return proto.urgent
     }
     @objc
     public var hasUrgent: Bool {
         return proto.hasUrgent
-    }
-
-    @objc
-    public var updatedPni: String? {
-        guard hasUpdatedPni else {
-            return nil
-        }
-        return proto.updatedPni
-    }
-    @objc
-    public var hasUpdatedPni: Bool {
-        return proto.hasUpdatedPni
     }
 
     @objc
@@ -319,26 +271,14 @@ extension SSKProtoEnvelope {
         if hasSourceDevice {
             builder.setSourceDevice(sourceDevice)
         }
-        if let _value = destinationServiceID {
-            builder.setDestinationServiceID(_value)
-        }
         if let _value = content {
             builder.setContent(_value)
-        }
-        if let _value = serverGuid {
-            builder.setServerGuid(_value)
         }
         if hasServerTimestamp {
             builder.setServerTimestamp(serverTimestamp)
         }
-        if let _value = sourceServiceID {
-            builder.setSourceServiceID(_value)
-        }
         if hasUrgent {
             builder.setUrgent(urgent)
-        }
-        if let _value = updatedPni {
-            builder.setUpdatedPni(_value)
         }
         if hasStory {
             builder.setStory(story)
@@ -391,17 +331,6 @@ public class SSKProtoEnvelopeBuilder: NSObject {
     }
 
     @objc
-    @available(swift, obsoleted: 1.0)
-    public func setDestinationServiceID(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.destinationServiceID = valueParam
-    }
-
-    public func setDestinationServiceID(_ valueParam: String) {
-        proto.destinationServiceID = valueParam
-    }
-
-    @objc
     public func setTimestamp(_ valueParam: UInt64) {
         proto.timestamp = valueParam
     }
@@ -418,46 +347,13 @@ public class SSKProtoEnvelopeBuilder: NSObject {
     }
 
     @objc
-    @available(swift, obsoleted: 1.0)
-    public func setServerGuid(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.serverGuid = valueParam
-    }
-
-    public func setServerGuid(_ valueParam: String) {
-        proto.serverGuid = valueParam
-    }
-
-    @objc
     public func setServerTimestamp(_ valueParam: UInt64) {
         proto.serverTimestamp = valueParam
     }
 
     @objc
-    @available(swift, obsoleted: 1.0)
-    public func setSourceServiceID(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.sourceServiceID = valueParam
-    }
-
-    public func setSourceServiceID(_ valueParam: String) {
-        proto.sourceServiceID = valueParam
-    }
-
-    @objc
     public func setUrgent(_ valueParam: Bool) {
         proto.urgent = valueParam
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setUpdatedPni(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.updatedPni = valueParam
-    }
-
-    public func setUpdatedPni(_ valueParam: String) {
-        proto.updatedPni = valueParam
     }
 
     @objc
@@ -3953,18 +3849,6 @@ public class SSKProtoDataMessageQuote: NSObject, Codable, NSSecureCoding {
     public let bodyRanges: [SSKProtoBodyRange]
 
     @objc
-    public var authorAci: String? {
-        guard hasAuthorAci else {
-            return nil
-        }
-        return proto.authorAci
-    }
-    @objc
-    public var hasAuthorAci: Bool {
-        return proto.hasAuthorAci
-    }
-
-    @objc
     public var text: String? {
         guard hasText else {
             return nil
@@ -4006,6 +3890,18 @@ public class SSKProtoDataMessageQuote: NSObject, Codable, NSSecureCoding {
     @objc
     public var hasAuthorAciBinary: Bool {
         return proto.hasAuthorAciBinary
+    }
+
+    @objc
+    public var groupID: Data? {
+        guard hasGroupID else {
+            return nil
+        }
+        return proto.groupID
+    }
+    @objc
+    public var hasGroupID: Bool {
+        return proto.hasGroupID
     }
 
     public var hasUnknownFields: Bool {
@@ -4101,9 +3997,6 @@ extension SSKProtoDataMessageQuote {
     @objc
     public func asBuilder() -> SSKProtoDataMessageQuoteBuilder {
         let builder = SSKProtoDataMessageQuoteBuilder(id: id)
-        if let _value = authorAci {
-            builder.setAuthorAci(_value)
-        }
         if let _value = text {
             builder.setText(_value)
         }
@@ -4114,6 +4007,9 @@ extension SSKProtoDataMessageQuote {
         }
         if let _value = authorAciBinary {
             builder.setAuthorAciBinary(_value)
+        }
+        if let _value = groupID {
+            builder.setGroupID(_value)
         }
         if let _value = unknownFields {
             builder.setUnknownFields(_value)
@@ -4140,17 +4036,6 @@ public class SSKProtoDataMessageQuoteBuilder: NSObject {
     @objc
     public func setId(_ valueParam: UInt64) {
         proto.id = valueParam
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setAuthorAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.authorAci = valueParam
-    }
-
-    public func setAuthorAci(_ valueParam: String) {
-        proto.authorAci = valueParam
     }
 
     @objc
@@ -4198,6 +4083,17 @@ public class SSKProtoDataMessageQuoteBuilder: NSObject {
 
     public func setAuthorAciBinary(_ valueParam: Data) {
         proto.authorAciBinary = valueParam
+    }
+
+    @objc
+    @available(swift, obsoleted: 1.0)
+    public func setGroupID(_ valueParam: Data?) {
+        guard let valueParam = valueParam else { return }
+        proto.groupID = valueParam
+    }
+
+    public func setGroupID(_ valueParam: Data) {
+        proto.groupID = valueParam
     }
 
     public func setUnknownFields(_ unknownFields: SwiftProtobuf.UnknownStorage) {
@@ -6338,18 +6234,6 @@ public class SSKProtoDataMessageReaction: NSObject, Codable, NSSecureCoding {
     }
 
     @objc
-    public var targetAuthorAci: String? {
-        guard hasTargetAuthorAci else {
-            return nil
-        }
-        return proto.targetAuthorAci
-    }
-    @objc
-    public var hasTargetAuthorAci: Bool {
-        return proto.hasTargetAuthorAci
-    }
-
-    @objc
     public var targetAuthorAciBinary: Data? {
         guard hasTargetAuthorAciBinary else {
             return nil
@@ -6453,9 +6337,6 @@ extension SSKProtoDataMessageReaction {
         if hasRemove {
             builder.setRemove(remove)
         }
-        if let _value = targetAuthorAci {
-            builder.setTargetAuthorAci(_value)
-        }
         if let _value = targetAuthorAciBinary {
             builder.setTargetAuthorAciBinary(_value)
         }
@@ -6496,17 +6377,6 @@ public class SSKProtoDataMessageReactionBuilder: NSObject {
     @objc
     public func setRemove(_ valueParam: Bool) {
         proto.remove = valueParam
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setTargetAuthorAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.targetAuthorAci = valueParam
-    }
-
-    public func setTargetAuthorAci(_ valueParam: String) {
-        proto.targetAuthorAci = valueParam
     }
 
     @objc
@@ -7867,18 +7737,6 @@ public class SSKProtoDataMessageStoryContext: NSObject, Codable, NSSecureCoding 
     fileprivate let proto: SignalServiceProtos_DataMessage.StoryContext
 
     @objc
-    public var authorAci: String? {
-        guard hasAuthorAci else {
-            return nil
-        }
-        return proto.authorAci
-    }
-    @objc
-    public var hasAuthorAci: Bool {
-        return proto.hasAuthorAci
-    }
-
-    @objc
     public var sentTimestamp: UInt64 {
         return proto.sentTimestamp
     }
@@ -7972,9 +7830,6 @@ extension SSKProtoDataMessageStoryContext {
     @objc
     public func asBuilder() -> SSKProtoDataMessageStoryContextBuilder {
         let builder = SSKProtoDataMessageStoryContextBuilder()
-        if let _value = authorAci {
-            builder.setAuthorAci(_value)
-        }
         if hasSentTimestamp {
             builder.setSentTimestamp(sentTimestamp)
         }
@@ -7995,17 +7850,6 @@ public class SSKProtoDataMessageStoryContextBuilder: NSObject {
 
     @objc
     fileprivate override init() {}
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setAuthorAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.authorAci = valueParam
-    }
-
-    public func setAuthorAci(_ valueParam: String) {
-        proto.authorAci = valueParam
-    }
 
     @objc
     public func setSentTimestamp(_ valueParam: UInt64) {
@@ -10479,18 +10323,6 @@ public class SSKProtoVerified: NSObject, Codable, NSSecureCoding {
     fileprivate let proto: SignalServiceProtos_Verified
 
     @objc
-    public var destinationAci: String? {
-        guard hasDestinationAci else {
-            return nil
-        }
-        return proto.destinationAci
-    }
-    @objc
-    public var hasDestinationAci: Bool {
-        return proto.hasDestinationAci
-    }
-
-    @objc
     public var identityKey: Data? {
         guard hasIdentityKey else {
             return nil
@@ -10619,9 +10451,6 @@ extension SSKProtoVerified {
     @objc
     public func asBuilder() -> SSKProtoVerifiedBuilder {
         let builder = SSKProtoVerifiedBuilder()
-        if let _value = destinationAci {
-            builder.setDestinationAci(_value)
-        }
         if let _value = identityKey {
             builder.setIdentityKey(_value)
         }
@@ -10648,17 +10477,6 @@ public class SSKProtoVerifiedBuilder: NSObject {
 
     @objc
     fileprivate override init() {}
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setDestinationAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.destinationAci = valueParam
-    }
-
-    public func setDestinationAci(_ valueParam: String) {
-        proto.destinationAci = valueParam
-    }
 
     @objc
     @available(swift, obsoleted: 1.0)
@@ -10737,18 +10555,6 @@ extension SSKProtoVerifiedBuilder {
 public class SSKProtoSyncMessageSentUnidentifiedDeliveryStatus: NSObject, Codable, NSSecureCoding {
 
     fileprivate let proto: SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryStatus
-
-    @objc
-    public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
-        }
-        return proto.destinationServiceID
-    }
-    @objc
-    public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
-    }
 
     @objc
     public var unidentified: Bool {
@@ -10844,9 +10650,6 @@ extension SSKProtoSyncMessageSentUnidentifiedDeliveryStatus {
     @objc
     public func asBuilder() -> SSKProtoSyncMessageSentUnidentifiedDeliveryStatusBuilder {
         let builder = SSKProtoSyncMessageSentUnidentifiedDeliveryStatusBuilder()
-        if let _value = destinationServiceID {
-            builder.setDestinationServiceID(_value)
-        }
         if hasUnidentified {
             builder.setUnidentified(unidentified)
         }
@@ -10867,17 +10670,6 @@ public class SSKProtoSyncMessageSentUnidentifiedDeliveryStatusBuilder: NSObject 
 
     @objc
     fileprivate override init() {}
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setDestinationServiceID(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.destinationServiceID = valueParam
-    }
-
-    public func setDestinationServiceID(_ valueParam: String) {
-        proto.destinationServiceID = valueParam
-    }
 
     @objc
     public func setUnidentified(_ valueParam: Bool) {
@@ -10934,18 +10726,6 @@ extension SSKProtoSyncMessageSentUnidentifiedDeliveryStatusBuilder {
 public class SSKProtoSyncMessageSentStoryMessageRecipient: NSObject, Codable, NSSecureCoding {
 
     fileprivate let proto: SignalServiceProtos_SyncMessage.Sent.StoryMessageRecipient
-
-    @objc
-    public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
-        }
-        return proto.destinationServiceID
-    }
-    @objc
-    public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
-    }
 
     @objc
     public var distributionListIds: [String] {
@@ -11046,9 +10826,6 @@ extension SSKProtoSyncMessageSentStoryMessageRecipient {
     @objc
     public func asBuilder() -> SSKProtoSyncMessageSentStoryMessageRecipientBuilder {
         let builder = SSKProtoSyncMessageSentStoryMessageRecipientBuilder()
-        if let _value = destinationServiceID {
-            builder.setDestinationServiceID(_value)
-        }
         builder.setDistributionListIds(distributionListIds)
         if hasIsAllowedToReply {
             builder.setIsAllowedToReply(isAllowedToReply)
@@ -11070,17 +10847,6 @@ public class SSKProtoSyncMessageSentStoryMessageRecipientBuilder: NSObject {
 
     @objc
     fileprivate override init() {}
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setDestinationServiceID(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.destinationServiceID = valueParam
-    }
-
-    public func setDestinationServiceID(_ valueParam: String) {
-        proto.destinationServiceID = valueParam
-    }
 
     @objc
     public func addDistributionListIds(_ valueParam: String) {
@@ -11173,18 +10939,6 @@ public class SSKProtoSyncMessageSent: NSObject, Codable, NSSecureCoding {
     @objc
     public var hasDestinationE164: Bool {
         return proto.hasDestinationE164
-    }
-
-    @objc
-    public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
-        }
-        return proto.destinationServiceID
-    }
-    @objc
-    public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
     }
 
     @objc
@@ -11338,9 +11092,6 @@ extension SSKProtoSyncMessageSent {
         if let _value = destinationE164 {
             builder.setDestinationE164(_value)
         }
-        if let _value = destinationServiceID {
-            builder.setDestinationServiceID(_value)
-        }
         if hasTimestamp {
             builder.setTimestamp(timestamp)
         }
@@ -11388,17 +11139,6 @@ public class SSKProtoSyncMessageSentBuilder: NSObject {
 
     public func setDestinationE164(_ valueParam: String) {
         proto.destinationE164 = valueParam
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setDestinationServiceID(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.destinationServiceID = valueParam
-    }
-
-    public func setDestinationServiceID(_ valueParam: String) {
-        proto.destinationServiceID = valueParam
     }
 
     @objc
@@ -12222,11 +11962,6 @@ public class SSKProtoSyncMessageBlocked: NSObject, Codable, NSSecureCoding {
     }
 
     @objc
-    public var acis: [String] {
-        return proto.acis
-    }
-
-    @objc
     public var groupIds: [Data] {
         return proto.groupIds
     }
@@ -12328,7 +12063,6 @@ extension SSKProtoSyncMessageBlocked {
     public func asBuilder() -> SSKProtoSyncMessageBlockedBuilder {
         let builder = SSKProtoSyncMessageBlockedBuilder()
         builder.setNumbers(numbers)
-        builder.setAcis(acis)
         builder.setGroupIds(groupIds)
         builder.setAcisBinary(acisBinary)
         builder.setBlockedE164s(blockedE164s)
@@ -12357,16 +12091,6 @@ public class SSKProtoSyncMessageBlockedBuilder: NSObject {
     @objc
     public func setNumbers(_ wrappedItems: [String]) {
         proto.numbers = wrappedItems
-    }
-
-    @objc
-    public func addAcis(_ valueParam: String) {
-        proto.acis.append(valueParam)
-    }
-
-    @objc
-    public func setAcis(_ wrappedItems: [String]) {
-        proto.acis = wrappedItems
     }
 
     @objc
@@ -12650,18 +12374,6 @@ public class SSKProtoSyncMessageRead: NSObject, Codable, NSSecureCoding {
     public let timestamp: UInt64
 
     @objc
-    public var senderAci: String? {
-        guard hasSenderAci else {
-            return nil
-        }
-        return proto.senderAci
-    }
-    @objc
-    public var hasSenderAci: Bool {
-        return proto.hasSenderAci
-    }
-
-    @objc
     public var senderAciBinary: Data? {
         guard hasSenderAciBinary else {
             return nil
@@ -12754,9 +12466,6 @@ extension SSKProtoSyncMessageRead {
     @objc
     public func asBuilder() -> SSKProtoSyncMessageReadBuilder {
         let builder = SSKProtoSyncMessageReadBuilder(timestamp: timestamp)
-        if let _value = senderAci {
-            builder.setSenderAci(_value)
-        }
         if let _value = senderAciBinary {
             builder.setSenderAciBinary(_value)
         }
@@ -12780,17 +12489,6 @@ public class SSKProtoSyncMessageReadBuilder: NSObject {
         super.init()
 
         setTimestamp(timestamp)
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setSenderAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.senderAci = valueParam
-    }
-
-    public func setSenderAci(_ valueParam: String) {
-        proto.senderAci = valueParam
     }
 
     @objc
@@ -12851,18 +12549,6 @@ public class SSKProtoSyncMessageViewed: NSObject, Codable, NSSecureCoding {
 
     @objc
     public let timestamp: UInt64
-
-    @objc
-    public var senderAci: String? {
-        guard hasSenderAci else {
-            return nil
-        }
-        return proto.senderAci
-    }
-    @objc
-    public var hasSenderAci: Bool {
-        return proto.hasSenderAci
-    }
 
     @objc
     public var senderAciBinary: Data? {
@@ -12957,9 +12643,6 @@ extension SSKProtoSyncMessageViewed {
     @objc
     public func asBuilder() -> SSKProtoSyncMessageViewedBuilder {
         let builder = SSKProtoSyncMessageViewedBuilder(timestamp: timestamp)
-        if let _value = senderAci {
-            builder.setSenderAci(_value)
-        }
         if let _value = senderAciBinary {
             builder.setSenderAciBinary(_value)
         }
@@ -12983,17 +12666,6 @@ public class SSKProtoSyncMessageViewedBuilder: NSObject {
         super.init()
 
         setTimestamp(timestamp)
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setSenderAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.senderAci = valueParam
-    }
-
-    public func setSenderAci(_ valueParam: String) {
-        proto.senderAci = valueParam
     }
 
     @objc
@@ -13499,18 +13171,6 @@ public class SSKProtoSyncMessageViewOnceOpen: NSObject, Codable, NSSecureCoding 
     public let timestamp: UInt64
 
     @objc
-    public var senderAci: String? {
-        guard hasSenderAci else {
-            return nil
-        }
-        return proto.senderAci
-    }
-    @objc
-    public var hasSenderAci: Bool {
-        return proto.hasSenderAci
-    }
-
-    @objc
     public var senderAciBinary: Data? {
         guard hasSenderAciBinary else {
             return nil
@@ -13603,9 +13263,6 @@ extension SSKProtoSyncMessageViewOnceOpen {
     @objc
     public func asBuilder() -> SSKProtoSyncMessageViewOnceOpenBuilder {
         let builder = SSKProtoSyncMessageViewOnceOpenBuilder(timestamp: timestamp)
-        if let _value = senderAci {
-            builder.setSenderAci(_value)
-        }
         if let _value = senderAciBinary {
             builder.setSenderAciBinary(_value)
         }
@@ -13629,17 +13286,6 @@ public class SSKProtoSyncMessageViewOnceOpenBuilder: NSObject {
         super.init()
 
         setTimestamp(timestamp)
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setSenderAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.senderAci = valueParam
-    }
-
-    public func setSenderAci(_ valueParam: String) {
-        proto.senderAci = valueParam
     }
 
     @objc
@@ -14100,18 +13746,6 @@ public class SSKProtoSyncMessageMessageRequestResponse: NSObject, Codable, NSSec
     fileprivate let proto: SignalServiceProtos_SyncMessage.MessageRequestResponse
 
     @objc
-    public var threadAci: String? {
-        guard hasThreadAci else {
-            return nil
-        }
-        return proto.threadAci
-    }
-    @objc
-    public var hasThreadAci: Bool {
-        return proto.hasThreadAci
-    }
-
-    @objc
     public var groupID: Data? {
         guard hasGroupID else {
             return nil
@@ -14228,9 +13862,6 @@ extension SSKProtoSyncMessageMessageRequestResponse {
     @objc
     public func asBuilder() -> SSKProtoSyncMessageMessageRequestResponseBuilder {
         let builder = SSKProtoSyncMessageMessageRequestResponseBuilder()
-        if let _value = threadAci {
-            builder.setThreadAci(_value)
-        }
         if let _value = groupID {
             builder.setGroupID(_value)
         }
@@ -14254,17 +13885,6 @@ public class SSKProtoSyncMessageMessageRequestResponseBuilder: NSObject {
 
     @objc
     fileprivate override init() {}
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setThreadAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.threadAci = valueParam
-    }
-
-    public func setThreadAci(_ valueParam: String) {
-        proto.threadAci = valueParam
-    }
 
     @objc
     @available(swift, obsoleted: 1.0)
@@ -18782,6 +18402,27 @@ public class SSKProtoAttachmentPointer: NSObject, Codable, NSSecureCoding {
     }
 
     @objc
+    public var incrementalMac: Data? {
+        guard hasIncrementalMac else {
+            return nil
+        }
+        return proto.incrementalMac
+    }
+    @objc
+    public var hasIncrementalMac: Bool {
+        return proto.hasIncrementalMac
+    }
+
+    @objc
+    public var chunkSize: UInt32 {
+        return proto.chunkSize
+    }
+    @objc
+    public var hasChunkSize: Bool {
+        return proto.hasChunkSize
+    }
+
+    @objc
     public var fileName: String? {
         guard hasFileName else {
             return nil
@@ -18980,6 +18621,12 @@ extension SSKProtoAttachmentPointer {
         if let _value = digest {
             builder.setDigest(_value)
         }
+        if let _value = incrementalMac {
+            builder.setIncrementalMac(_value)
+        }
+        if hasChunkSize {
+            builder.setChunkSize(chunkSize)
+        }
         if let _value = fileName {
             builder.setFileName(_value)
         }
@@ -19103,6 +18750,22 @@ public class SSKProtoAttachmentPointerBuilder: NSObject {
 
     @objc
     @available(swift, obsoleted: 1.0)
+    public func setIncrementalMac(_ valueParam: Data?) {
+        guard let valueParam = valueParam else { return }
+        proto.incrementalMac = valueParam
+    }
+
+    public func setIncrementalMac(_ valueParam: Data) {
+        proto.incrementalMac = valueParam
+    }
+
+    @objc
+    public func setChunkSize(_ valueParam: UInt32) {
+        proto.chunkSize = valueParam
+    }
+
+    @objc
+    @available(swift, obsoleted: 1.0)
     public func setFileName(_ valueParam: String?) {
         guard let valueParam = valueParam else { return }
         proto.fileName = valueParam
@@ -19208,12 +18871,176 @@ extension SSKProtoAttachmentPointerBuilder {
 
 #endif
 
+// MARK: - SSKProtoGroupContextV2DeleteData
+
+@objc
+public class SSKProtoGroupContextV2DeleteData: NSObject, Codable, NSSecureCoding {
+
+    fileprivate let proto: SignalServiceProtos_GroupContextV2.DeleteData
+
+    @objc
+    public var memberAcis: [Data] {
+        return proto.memberAcis
+    }
+
+    @objc
+    public var terminate: Bool {
+        return proto.terminate
+    }
+    @objc
+    public var hasTerminate: Bool {
+        return proto.hasTerminate
+    }
+
+    public var hasUnknownFields: Bool {
+        return !proto.unknownFields.data.isEmpty
+    }
+    public var unknownFields: SwiftProtobuf.UnknownStorage? {
+        guard hasUnknownFields else { return nil }
+        return proto.unknownFields
+    }
+
+    private init(proto: SignalServiceProtos_GroupContextV2.DeleteData) {
+        self.proto = proto
+    }
+
+    @objc
+    public func serializedData() throws -> Data {
+        return try self.proto.serializedData()
+    }
+
+    @objc
+    public required convenience init(serializedData: Data) throws {
+        let proto = try SignalServiceProtos_GroupContextV2.DeleteData(serializedBytes: serializedData)
+        self.init(proto)
+    }
+
+    fileprivate convenience init(_ proto: SignalServiceProtos_GroupContextV2.DeleteData) {
+        self.init(proto: proto)
+    }
+
+    public required convenience init(from decoder: Swift.Decoder) throws {
+        let singleValueContainer = try decoder.singleValueContainer()
+        let serializedData = try singleValueContainer.decode(Data.self)
+        try self.init(serializedData: serializedData)
+    }
+    public func encode(to encoder: Swift.Encoder) throws {
+        var singleValueContainer = encoder.singleValueContainer()
+        try singleValueContainer.encode(try serializedData())
+    }
+
+    public static var supportsSecureCoding: Bool { true }
+
+    public required convenience init?(coder: NSCoder) {
+        guard let serializedData = coder.decodeData() else { return nil }
+        do {
+            try self.init(serializedData: serializedData)
+        } catch {
+            owsFailDebug("Failed to decode serialized data \(error)")
+            return nil
+        }
+    }
+
+    public func encode(with coder: NSCoder) {
+        do {
+            coder.encode(try serializedData())
+        } catch {
+            owsFailDebug("Failed to encode serialized data \(error)")
+        }
+    }
+
+    @objc
+    public override var debugDescription: String {
+        return "\(proto)"
+    }
+}
+
+extension SSKProtoGroupContextV2DeleteData {
+    @objc
+    public static func builder() -> SSKProtoGroupContextV2DeleteDataBuilder {
+        return SSKProtoGroupContextV2DeleteDataBuilder()
+    }
+
+    // asBuilder() constructs a builder that reflects the proto's contents.
+    @objc
+    public func asBuilder() -> SSKProtoGroupContextV2DeleteDataBuilder {
+        let builder = SSKProtoGroupContextV2DeleteDataBuilder()
+        builder.setMemberAcis(memberAcis)
+        if hasTerminate {
+            builder.setTerminate(terminate)
+        }
+        if let _value = unknownFields {
+            builder.setUnknownFields(_value)
+        }
+        return builder
+    }
+}
+
+@objc
+public class SSKProtoGroupContextV2DeleteDataBuilder: NSObject {
+
+    private var proto = SignalServiceProtos_GroupContextV2.DeleteData()
+
+    @objc
+    fileprivate override init() {}
+
+    @objc
+    public func addMemberAcis(_ valueParam: Data) {
+        proto.memberAcis.append(valueParam)
+    }
+
+    @objc
+    public func setMemberAcis(_ wrappedItems: [Data]) {
+        proto.memberAcis = wrappedItems
+    }
+
+    @objc
+    public func setTerminate(_ valueParam: Bool) {
+        proto.terminate = valueParam
+    }
+
+    public func setUnknownFields(_ unknownFields: SwiftProtobuf.UnknownStorage) {
+        proto.unknownFields = unknownFields
+    }
+
+    @objc
+    public func buildInfallibly() -> SSKProtoGroupContextV2DeleteData {
+        return SSKProtoGroupContextV2DeleteData(proto)
+    }
+
+    @objc
+    public func buildSerializedData() throws -> Data {
+        return try SSKProtoGroupContextV2DeleteData(proto).serializedData()
+    }
+}
+
+#if TESTABLE_BUILD
+
+extension SSKProtoGroupContextV2DeleteData {
+    @objc
+    public func serializedDataIgnoringErrors() -> Data? {
+        return try! self.serializedData()
+    }
+}
+
+extension SSKProtoGroupContextV2DeleteDataBuilder {
+    @objc
+    public func buildIgnoringErrors() -> SSKProtoGroupContextV2DeleteData? {
+        return self.buildInfallibly()
+    }
+}
+
+#endif
+
 // MARK: - SSKProtoGroupContextV2
 
 @objc
 public class SSKProtoGroupContextV2: NSObject, Codable, NSSecureCoding {
 
     fileprivate let proto: SignalServiceProtos_GroupContextV2
+
+    @objc
+    public let deleteData: SSKProtoGroupContextV2DeleteData?
 
     @objc
     public var masterKey: Data? {
@@ -19256,8 +19083,10 @@ public class SSKProtoGroupContextV2: NSObject, Codable, NSSecureCoding {
         return proto.unknownFields
     }
 
-    private init(proto: SignalServiceProtos_GroupContextV2) {
+    private init(proto: SignalServiceProtos_GroupContextV2,
+                 deleteData: SSKProtoGroupContextV2DeleteData?) {
         self.proto = proto
+        self.deleteData = deleteData
     }
 
     @objc
@@ -19272,7 +19101,13 @@ public class SSKProtoGroupContextV2: NSObject, Codable, NSSecureCoding {
     }
 
     fileprivate convenience init(_ proto: SignalServiceProtos_GroupContextV2) {
-        self.init(proto: proto)
+        var deleteData: SSKProtoGroupContextV2DeleteData?
+        if proto.hasDeleteData {
+            deleteData = SSKProtoGroupContextV2DeleteData(proto.deleteData)
+        }
+
+        self.init(proto: proto,
+                  deleteData: deleteData)
     }
 
     public required convenience init(from decoder: Swift.Decoder) throws {
@@ -19330,6 +19165,9 @@ extension SSKProtoGroupContextV2 {
         if let _value = groupChange {
             builder.setGroupChange(_value)
         }
+        if let _value = deleteData {
+            builder.setDeleteData(_value)
+        }
         if let _value = unknownFields {
             builder.setUnknownFields(_value)
         }
@@ -19370,6 +19208,17 @@ public class SSKProtoGroupContextV2Builder: NSObject {
 
     public func setGroupChange(_ valueParam: Data) {
         proto.groupChange = valueParam
+    }
+
+    @objc
+    @available(swift, obsoleted: 1.0)
+    public func setDeleteData(_ valueParam: SSKProtoGroupContextV2DeleteData?) {
+        guard let valueParam = valueParam else { return }
+        proto.deleteData = valueParam.proto
+    }
+
+    public func setDeleteData(_ valueParam: SSKProtoGroupContextV2DeleteData) {
+        proto.deleteData = valueParam.proto
     }
 
     public func setUnknownFields(_ unknownFields: SwiftProtobuf.UnknownStorage) {
@@ -19599,18 +19448,6 @@ public class SSKProtoContactDetails: NSObject, Codable, NSSecureCoding {
     }
 
     @objc
-    public var aci: String? {
-        guard hasAci else {
-            return nil
-        }
-        return proto.aci
-    }
-    @objc
-    public var hasAci: Bool {
-        return proto.hasAci
-    }
-
-    @objc
     public var aciBinary: Data? {
         guard hasAciBinary else {
             return nil
@@ -19745,9 +19582,6 @@ extension SSKProtoContactDetails {
         if let _value = contactE164 {
             builder.setContactE164(_value)
         }
-        if let _value = aci {
-            builder.setAci(_value)
-        }
         if let _value = aciBinary {
             builder.setAciBinary(_value)
         }
@@ -19790,17 +19624,6 @@ public class SSKProtoContactDetailsBuilder: NSObject {
 
     public func setContactE164(_ valueParam: String) {
         proto.contactE164 = valueParam
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.aci = valueParam
-    }
-
-    public func setAci(_ valueParam: String) {
-        proto.aci = valueParam
     }
 
     @objc
@@ -21072,18 +20895,6 @@ public class SSKProtoBodyRange: NSObject, Codable, NSSecureCoding {
         return proto.hasLength
     }
 
-    @objc
-    public var mentionAci: String? {
-        guard hasMentionAci else {
-            return nil
-        }
-        return proto.mentionAci
-    }
-    @objc
-    public var hasMentionAci: Bool {
-        return proto.hasMentionAci
-    }
-
     public var style: SSKProtoBodyRangeStyle? {
         guard hasStyle else {
             return nil
@@ -21195,9 +21006,6 @@ extension SSKProtoBodyRange {
         if hasLength {
             builder.setLength(length)
         }
-        if let _value = mentionAci {
-            builder.setMentionAci(_value)
-        }
         if let _value = style {
             builder.setStyle(_value)
         }
@@ -21227,17 +21035,6 @@ public class SSKProtoBodyRangeBuilder: NSObject {
     @objc
     public func setLength(_ valueParam: UInt32) {
         proto.length = valueParam
-    }
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setMentionAci(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.mentionAci = valueParam
-    }
-
-    public func setMentionAci(_ valueParam: String) {
-        proto.mentionAci = valueParam
     }
 
     @objc
@@ -21467,18 +21264,6 @@ public class SSKProtoAddressableMessage: NSObject, Codable, NSSecureCoding {
     fileprivate let proto: SignalServiceProtos_AddressableMessage
 
     @objc
-    public var authorServiceID: String? {
-        guard hasAuthorServiceID else {
-            return nil
-        }
-        return proto.authorServiceID
-    }
-    @objc
-    public var hasAuthorServiceID: Bool {
-        return proto.hasAuthorServiceID
-    }
-
-    @objc
     public var authorE164: String? {
         guard hasAuthorE164 else {
             return nil
@@ -21584,9 +21369,6 @@ extension SSKProtoAddressableMessage {
     @objc
     public func asBuilder() -> SSKProtoAddressableMessageBuilder {
         let builder = SSKProtoAddressableMessageBuilder()
-        if let _value = authorServiceID {
-            builder.setAuthorServiceID(_value)
-        }
         if let _value = authorE164 {
             builder.setAuthorE164(_value)
         }
@@ -21610,17 +21392,6 @@ public class SSKProtoAddressableMessageBuilder: NSObject {
 
     @objc
     fileprivate override init() {}
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setAuthorServiceID(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.authorServiceID = valueParam
-    }
-
-    public func setAuthorServiceID(_ valueParam: String) {
-        proto.authorServiceID = valueParam
-    }
 
     @objc
     @available(swift, obsoleted: 1.0)
@@ -21688,18 +21459,6 @@ extension SSKProtoAddressableMessageBuilder {
 public class SSKProtoConversationIdentifier: NSObject, Codable, NSSecureCoding {
 
     fileprivate let proto: SignalServiceProtos_ConversationIdentifier
-
-    @objc
-    public var threadServiceID: String? {
-        guard hasThreadServiceID else {
-            return nil
-        }
-        return proto.threadServiceID
-    }
-    @objc
-    public var hasThreadServiceID: Bool {
-        return proto.hasThreadServiceID
-    }
 
     @objc
     public var threadGroupID: Data? {
@@ -21810,9 +21569,6 @@ extension SSKProtoConversationIdentifier {
     @objc
     public func asBuilder() -> SSKProtoConversationIdentifierBuilder {
         let builder = SSKProtoConversationIdentifierBuilder()
-        if let _value = threadServiceID {
-            builder.setThreadServiceID(_value)
-        }
         if let _value = threadGroupID {
             builder.setThreadGroupID(_value)
         }
@@ -21836,17 +21592,6 @@ public class SSKProtoConversationIdentifierBuilder: NSObject {
 
     @objc
     fileprivate override init() {}
-
-    @objc
-    @available(swift, obsoleted: 1.0)
-    public func setThreadServiceID(_ valueParam: String?) {
-        guard let valueParam = valueParam else { return }
-        proto.threadServiceID = valueParam
-    }
-
-    public func setThreadServiceID(_ valueParam: String) {
-        proto.threadServiceID = valueParam
-    }
 
     @objc
     @available(swift, obsoleted: 1.0)

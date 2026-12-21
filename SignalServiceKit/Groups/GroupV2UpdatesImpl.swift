@@ -146,10 +146,6 @@ public class GroupV2UpdatesImpl: GroupV2Updates {
             // Groups that can't be deleted should keep their thread.
             return false
         }
-        guard BuildFlags.hardDeleteGroupThreadsDuringRefresh else {
-            Logger.warn("group thread \(groupThread.logString) would be deleted")
-            return false
-        }
         threadDeletionManager.deleteThreads(
             [groupThread],
             sendDeleteForMeSyncMessage: false,
@@ -166,7 +162,7 @@ public class GroupV2UpdatesImpl: GroupV2Updates {
         tx: DBWriteTransaction,
     ) -> Bool {
         let blockingManager = SSKEnvironment.shared.blockingManagerRef
-        let recipientStore = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         let storageServiceManager = SSKEnvironment.shared.storageServiceManagerRef
 
         // Keep the record...
@@ -214,6 +210,7 @@ public class GroupV2UpdatesImpl: GroupV2Updates {
         changeActionsProto: GroupsProtoGroupChangeActions,
         groupSendEndorsementsResponse: GroupSendEndorsementsResponse?,
         downloadedAvatars: GroupAvatarStateMap,
+        receivedDataDeletionRequest: ReceivedGroupDataDeletionRequest?,
         transaction: DBWriteTransaction,
     ) throws -> TSGroupThread {
         guard var groupRecord = GroupStore().fetchGroup(forGroupId: groupId, tx: transaction) else {
@@ -239,6 +236,7 @@ public class GroupV2UpdatesImpl: GroupV2Updates {
             changeActionsProto: changeActionsProto,
             downloadedAvatars: downloadedAvatars,
             options: [],
+            receivedDataDeletionRequest: receivedDataDeletionRequest,
         )
         // The prior method throws if the revisions don't match.
         owsAssertDebug(changedGroupModel.newGroupModel.revision == changedGroupModel.oldGroupModel.revision + 1)
@@ -258,6 +256,7 @@ public class GroupV2UpdatesImpl: GroupV2Updates {
             localDeviceId: localDeviceId,
             spamReportingMetadata: spamReportingMetadata,
             updatedLastVerifiedGroupNameHash: updatedLastVerifiedGroupNameHash,
+            dataDeletionRequest: changedGroupModel.dataDeletionRequest,
             transaction: transaction,
         )
         // The prior method always updates the revision because we've confirmed it's newer.
@@ -319,17 +318,28 @@ public class GroupV2UpdatesImpl: GroupV2Updates {
                 return abs(lastSuccessfulRefreshDate.timeIntervalSinceNow) < refreshFrequency
             }()
 
-            if !options.contains(.leavingGroup) {
-                let databaseStorage = SSKEnvironment.shared.databaseStorageRef
-                try databaseStorage.read { tx in
+            let databaseStorage = SSKEnvironment.shared.databaseStorageRef
+            let shouldRefresh = try databaseStorage.read { tx in
+                if
+                    !options.contains(.leavingGroup),
+                    SSKEnvironment.shared.blockingManagerRef.isGroupIdBlocked(groupId, transaction: tx)
+                {
                     // If we're blocked, it's an immediate error unless we're leaving the group.
-                    if SSKEnvironment.shared.blockingManagerRef.isGroupIdBlocked(groupId, transaction: tx) {
-                        throw GroupsV2Error.groupBlocked
-                    }
+                    throw GroupsV2Error.groupBlocked
                 }
+
+                if
+                    let groupModel = TSGroupThread.fetchThread(forGroupId: groupId, tx: tx)?.groupModel as? TSGroupModelV2,
+                    groupModel.isTerminated,
+                    groupModel.isDeletedTombstone
+                {
+                    return false
+                }
+
+                return true
             }
 
-            if isThrottled {
+            if isThrottled || !shouldRefresh {
                 return
             }
 
@@ -810,7 +820,7 @@ public extension GroupV2UpdatesImpl {
         if
             let changeActionsProto = groupChange.changeActionsProto,
             groupChange.revision == oldGroupModel.revision + 1,
-            !oldGroupModel.isJoinRequestPlaceholder
+            !oldGroupModel.requiresSnapshotForNextUpdate
         {
             logger.info("Applying changeActions.")
 
@@ -820,6 +830,7 @@ public extension GroupV2UpdatesImpl {
                 changeActionsProto: changeActionsProto,
                 downloadedAvatars: groupChange.downloadedAvatars,
                 options: options,
+                receivedDataDeletionRequest: nil,
             )
             newGroupModel = changedGroupModel.newGroupModel
             newDisappearingMessageToken = changedGroupModel.newDisappearingMessageToken
@@ -860,6 +871,7 @@ public extension GroupV2UpdatesImpl {
             localDeviceId: localDeviceId,
             spamReportingMetadata: spamReportingMetadata,
             updatedLastVerifiedGroupNameHash: nil, // Nothing to update.
+            dataDeletionRequest: nil,
             transaction: transaction,
         )
 
@@ -1089,7 +1101,7 @@ extension GroupsV2Error: IsRetryableProvider {
             .cannotBuildGroupChangeProto_conflictingChange,
             .cannotBuildGroupChangeProto_tooManyMembers,
             .localUserIsNotARequestingMember,
-            .cantApplyChangesToPlaceholder,
+            .cantApplyChangesWithoutSnapshot,
             .expiredGroupInviteLink,
             .terminatedGroup,
             .groupBlocked,

@@ -46,6 +46,10 @@ class DeviceTransferStatusViewController: HostingController<TransferWrapperView>
         }
 
         coordinator.onTransferStart = { [weak self] in
+            // Pairing is over once the transfer starts. Stop reacting to peer
+            // updates so a later update doesn't interfere with the transfer.
+            // (e.g. - trigger any UI refresh logic)
+            self?.pairedPeerListenTask.take()?.cancel()
             if let vc = self?.presentedViewController {
                 vc.dismiss(animated: true)
             }
@@ -62,7 +66,8 @@ class DeviceTransferStatusViewController: HostingController<TransferWrapperView>
         }
 
         coordinator.onSuccess = { [weak self] in
-            let sheet = HeroSheetViewController(
+            self?.pairedPeerListenTask.take()?.cancel()
+            let sheet = TransferCompleteSheetViewController(
                 hero: .image(UIImage(named: "transfer_complete")!),
                 title: OWSLocalizedString(
                     "TRANSFER_COMPLETE_SHEET_TITLE",
@@ -73,7 +78,7 @@ class DeviceTransferStatusViewController: HostingController<TransferWrapperView>
                     comment: "Subtitle for bottom sheet shown when device transfer completes on the receiving device.",
                 ),
                 primaryButton: .init(
-                    title: CommonStrings.okayButton,
+                    title: CommonStrings.okButton,
                 ) { _ in
                     Task {
                         SSKEnvironment.shared.notificationPresenterRef.notifyUserToRelaunchAfterTransfer {
@@ -84,8 +89,14 @@ class DeviceTransferStatusViewController: HostingController<TransferWrapperView>
                     self?.dismiss(animated: true)
                 },
             )
+            Logger.info("Presenting transfer complete sheet")
             self?.present(sheet, animated: true)
         }
+    }
+
+    private final class TransferCompleteSheetViewController: HeroSheetViewController {
+        override var canBeDismissed: Bool { false }
+        override var prefersGrabberVisible: Bool { false }
     }
 
     @MainActor

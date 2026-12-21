@@ -3,67 +3,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-import Foundation
 import SignalRingRTC
 import SignalServiceKit
 import SignalUI
-import UIKit
 
-class CreateCallLinkViewController: InteractiveSheetViewController {
-    private lazy var _navigationController = OWSNavigationController()
-    private let _callLinkViewController: CallLinkViewController
-
-    override var interactiveScrollViews: [UIScrollView] { [self._callLinkViewController.tableView] }
-
-    override var sheetBackgroundColor: UIColor { Theme.tableView2PresentedBackgroundColor }
-
-    // MARK: -
-
+final class CreateCallLinkViewController: SheetNavigationController {
     init(callLink: CallLink, adminPasskey: Data, callLinkState: SignalServiceKit.CallLinkState) {
-        self._callLinkViewController = CallLinkViewController.forJustCreated(
+        let callLinkViewController = CallLinkViewController.forJustCreated(
             callLink: callLink,
             adminPasskey: adminPasskey,
             callLinkState: callLinkState,
         )
-        super.init()
-        self.allowsExpansion = false
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-
-        self._navigationController.viewControllers = [self._callLinkViewController]
-        self.addChild(self._navigationController)
-        self._navigationController.didMove(toParent: self)
-        self.contentView.addSubview(self._navigationController.view)
-        self._navigationController.view.autoPinEdgesToSuperviewEdges()
-
-        self._callLinkViewController.navigationItem.rightBarButtonItem = .doneButton(
-            action: { [unowned self] in
-                self._callLinkViewController.persistIfNeeded()
+        super.init(rootViewController: callLinkViewController)
+        callLinkViewController.navigationItem.rightBarButtonItem = .doneButton(
+            action: { [unowned self, unowned callLinkViewController] in
+                callLinkViewController.persistIfNeeded()
                 self.dismiss(animated: true)
             },
         )
     }
 
-    override func viewIsAppearing(_ animated: Bool) {
-        super.viewIsAppearing(animated)
-
-        self.view.layoutIfNeeded()
-        // InteractiveSheetViewController doesn't work with adjustedContentInset.
-        self._callLinkViewController.tableView.contentInsetAdjustmentBehavior = .never
-        self._callLinkViewController.tableView.contentInset = UIEdgeInsets(
-            top: self._navigationController.navigationBar.bounds.size.height,
-            left: 0,
-            bottom: self.view.safeAreaInsets.bottom,
-            right: 0,
-        )
-
-        self.minimizedHeight = (
-            self._callLinkViewController.tableView.contentSize.height
-                + self._callLinkViewController.tableView.contentInset.totalHeight
-                + InteractiveSheetViewController.Constants.handleHeight,
-        )
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 
     // MARK: - Create & Present

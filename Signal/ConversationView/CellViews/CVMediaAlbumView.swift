@@ -29,11 +29,13 @@ class CVMediaAlbumView: ManualStackViewWithLayer {
 
     func configure(
         mediaCache: CVMediaCache,
+        loopingPlaybackState: CVLoopingPlaybackState,
         items: [CVMediaAlbumItem],
         interaction: TSInteraction,
         isBorderless: Bool,
         cellMeasurement: CVCellMeasurement,
         conversationStyle: ConversationStyle,
+        loopingMediaAutoplaySetting: LoopingMediaAutoplay,
     ) {
 
         guard let maxMessageWidth = cellMeasurement.value(key: Self.measurementKey_maxMessageWidth) else {
@@ -58,11 +60,13 @@ class CVMediaAlbumView: ManualStackViewWithLayer {
             )
             return CVMediaView(
                 mediaCache: mediaCache,
-                attachment: item.attachment,
+                loopingPlaybackState: loopingPlaybackState,
+                cvAttachment: item.cvAttachment,
                 interaction: interaction,
                 maxMessageWidth: maxMessageWidth,
                 isBorderless: isBorderless,
                 isLoopingVideo: item.renderingFlag == .shouldLoop,
+                loopingMediaAutoplaySetting: loopingMediaAutoplaySetting,
                 isBroken: item.isBroken,
                 thumbnailQuality: thumbnailQuality,
                 conversationStyle: conversationStyle,
@@ -617,13 +621,13 @@ class CVMediaAlbumView: ManualStackViewWithLayer {
 
 struct CVMediaAlbumItem: Equatable {
 
-    let attachment: CVAttachment
+    let cvAttachment: CVAttachment
 
     /// This property will only be set if the attachment is downloaded and valid.
     let attachmentStream: AttachmentStream?
 
     var renderingFlag: AttachmentReference.RenderingFlag {
-        attachment.attachment.reference.renderingFlag
+        cvAttachment.referencedAttachment.reference.renderingFlag
     }
 
     let hasCaption: Bool
@@ -637,7 +641,7 @@ struct CVMediaAlbumItem: Equatable {
     let threadHasPendingMessageRequest: Bool
 
     static func ==(lhs: CVMediaAlbumItem, rhs: CVMediaAlbumItem) -> Bool {
-        return lhs.attachment == rhs.attachment
+        return lhs.cvAttachment == rhs.cvAttachment
             && lhs.hasCaption == rhs.hasCaption
             && lhs.mediaSize == rhs.mediaSize
             && lhs.isBroken == rhs.isBroken

@@ -99,42 +99,49 @@ class BlockingAnnouncementOnlyView: ConversationBottomPanelView {
         }
 
         let sheet = MessageUserSubsetSheet(addresses: groupAdmins, forceDarkMode: forceDarkMode, groupThread: thread as? TSGroupThread)
-        fromViewController.present(sheet, animated: true)
+        fromViewController.present(sheet.wrappedInSheet(), animated: true)
     }
 }
 
 // MARK: -
 
-class MessageUserSubsetSheet: OWSTableSheetViewController {
+class MessageUserSubsetSheet: NavTableSheetViewController {
+
     private let addresses: [SignalServiceAddress]
-    private let forceDarkMode: Bool
     private let groupThread: TSGroupThread?
 
     init(addresses: [SignalServiceAddress], forceDarkMode: Bool, groupThread: TSGroupThread?) {
         owsAssertDebug(!addresses.isEmpty)
         self.addresses = addresses
-        self.forceDarkMode = forceDarkMode
         self.groupThread = groupThread
 
         super.init()
 
-        tableViewController.forceDarkMode = forceDarkMode
+        if forceDarkMode {
+            overrideUserInterfaceStyle = .dark
+        }
 
-        tableViewController.defaultSeparatorInsetLeading = (
+        defaultSeparatorInsetLeading = (
             OWSTableViewController2.cellHInnerMargin +
                 CGFloat(AvatarBuilder.smallAvatarSizePoints) +
                 ContactCellView.avatarTextHSpacing,
         )
+    }
 
-        tableViewController.tableView.register(
+    override var prefersNavigationBarHidden: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(
             ContactTableViewCell.self,
             forCellReuseIdentifier: ContactTableViewCell.reuseIdentifier,
         )
+        setContents(tableContents())
     }
 
     // MARK: -
 
-    override func tableContents() -> OWSTableContents {
+    private func tableContents() -> OWSTableContents {
         let contents = OWSTableContents()
 
         let section = OWSTableSection()
@@ -160,7 +167,6 @@ class MessageUserSubsetSheet: OWSTableSheetViewController {
                     cell.selectionStyle = .none
 
                     var configuration = ContactCellView.Configuration(address: address, localUserDisplayMode: .asLocalUser)
-                    configuration.forceDarkAppearance = self?.forceDarkMode ?? false
 
                     if
                         let groupThread = self?.groupThread,
@@ -177,10 +183,8 @@ class MessageUserSubsetSheet: OWSTableSheetViewController {
 
                     return cell
                 },
-                actionBlock: { [weak self] in
-                    self?.dismiss(animated: true) {
-                        SignalApp.shared.presentConversationForAddress(address, action: .compose, animated: true)
-                    }
+                actionBlock: {
+                    SignalApp.shared.presentConversationForAddress(address, action: .compose, animated: true)
                 },
             ))
         }

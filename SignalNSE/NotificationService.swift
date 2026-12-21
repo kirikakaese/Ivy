@@ -261,6 +261,8 @@ class NotificationService: UNNotificationServiceExtension {
 
     @MainActor
     private func fetchAndProcessMessages(logger: NSELogger) async -> UNNotificationContent {
+        let databaseStorage = SSKEnvironment.shared.databaseStorageRef
+
         if DependenciesBridge.shared.appExpiry.isExpired(now: Date()) {
             logger.warn("Not processing notifications for expired application.")
             return UNMutableNotificationContent()
@@ -273,6 +275,12 @@ class NotificationService: UNNotificationServiceExtension {
         )
 
         do {
+            let deliveryLoopStore = DeliveryLoopStore(collection: .entireOperation)
+            databaseStorage.write { tx in deliveryLoopStore.incrementCounter(tx: tx) }
+            defer {
+                databaseStorage.write { tx in deliveryLoopStore.resetCounter(tx: tx) }
+            }
+
             try await startProxyIfEnabled(logger: logger)
             defer { SignalProxy.stopRelayServer() }
 
@@ -293,6 +301,12 @@ class NotificationService: UNNotificationServiceExtension {
             return UNMutableNotificationContent()
         } catch {
             logger.warn("\(error)")
+        }
+
+        // If we reach a terminal result (basically we either did what we wanted to
+        // or explicitly chose not to), we don't suspect this is a delivery loop.
+        await databaseStorage.awaitableWrite { tx in
+            DeliveryLoopStore(collection: .messageDelivery).resetCounter(tx: tx)
         }
 
         logger.info("Message fetching & processing completed.")
@@ -318,7 +332,7 @@ class NotificationService: UNNotificationServiceExtension {
         // If we're completing normally, try to update the badge on the app icon.
         let badgeCount: BadgeCount = SSKEnvironment.shared.databaseStorageRef.read { tx in
             return DependenciesBridge.shared.badgeCountFetcher
-                .fetchBadgeCount(tx: tx)
+                .fetchBadgeCount(includingChatFolders: false, tx: tx)
         }
         let content = UNMutableNotificationContent()
         content.badge = NSNumber(value: badgeCount.unreadTotalCount)

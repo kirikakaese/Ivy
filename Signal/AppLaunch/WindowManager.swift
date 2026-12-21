@@ -93,7 +93,7 @@ class WindowManager {
         lazy var callView: UIWindow = {
             let window = newWindow(level: ._callView)
             window.backgroundColor = .Signal.background
-            window.overrideUserInterfaceStyle = .dark
+            window.fixedUserInterfaceStyle = .dark
             window.rootViewController = nil
             return window
         }()
@@ -214,12 +214,10 @@ class WindowManager {
 
     // MARK: Screenshot Blocking
 
-    /// Whether the app's windows are blocked from appearing in screenshots.
-    ///
-    /// Starts out matching the default of the preference that drives it,
-    /// since that isn't readable until the database is — which can be after
-    /// the windows exist.
-    private(set) var blocksScreenshots: Bool = ScreenshotBlockingManager.isAvailable
+    /// Whether the app's windows should be Screenshot Block-ed. Default value
+    /// here used until the app is ready and `ScreenshotBlockingManager` has
+    /// started.
+    private(set) var blocksScreenshots: Bool = ScreenshotBlockingManager.isAvailable(remoteConfig: nil)
 
     private var windowVisibleObserver: NotificationCenter.Observer?
 
@@ -449,7 +447,7 @@ class WindowManager {
 
         // CallViewController only supports portrait for iPhones, but if we're _already_ landscape it won't
         // automatically switch.
-        if !UIDevice.current.isIPad {
+        if !UIDevice.current.isIPad, windows?.root.ignoresSupportedInterfaceOrientations != true {
             UIDevice.current.ows_setOrientation(.portrait)
         }
 
@@ -476,7 +474,7 @@ class WindowManager {
 
         let callNavigationController: UINavigationController = {
             let viewController = WindowRootViewController()
-            viewController.view.backgroundColor = Theme.launchScreenBackgroundColor
+            viewController.view.backgroundColor = .Signal.background
 
             // We don't use OWSNavigationController for the call window, since
             // it adjusts the size of the nav bar to reflect the call window. We

@@ -38,7 +38,6 @@ public enum ThemeIcon: UInt {
     case chatSettingsMessageSound
     case chatSettingsBlock
     case chatSettingsMute
-    case chatSettingsMentions
     case contactInfoSafetyNumber
     case contactInfoUserInContacts
     case contactInfoAddToContacts
@@ -118,6 +117,7 @@ public enum ThemeIcon: UInt {
     case contextMenuSave
     case contextMenuDelete
     case contextMenuReply
+    case contextMenuReplyPrivately
     case contextMenuInfo
     case contextMenuCopy
     case contextMenuShare
@@ -186,6 +186,9 @@ public enum ThemeIcon: UInt {
     case memberLabel
 
     case stickerPack
+
+    case favorite
+    case favoriteSlash
 }
 
 // MARK: -
@@ -270,8 +273,6 @@ public extension Theme {
             return "block"
         case .chatSettingsMute:
             return "bell-slash"
-        case .chatSettingsMentions:
-            return "at"
         case .contactInfoSafetyNumber:
             return "safety-number"
         case .contactInfoUserInContacts:
@@ -431,6 +432,8 @@ public extension Theme {
             return "trash-light"
         case .contextMenuReply:
             return "reply-light"
+        case .contextMenuReplyPrivately:
+            return "person-reply-light"
         case .contextMenuInfo:
             return "info-light"
         case .contextMenuCopy:
@@ -547,6 +550,10 @@ public extension Theme {
             return "tag"
         case .stickerPack:
             return "stickerpack"
+        case .favorite:
+            return "favorite"
+        case .favoriteSlash:
+            return "favorite-slash"
         }
     }
 }

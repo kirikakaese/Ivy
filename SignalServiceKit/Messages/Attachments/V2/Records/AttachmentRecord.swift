@@ -44,13 +44,14 @@ extension Attachment {
         var lastThumbnailDownloadAttemptTimestamp: UInt64?
         let localRelativeFilePath: String?
         let localRelativeFilePathThumbnail: String?
-        let cachedMediaHeightPixels: UInt32?
-        let cachedMediaWidthPixels: UInt32?
-        let cachedVideoDurationSeconds: Double?
+        let mediaHeightPixels: UInt32?
+        let mediaWidthPixels: UInt32?
+        let videoDurationSeconds: Double?
+        let videoStillFrameRelativeFilePath: String?
+        let videoIsFastStartMp4: Bool
         let audioDurationSeconds: Double?
         let audioWaveformRelativeFilePath: String?
         let audioWaveformSamples: Data?
-        let videoStillFrameRelativeFilePath: String?
         let originalAttachmentIdForQuotedReply: Int64?
         let mediaTierIncrementalMac: Data?
         let mediaTierIncrementalMacChunkSize: UInt32?
@@ -111,13 +112,14 @@ extension Attachment {
             case lastThumbnailDownloadAttemptTimestamp
             case localRelativeFilePath
             case localRelativeFilePathThumbnail
-            case cachedMediaHeightPixels
-            case cachedMediaWidthPixels
-            case cachedVideoDurationSeconds
+            case mediaHeightPixels = "cachedMediaHeightPixels"
+            case mediaWidthPixels = "cachedMediaWidthPixels"
+            case videoDurationSeconds = "cachedVideoDurationSeconds"
+            case videoStillFrameRelativeFilePath
+            case videoIsFastStartMp4
             case audioDurationSeconds = "cachedAudioDurationSeconds"
             case audioWaveformRelativeFilePath
             case audioWaveformSamples
-            case videoStillFrameRelativeFilePath
             case originalAttachmentIdForQuotedReply
             case mediaTierIncrementalMac
             case mediaTierIncrementalMacChunkSize
@@ -194,12 +196,7 @@ extension Attachment {
             self._latestTransitUploadTimestamp = DBUInt64Optional(wrappedValue: latestTransitTierInfo?.uploadTimestamp)
             self.latestTransitEncryptionKey = latestTransitTierInfo?.encryptionKey
             self.latestTransitUnencryptedByteCount = latestTransitTierInfo?.unencryptedByteCount
-            switch latestTransitTierInfo?.integrityCheck {
-            case .ciphertextDigest(let data):
-                self.latestTransitCiphertextDigest = data
-            case nil, .plaintextHash:
-                self.latestTransitCiphertextDigest = nil
-            }
+            self.latestTransitCiphertextDigest = latestTransitTierInfo?.ciphertextDigest
             self.latestTransitTierIncrementalMac = latestTransitTierInfo?.incrementalMacInfo?.mac
             self.latestTransitTierIncrementalMacChunkSize = latestTransitTierInfo?.incrementalMacInfo?.chunkSize
             self._latestTransitLastDownloadAttemptTimestamp = DBUInt64Optional(wrappedValue: latestTransitTierInfo?.lastDownloadAttemptTimestamp)
@@ -208,12 +205,7 @@ extension Attachment {
             self.originalTransitCdnKey = originalTransitTierInfo?.cdnKey
             self._originalTransitUploadTimestamp = DBUInt64Optional(wrappedValue: originalTransitTierInfo?.uploadTimestamp)
             self.originalTransitUnencryptedByteCount = originalTransitTierInfo?.unencryptedByteCount
-            switch originalTransitTierInfo?.integrityCheck {
-            case .ciphertextDigest(let data):
-                self.originalTransitCiphertextDigest = data
-            case nil, .plaintextHash:
-                self.originalTransitCiphertextDigest = nil
-            }
+            self.originalTransitCiphertextDigest = originalTransitTierInfo?.ciphertextDigest
             self.originalTransitTierIncrementalMac = originalTransitTierInfo?.incrementalMacInfo?.mac
             self.originalTransitTierIncrementalMacChunkSize = originalTransitTierInfo?.incrementalMacInfo?.chunkSize
 
@@ -232,13 +224,14 @@ extension Attachment {
             self.originalAttachmentIdForQuotedReply = originalAttachmentIdForQuotedReply
             self._lastFullscreenViewTimestamp = DBUInt64Optional(wrappedValue: lastFullscreenViewTimestamp)
 
-            self.cachedMediaHeightPixels = streamInfo?.cachedMediaSizePixels.flatMap { UInt32(exactly: $0.height.rounded()) }
-            self.cachedMediaWidthPixels = streamInfo?.cachedMediaSizePixels.flatMap { UInt32(exactly: $0.width.rounded()) }
-            self.cachedVideoDurationSeconds = streamInfo?.cachedVideoDuration
+            self.mediaHeightPixels = streamInfo?.mediaSizePixels.flatMap { UInt32(exactly: $0.height.rounded()) }
+            self.mediaWidthPixels = streamInfo?.mediaSizePixels.flatMap { UInt32(exactly: $0.width.rounded()) }
+            self.videoDurationSeconds = streamInfo?.videoDuration
+            self.videoStillFrameRelativeFilePath = streamInfo?.videoStillFrameRelativeFilePath
+            self.videoIsFastStartMp4 = streamInfo?.videoIsFastStartMp4 ?? false
             self.audioDurationSeconds = audioDetails?.duration
             self.audioWaveformRelativeFilePath = audioDetails?.waveformRelativeFilePath
             self.audioWaveformSamples = audioDetails?.waveform?.waveformData
-            self.videoStillFrameRelativeFilePath = streamInfo?.cachedVideoStillFrameRelativeFilePath
         }
 
         // MARK: -
@@ -262,8 +255,7 @@ extension Attachment {
                 streamInfo: nil,
                 audioDetails: audioDetails,
                 latestTransitTierInfo: latestTransitTierInfo,
-                originalTransitTierInfo: latestTransitTierInfo.encryptionKey == encryptionKey
-                    ? latestTransitTierInfo : nil,
+                originalTransitTierInfo: nil,
                 mediaTierInfo: nil,
                 thumbnailMediaTierInfo: nil,
                 originalAttachmentIdForQuotedReply: nil,
@@ -321,8 +313,7 @@ extension Attachment {
                 streamInfo: nil,
                 audioDetails: audioDetails,
                 latestTransitTierInfo: latestTransitTierInfo,
-                originalTransitTierInfo: latestTransitTierInfo?.encryptionKey == encryptionKey
-                    ? latestTransitTierInfo : nil,
+                originalTransitTierInfo: nil,
                 mediaTierInfo: mediaTierInfo,
                 thumbnailMediaTierInfo: thumbnailMediaTierInfo,
                 originalAttachmentIdForQuotedReply: nil,
@@ -376,8 +367,7 @@ extension Attachment {
                 streamInfo: nil,
                 audioDetails: nil,
                 latestTransitTierInfo: thumbnailTransitTierInfo,
-                originalTransitTierInfo: thumbnailTransitTierInfo?.encryptionKey == thumbnailEncryptionKey
-                    ? thumbnailTransitTierInfo : nil,
+                originalTransitTierInfo: nil,
                 mediaTierInfo: nil,
                 thumbnailMediaTierInfo: nil,
                 originalAttachmentIdForQuotedReply: originalAttachment.id,

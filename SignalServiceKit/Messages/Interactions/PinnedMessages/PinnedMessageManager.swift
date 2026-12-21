@@ -16,7 +16,7 @@ public class PinnedMessageManager {
     private let disappearingMessagesConfigurationStore: DisappearingMessagesConfigurationStore
     private let accountManager: TSAccountManager
     private let interactionStore: InteractionStore
-    private let keyValueStore: NewKeyValueStore
+    private let keyValueStore: KeyValueStore
     private let db: DB
     private let threadStore: ThreadStore
     private let dateProvider: DateProvider
@@ -40,7 +40,7 @@ public class PinnedMessageManager {
         self.accountManager = accountManager
         self.db = db
         self.threadStore = threadStore
-        self.keyValueStore = NewKeyValueStore(collection: "PinnedMessage")
+        self.keyValueStore = KeyValueStore(collection: "PinnedMessage")
         self.dateProvider = dateProvider
         self.expirationJob = expirationJob
     }
@@ -67,7 +67,7 @@ public class PinnedMessageManager {
     private func validateInputsForPinMessage(
         pinMessageProto: SSKProtoDataMessagePinMessage,
     ) throws {
-        guard SDS.fitsInInt64(pinMessageProto.targetSentTimestamp) else {
+        guard Timestamp.isValid(pinMessageProto.targetSentTimestamp) else {
             throw OWSAssertionError("Invalid timestamp.")
         }
 
@@ -190,7 +190,7 @@ public class PinnedMessageManager {
         threadUniqueId: String,
         transaction: DBWriteTransaction,
     ) throws -> TSInteraction {
-        guard SDS.fitsInInt64(unpinMessageProto.targetSentTimestamp) else {
+        guard Timestamp.isValid(unpinMessageProto.targetSentTimestamp) else {
             throw OWSAssertionError("Invalid timestamp.")
         }
 

@@ -221,11 +221,6 @@ open class ConversationPickerViewController: OWSTableViewController2 {
 
     // MARK: -
 
-    override open func themeDidChange() {
-        super.themeDidChange()
-        updateTableContents(shouldReload: false)
-    }
-
     override open func bottomFooter() -> UIView? { footerView }
 
     /// Manually observe `UITraitCollection` changes to manage `Theme`. This is
@@ -569,6 +564,7 @@ open class ConversationPickerViewController: OWSTableViewController2 {
         do {
             let section = OWSTableSection()
             if StoryManager.areStoriesEnabled, sectionOptions.contains(.stories), !conversationCollection.storyConversations.isEmpty {
+                section.headerViewEdgesRespectingLayoutMargins = [.leading]
                 section.customHeaderView = NewStoryHeaderView(
                     title: Strings.storiesSection,
                     showsNewStoryButton: !conversationCollection.isSearchResults,
@@ -709,7 +705,7 @@ open class ConversationPickerViewController: OWSTableViewController2 {
             let secondMediaPreview = makeMediaPreview(secondAttachment)
         {
             let mediaPreviewBorder = UIView()
-            mediaPreviewBorder.backgroundColor = self.tableBackgroundColor
+            mediaPreviewBorder.backgroundColor = OWSTableViewController2.tableBackgroundColor
             mediaPreviewBorder.layer.masksToBounds = true
             mediaPreviewBorder.layer.cornerRadius = mediaPreview.layer.cornerRadius
             container.insertSubview(mediaPreviewBorder, belowSubview: mediaPreview)
@@ -754,15 +750,13 @@ open class ConversationPickerViewController: OWSTableViewController2 {
         to section: OWSTableSection,
     ) -> UIView {
         let container = UIView()
-        container.preservesSuperviewLayoutMargins = true
-
         container.addSubview(previewView)
-        previewView.autoPinEdge(toSuperviewEdge: .top, withInset: 3)
-        previewView.autoPinEdge(toSuperviewEdge: .bottom, withInset: 3)
+        previewView.autoPinEdge(toSuperviewEdge: .top, withInset: 4)
+        previewView.autoPinEdge(toSuperviewEdge: .bottom, withInset: 4)
         previewView.autoHCenterInSuperview()
         previewView.autoSetDimensions(to: Self.mediaPreviewSize)
-
         section.customHeaderView = container
+        section.headerViewEdgesRespectingLayoutMargins = []
         return container
     }
 
@@ -811,12 +805,12 @@ open class ConversationPickerViewController: OWSTableViewController2 {
                         icon: .groupInfoShowAllMembers,
                         iconSize: AvatarBuilder.smallAvatarSizePoints,
                         innerIconSize: 20,
-                        iconTintColor: Theme.primaryTextColor,
+                        iconTintColor: .Signal.label,
                     )
 
                     let rowLabel = UILabel()
                     rowLabel.text = CommonStrings.seeAllButton
-                    rowLabel.textColor = Theme.primaryTextColor
+                    rowLabel.textColor = .Signal.label
                     rowLabel.font = OWSTableItem.primaryLabelFont
                     rowLabel.lineBreakMode = .byTruncatingTail
 
@@ -995,7 +989,7 @@ open class ConversationPickerViewController: OWSTableViewController2 {
                 storyConversationItem.isMyStory,
                 SSKEnvironment.shared.databaseStorageRef.read(block: { !StoryManager.hasSetMyStoriesPrivacy(transaction: $0) })
             {
-                // Show first time story privacy settings if selecting my story and settings have'nt been
+                // Show first time story privacy settings if selecting my story and settings haven't been
                 // changed before.
 
                 // Reload the row when we show the sheet, and when it goes away, so we reflect changes.
@@ -1008,7 +1002,7 @@ open class ConversationPickerViewController: OWSTableViewController2 {
                     }
                 }
                 let sheetController = MyStorySettingsSheetViewController(willDisappear: reloadRowBlock)
-                self.present(sheetController, animated: true, completion: reloadRowBlock)
+                self.present(sheetController.wrappedInSheet(), animated: true, completion: reloadRowBlock)
             } else {
                 selection.add(conversation)
             }

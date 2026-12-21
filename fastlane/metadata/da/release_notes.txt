@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal er nu optimeret til iPhone Duo, så du kan nøjes med at installere én opdatering for at være klar til to skærme. Der kommer også flere forbedringer fremover.
+=======
+• Klistermærketastaturet har aldrig været bedre! Med den nye søgefunktion finder du nemt det helt rigtige klistermærke til enhver situation. Nogle klistrer måske lidt længere end andre!
+• Opdateringen udfolder også flere forbedringer af brugerfladen på iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

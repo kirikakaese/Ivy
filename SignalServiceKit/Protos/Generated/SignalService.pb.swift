@@ -55,15 +55,6 @@ nonisolated struct SignalServiceProtos_Envelope: Sendable {
   /// Clears the value of `sourceDevice`. Subsequent reads from it will return its default value.
   mutating func clearSourceDevice() {self._sourceDevice = nil}
 
-  var destinationServiceID: String {
-    get {_destinationServiceID ?? String()}
-    set {_destinationServiceID = newValue}
-  }
-  /// Returns true if `destinationServiceID` has been explicitly set.
-  var hasDestinationServiceID: Bool {self._destinationServiceID != nil}
-  /// Clears the value of `destinationServiceID`. Subsequent reads from it will return its default value.
-  mutating func clearDestinationServiceID() {self._destinationServiceID = nil}
-
   /// @required
   var timestamp: UInt64 {
     get {_timestamp ?? 0}
@@ -85,16 +76,6 @@ nonisolated struct SignalServiceProtos_Envelope: Sendable {
   mutating func clearContent() {self._content = nil}
 
   /// We may eventually want to make this required.
-  var serverGuid: String {
-    get {_serverGuid ?? String()}
-    set {_serverGuid = newValue}
-  }
-  /// Returns true if `serverGuid` has been explicitly set.
-  var hasServerGuid: Bool {self._serverGuid != nil}
-  /// Clears the value of `serverGuid`. Subsequent reads from it will return its default value.
-  mutating func clearServerGuid() {self._serverGuid = nil}
-
-  /// We may eventually want to make this required.
   var serverTimestamp: UInt64 {
     get {_serverTimestamp ?? 0}
     set {_serverTimestamp = newValue}
@@ -103,15 +84,6 @@ nonisolated struct SignalServiceProtos_Envelope: Sendable {
   var hasServerTimestamp: Bool {self._serverTimestamp != nil}
   /// Clears the value of `serverTimestamp`. Subsequent reads from it will return its default value.
   mutating func clearServerTimestamp() {self._serverTimestamp = nil}
-
-  var sourceServiceID: String {
-    get {_sourceServiceID ?? String()}
-    set {_sourceServiceID = newValue}
-  }
-  /// Returns true if `sourceServiceID` has been explicitly set.
-  var hasSourceServiceID: Bool {self._sourceServiceID != nil}
-  /// Clears the value of `sourceServiceID`. Subsequent reads from it will return its default value.
-  mutating func clearSourceServiceID() {self._sourceServiceID = nil}
 
   /// indicates that the content is considered timely by the sender; defaults to true so senders have to opt-out to say something isn't time critical
   var urgent: Bool {
@@ -122,17 +94,6 @@ nonisolated struct SignalServiceProtos_Envelope: Sendable {
   var hasUrgent: Bool {self._urgent != nil}
   /// Clears the value of `urgent`. Subsequent reads from it will return its default value.
   mutating func clearUrgent() {self._urgent = nil}
-
-  /// On change-number sync messages delivered to linked devices, this will
-  /// contain the account's new PNI.
-  var updatedPni: String {
-    get {_updatedPni ?? String()}
-    set {_updatedPni = newValue}
-  }
-  /// Returns true if `updatedPni` has been explicitly set.
-  var hasUpdatedPni: Bool {self._updatedPni != nil}
-  /// Clears the value of `updatedPni`. Subsequent reads from it will return its default value.
-  mutating func clearUpdatedPni() {self._updatedPni = nil}
 
   var story: Bool {
     get {_story ?? false}
@@ -212,14 +173,10 @@ nonisolated struct SignalServiceProtos_Envelope: Sendable {
 
   fileprivate var _type: SignalServiceProtos_Envelope.TypeEnum? = nil
   fileprivate var _sourceDevice: UInt32? = nil
-  fileprivate var _destinationServiceID: String? = nil
   fileprivate var _timestamp: UInt64? = nil
   fileprivate var _content: Data? = nil
-  fileprivate var _serverGuid: String? = nil
   fileprivate var _serverTimestamp: UInt64? = nil
-  fileprivate var _sourceServiceID: String? = nil
   fileprivate var _urgent: Bool? = nil
-  fileprivate var _updatedPni: String? = nil
   fileprivate var _story: Bool? = nil
   fileprivate var _spamReportingToken: Data? = nil
   fileprivate var _sourceServiceIDBinary: Data? = nil
@@ -1263,15 +1220,6 @@ nonisolated struct SignalServiceProtos_DataMessage: @unchecked Sendable {
     /// Clears the value of `id`. Subsequent reads from it will return its default value.
     mutating func clearID() {self._id = nil}
 
-    var authorAci: String {
-      get {_authorAci ?? String()}
-      set {_authorAci = newValue}
-    }
-    /// Returns true if `authorAci` has been explicitly set.
-    var hasAuthorAci: Bool {self._authorAci != nil}
-    /// Clears the value of `authorAci`. Subsequent reads from it will return its default value.
-    mutating func clearAuthorAci() {self._authorAci = nil}
-
     var text: String {
       get {_text ?? String()}
       set {_text = newValue}
@@ -1303,6 +1251,17 @@ nonisolated struct SignalServiceProtos_DataMessage: @unchecked Sendable {
     var hasAuthorAciBinary: Bool {self._authorAciBinary != nil}
     /// Clears the value of `authorAciBinary`. Subsequent reads from it will return its default value.
     mutating func clearAuthorAciBinary() {self._authorAciBinary = nil}
+
+    /// Set when you're quoting a message from a different group (i.e. private reply).
+    /// If unset, it is assumed that the message exists in the same thread that message was sent to.
+    var groupID: Data {
+      get {_groupID ?? Data()}
+      set {_groupID = newValue}
+    }
+    /// Returns true if `groupID` has been explicitly set.
+    var hasGroupID: Bool {self._groupID != nil}
+    /// Clears the value of `groupID`. Subsequent reads from it will return its default value.
+    mutating func clearGroupID() {self._groupID = nil}
 
     var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1360,10 +1319,10 @@ nonisolated struct SignalServiceProtos_DataMessage: @unchecked Sendable {
     init() {}
 
     fileprivate var _id: UInt64? = nil
-    fileprivate var _authorAci: String? = nil
     fileprivate var _text: String? = nil
     fileprivate var _type: SignalServiceProtos_DataMessage.Quote.TypeEnum? = nil
     fileprivate var _authorAciBinary: Data? = nil
+    fileprivate var _groupID: Data? = nil
   }
 
   nonisolated struct Contact: Sendable {
@@ -1885,15 +1844,6 @@ nonisolated struct SignalServiceProtos_DataMessage: @unchecked Sendable {
     /// Clears the value of `remove`. Subsequent reads from it will return its default value.
     mutating func clearRemove() {self._remove = nil}
 
-    var targetAuthorAci: String {
-      get {_targetAuthorAci ?? String()}
-      set {_targetAuthorAci = newValue}
-    }
-    /// Returns true if `targetAuthorAci` has been explicitly set.
-    var hasTargetAuthorAci: Bool {self._targetAuthorAci != nil}
-    /// Clears the value of `targetAuthorAci`. Subsequent reads from it will return its default value.
-    mutating func clearTargetAuthorAci() {self._targetAuthorAci = nil}
-
     /// @required
     var timestamp: UInt64 {
       get {_timestamp ?? 0}
@@ -1920,7 +1870,6 @@ nonisolated struct SignalServiceProtos_DataMessage: @unchecked Sendable {
 
     fileprivate var _emoji: String? = nil
     fileprivate var _remove: Bool? = nil
-    fileprivate var _targetAuthorAci: String? = nil
     fileprivate var _timestamp: UInt64? = nil
     fileprivate var _targetAuthorAciBinary: Data? = nil
   }
@@ -2137,15 +2086,6 @@ nonisolated struct SignalServiceProtos_DataMessage: @unchecked Sendable {
     // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
     // methods supported on all messages.
 
-    var authorAci: String {
-      get {_authorAci ?? String()}
-      set {_authorAci = newValue}
-    }
-    /// Returns true if `authorAci` has been explicitly set.
-    var hasAuthorAci: Bool {self._authorAci != nil}
-    /// Clears the value of `authorAci`. Subsequent reads from it will return its default value.
-    mutating func clearAuthorAci() {self._authorAci = nil}
-
     var sentTimestamp: UInt64 {
       get {_sentTimestamp ?? 0}
       set {_sentTimestamp = newValue}
@@ -2169,7 +2109,6 @@ nonisolated struct SignalServiceProtos_DataMessage: @unchecked Sendable {
 
     init() {}
 
-    fileprivate var _authorAci: String? = nil
     fileprivate var _sentTimestamp: UInt64? = nil
     fileprivate var _authorAciBinary: Data? = nil
   }
@@ -2475,15 +2414,6 @@ nonisolated struct SignalServiceProtos_Verified: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  var destinationAci: String {
-    get {_destinationAci ?? String()}
-    set {_destinationAci = newValue}
-  }
-  /// Returns true if `destinationAci` has been explicitly set.
-  var hasDestinationAci: Bool {self._destinationAci != nil}
-  /// Clears the value of `destinationAci`. Subsequent reads from it will return its default value.
-  mutating func clearDestinationAci() {self._destinationAci = nil}
-
   var identityKey: Data {
     get {_identityKey ?? Data()}
     set {_identityKey = newValue}
@@ -2536,7 +2466,6 @@ nonisolated struct SignalServiceProtos_Verified: Sendable {
 
   init() {}
 
-  fileprivate var _destinationAci: String? = nil
   fileprivate var _identityKey: Data? = nil
   fileprivate var _state: SignalServiceProtos_Verified.State? = nil
   fileprivate var _nullMessage: Data? = nil
@@ -2768,15 +2697,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
     /// Clears the value of `destinationE164`. Subsequent reads from it will return its default value.
     mutating func clearDestinationE164() {self._destinationE164 = nil}
 
-    var destinationServiceID: String {
-      get {_destinationServiceID ?? String()}
-      set {_destinationServiceID = newValue}
-    }
-    /// Returns true if `destinationServiceID` has been explicitly set.
-    var hasDestinationServiceID: Bool {self._destinationServiceID != nil}
-    /// Clears the value of `destinationServiceID`. Subsequent reads from it will return its default value.
-    mutating func clearDestinationServiceID() {self._destinationServiceID = nil}
-
     var timestamp: UInt64 {
       get {_timestamp ?? 0}
       set {_timestamp = newValue}
@@ -2852,15 +2772,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
       // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
       // methods supported on all messages.
 
-      var destinationServiceID: String {
-        get {_destinationServiceID ?? String()}
-        set {_destinationServiceID = newValue}
-      }
-      /// Returns true if `destinationServiceID` has been explicitly set.
-      var hasDestinationServiceID: Bool {self._destinationServiceID != nil}
-      /// Clears the value of `destinationServiceID`. Subsequent reads from it will return its default value.
-      mutating func clearDestinationServiceID() {self._destinationServiceID = nil}
-
       var unidentified: Bool {
         get {_unidentified ?? false}
         set {_unidentified = newValue}
@@ -2884,7 +2795,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
 
       init() {}
 
-      fileprivate var _destinationServiceID: String? = nil
       fileprivate var _unidentified: Bool? = nil
       fileprivate var _destinationServiceIDBinary: Data? = nil
     }
@@ -2893,15 +2803,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
       // SwiftProtobuf.Message conformance is added in an extension below. See the
       // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
       // methods supported on all messages.
-
-      var destinationServiceID: String {
-        get {_destinationServiceID ?? String()}
-        set {_destinationServiceID = newValue}
-      }
-      /// Returns true if `destinationServiceID` has been explicitly set.
-      var hasDestinationServiceID: Bool {self._destinationServiceID != nil}
-      /// Clears the value of `destinationServiceID`. Subsequent reads from it will return its default value.
-      mutating func clearDestinationServiceID() {self._destinationServiceID = nil}
 
       var distributionListIds: [String] = []
 
@@ -2928,7 +2829,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
 
       init() {}
 
-      fileprivate var _destinationServiceID: String? = nil
       fileprivate var _isAllowedToReply: Bool? = nil
       fileprivate var _destinationServiceIDBinary: Data? = nil
     }
@@ -2936,7 +2836,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
     init() {}
 
     fileprivate var _destinationE164: String? = nil
-    fileprivate var _destinationServiceID: String? = nil
     fileprivate var _timestamp: UInt64? = nil
     fileprivate var _message: SignalServiceProtos_DataMessage? = nil
     fileprivate var _expirationStartTimestamp: UInt64? = nil
@@ -2986,8 +2885,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
 
     /// deprecated: this field will be removed in a future release.
     var numbers: [String] = []
-
-    var acis: [String] = []
 
     /// deprecated: this field will be removed in a future release.
     var groupIds: [Data] = []
@@ -3139,15 +3036,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
     // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
     // methods supported on all messages.
 
-    var senderAci: String {
-      get {_senderAci ?? String()}
-      set {_senderAci = newValue}
-    }
-    /// Returns true if `senderAci` has been explicitly set.
-    var hasSenderAci: Bool {self._senderAci != nil}
-    /// Clears the value of `senderAci`. Subsequent reads from it will return its default value.
-    mutating func clearSenderAci() {self._senderAci = nil}
-
     /// @required
     var timestamp: UInt64 {
       get {_timestamp ?? 0}
@@ -3172,7 +3060,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
 
     init() {}
 
-    fileprivate var _senderAci: String? = nil
     fileprivate var _timestamp: UInt64? = nil
     fileprivate var _senderAciBinary: Data? = nil
   }
@@ -3182,15 +3069,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
     // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
     // methods supported on all messages.
 
-    var senderAci: String {
-      get {_senderAci ?? String()}
-      set {_senderAci = newValue}
-    }
-    /// Returns true if `senderAci` has been explicitly set.
-    var hasSenderAci: Bool {self._senderAci != nil}
-    /// Clears the value of `senderAci`. Subsequent reads from it will return its default value.
-    mutating func clearSenderAci() {self._senderAci = nil}
-
     /// @required
     var timestamp: UInt64 {
       get {_timestamp ?? 0}
@@ -3215,7 +3093,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
 
     init() {}
 
-    fileprivate var _senderAci: String? = nil
     fileprivate var _timestamp: UInt64? = nil
     fileprivate var _senderAciBinary: Data? = nil
   }
@@ -3339,15 +3216,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
     // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
     // methods supported on all messages.
 
-    var senderAci: String {
-      get {_senderAci ?? String()}
-      set {_senderAci = newValue}
-    }
-    /// Returns true if `senderAci` has been explicitly set.
-    var hasSenderAci: Bool {self._senderAci != nil}
-    /// Clears the value of `senderAci`. Subsequent reads from it will return its default value.
-    mutating func clearSenderAci() {self._senderAci = nil}
-
     /// @required
     var timestamp: UInt64 {
       get {_timestamp ?? 0}
@@ -3372,7 +3240,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
 
     init() {}
 
-    fileprivate var _senderAci: String? = nil
     fileprivate var _timestamp: UInt64? = nil
     fileprivate var _senderAciBinary: Data? = nil
   }
@@ -3446,15 +3313,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
     // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
     // methods supported on all messages.
 
-    var threadAci: String {
-      get {_threadAci ?? String()}
-      set {_threadAci = newValue}
-    }
-    /// Returns true if `threadAci` has been explicitly set.
-    var hasThreadAci: Bool {self._threadAci != nil}
-    /// Clears the value of `threadAci`. Subsequent reads from it will return its default value.
-    mutating func clearThreadAci() {self._threadAci = nil}
-
     var groupID: Data {
       get {_groupID ?? Data()}
       set {_groupID = newValue}
@@ -3502,7 +3360,6 @@ nonisolated struct SignalServiceProtos_SyncMessage: @unchecked Sendable {
 
     init() {}
 
-    fileprivate var _threadAci: String? = nil
     fileprivate var _groupID: Data? = nil
     fileprivate var _type: SignalServiceProtos_SyncMessage.MessageRequestResponse.TypeEnum? = nil
     fileprivate var _threadAciBinary: Data? = nil
@@ -4361,6 +4218,24 @@ nonisolated struct SignalServiceProtos_AttachmentPointer: @unchecked Sendable {
   /// Clears the value of `digest`. Subsequent reads from it will return its default value.
   mutating func clearDigest() {_uniqueStorage()._digest = nil}
 
+  var incrementalMac: Data {
+    get {_storage._incrementalMac ?? Data()}
+    set {_uniqueStorage()._incrementalMac = newValue}
+  }
+  /// Returns true if `incrementalMac` has been explicitly set.
+  var hasIncrementalMac: Bool {_storage._incrementalMac != nil}
+  /// Clears the value of `incrementalMac`. Subsequent reads from it will return its default value.
+  mutating func clearIncrementalMac() {_uniqueStorage()._incrementalMac = nil}
+
+  var chunkSize: UInt32 {
+    get {_storage._chunkSize ?? 0}
+    set {_uniqueStorage()._chunkSize = newValue}
+  }
+  /// Returns true if `chunkSize` has been explicitly set.
+  var hasChunkSize: Bool {_storage._chunkSize != nil}
+  /// Clears the value of `chunkSize`. Subsequent reads from it will return its default value.
+  mutating func clearChunkSize() {_uniqueStorage()._chunkSize = nil}
+
   var fileName: String {
     get {_storage._fileName ?? String()}
     set {_uniqueStorage()._fileName = newValue}
@@ -4504,13 +4379,48 @@ nonisolated struct SignalServiceProtos_GroupContextV2: Sendable {
   /// Clears the value of `groupChange`. Subsequent reads from it will return its default value.
   mutating func clearGroupChange() {self._groupChange = nil}
 
+  var deleteData: SignalServiceProtos_GroupContextV2.DeleteData {
+    get {_deleteData ?? SignalServiceProtos_GroupContextV2.DeleteData()}
+    set {_deleteData = newValue}
+  }
+  /// Returns true if `deleteData` has been explicitly set.
+  var hasDeleteData: Bool {self._deleteData != nil}
+  /// Clears the value of `deleteData`. Subsequent reads from it will return its default value.
+  mutating func clearDeleteData() {self._deleteData = nil}
+
   var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  nonisolated struct DeleteData: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    /// ACIs that are removed via groupChange and should delete data
+    var memberAcis: [Data] = []
+
+    /// If change includes a terminate action, should delete data
+    var terminate: Bool {
+      get {_terminate ?? false}
+      set {_terminate = newValue}
+    }
+    /// Returns true if `terminate` has been explicitly set.
+    var hasTerminate: Bool {self._terminate != nil}
+    /// Clears the value of `terminate`. Subsequent reads from it will return its default value.
+    mutating func clearTerminate() {self._terminate = nil}
+
+    var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    init() {}
+
+    fileprivate var _terminate: Bool? = nil
+  }
 
   init() {}
 
   fileprivate var _masterKey: Data? = nil
   fileprivate var _revision: UInt32? = nil
   fileprivate var _groupChange: Data? = nil
+  fileprivate var _deleteData: SignalServiceProtos_GroupContextV2.DeleteData? = nil
 }
 
 nonisolated struct SignalServiceProtos_ContactDetails: Sendable {
@@ -4526,15 +4436,6 @@ nonisolated struct SignalServiceProtos_ContactDetails: Sendable {
   var hasContactE164: Bool {self._contactE164 != nil}
   /// Clears the value of `contactE164`. Subsequent reads from it will return its default value.
   mutating func clearContactE164() {self._contactE164 = nil}
-
-  var aci: String {
-    get {_aci ?? String()}
-    set {_aci = newValue}
-  }
-  /// Returns true if `aci` has been explicitly set.
-  var hasAci: Bool {self._aci != nil}
-  /// Clears the value of `aci`. Subsequent reads from it will return its default value.
-  mutating func clearAci() {self._aci = nil}
 
   /// 16-byte UUID
   var aciBinary: Data {
@@ -4627,7 +4528,6 @@ nonisolated struct SignalServiceProtos_ContactDetails: Sendable {
   init() {}
 
   fileprivate var _contactE164: String? = nil
-  fileprivate var _aci: String? = nil
   fileprivate var _aciBinary: Data? = nil
   fileprivate var _name: String? = nil
   fileprivate var _avatar: SignalServiceProtos_ContactDetails.Avatar? = nil
@@ -4878,15 +4778,6 @@ nonisolated struct SignalServiceProtos_BodyRange: Sendable {
   /// to objc representation
   ///
   /// oneof associatedValue {
-  var mentionAci: String {
-    get {_mentionAci ?? String()}
-    set {_mentionAci = newValue}
-  }
-  /// Returns true if `mentionAci` has been explicitly set.
-  var hasMentionAci: Bool {self._mentionAci != nil}
-  /// Clears the value of `mentionAci`. Subsequent reads from it will return its default value.
-  mutating func clearMentionAci() {self._mentionAci = nil}
-
   var style: SignalServiceProtos_BodyRange.Style {
     get {_style ?? .none}
     set {_style = newValue}
@@ -4926,7 +4817,6 @@ nonisolated struct SignalServiceProtos_BodyRange: Sendable {
 
   fileprivate var _start: UInt32? = nil
   fileprivate var _length: UInt32? = nil
-  fileprivate var _mentionAci: String? = nil
   fileprivate var _style: SignalServiceProtos_BodyRange.Style? = nil
   fileprivate var _mentionAciBinary: Data? = nil
 }
@@ -4968,15 +4858,6 @@ nonisolated struct SignalServiceProtos_AddressableMessage: Sendable {
   // methods supported on all messages.
 
   /// oneof author {
-  var authorServiceID: String {
-    get {_authorServiceID ?? String()}
-    set {_authorServiceID = newValue}
-  }
-  /// Returns true if `authorServiceID` has been explicitly set.
-  var hasAuthorServiceID: Bool {self._authorServiceID != nil}
-  /// Clears the value of `authorServiceID`. Subsequent reads from it will return its default value.
-  mutating func clearAuthorServiceID() {self._authorServiceID = nil}
-
   var authorE164: String {
     get {_authorE164 ?? String()}
     set {_authorE164 = newValue}
@@ -5010,7 +4891,6 @@ nonisolated struct SignalServiceProtos_AddressableMessage: Sendable {
 
   init() {}
 
-  fileprivate var _authorServiceID: String? = nil
   fileprivate var _authorE164: String? = nil
   fileprivate var _authorServiceIDBinary: Data? = nil
   fileprivate var _sentTimestamp: UInt64? = nil
@@ -5022,15 +4902,6 @@ nonisolated struct SignalServiceProtos_ConversationIdentifier: Sendable {
   // methods supported on all messages.
 
   /// oneof identifier {
-  var threadServiceID: String {
-    get {_threadServiceID ?? String()}
-    set {_threadServiceID = newValue}
-  }
-  /// Returns true if `threadServiceID` has been explicitly set.
-  var hasThreadServiceID: Bool {self._threadServiceID != nil}
-  /// Clears the value of `threadServiceID`. Subsequent reads from it will return its default value.
-  mutating func clearThreadServiceID() {self._threadServiceID = nil}
-
   var threadGroupID: Data {
     get {_threadGroupID ?? Data()}
     set {_threadGroupID = newValue}
@@ -5063,7 +4934,6 @@ nonisolated struct SignalServiceProtos_ConversationIdentifier: Sendable {
 
   init() {}
 
-  fileprivate var _threadServiceID: String? = nil
   fileprivate var _threadGroupID: Data? = nil
   fileprivate var _threadE164: String? = nil
   fileprivate var _threadServiceIDBinary: Data? = nil
@@ -5075,7 +4945,7 @@ fileprivate nonisolated let _protobuf_package = "SignalServiceProtos"
 
 nonisolated extension SignalServiceProtos_Envelope: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".Envelope"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{2}\u{4}timestamp\0\u{2}\u{2}sourceDevice\0\u{1}content\0\u{1}serverGuid\0\u{1}serverTimestamp\0\u{1}sourceServiceId\0\u{2}\u{2}destinationServiceId\0\u{1}urgent\0\u{1}updatedPni\0\u{1}story\0\u{1}spamReportingToken\0\u{2}\u{2}sourceServiceIdBinary\0\u{1}destinationServiceIdBinary\0\u{1}serverGuidBinary\0\u{1}updatedPniBinary\0\u{c}\u{2}\u{1}\u{c}\u{3}\u{1}\u{c}\u{6}\u{1}\u{c}\u{12}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{2}\u{4}timestamp\0\u{2}\u{2}sourceDevice\0\u{1}content\0\u{2}\u{2}serverTimestamp\0\u{2}\u{4}urgent\0\u{2}\u{2}story\0\u{1}spamReportingToken\0\u{2}\u{2}sourceServiceIdBinary\0\u{1}destinationServiceIdBinary\0\u{1}serverGuidBinary\0\u{1}updatedPniBinary\0\u{c}\u{2}\u{1}\u{c}\u{d}\u{1}\u{c}\u{3}\u{1}\u{c}\u{6}\u{1}\u{c}\u{9}\u{1}\u{c}\u{b}\u{1}\u{c}\u{f}\u{1}\u{c}\u{12}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5087,12 +4957,8 @@ nonisolated extension SignalServiceProtos_Envelope: SwiftProtobuf.Message, Swift
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self._timestamp) }()
       case 7: try { try decoder.decodeSingularUInt32Field(value: &self._sourceDevice) }()
       case 8: try { try decoder.decodeSingularBytesField(value: &self._content) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self._serverGuid) }()
       case 10: try { try decoder.decodeSingularUInt64Field(value: &self._serverTimestamp) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self._sourceServiceID) }()
-      case 13: try { try decoder.decodeSingularStringField(value: &self._destinationServiceID) }()
       case 14: try { try decoder.decodeSingularBoolField(value: &self._urgent) }()
-      case 15: try { try decoder.decodeSingularStringField(value: &self._updatedPni) }()
       case 16: try { try decoder.decodeSingularBoolField(value: &self._story) }()
       case 17: try { try decoder.decodeSingularBytesField(value: &self._spamReportingToken) }()
       case 19: try { try decoder.decodeSingularBytesField(value: &self._sourceServiceIDBinary) }()
@@ -5121,23 +4987,11 @@ nonisolated extension SignalServiceProtos_Envelope: SwiftProtobuf.Message, Swift
     try { if let v = self._content {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 8)
     } }()
-    try { if let v = self._serverGuid {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 9)
-    } }()
     try { if let v = self._serverTimestamp {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 10)
     } }()
-    try { if let v = self._sourceServiceID {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 11)
-    } }()
-    try { if let v = self._destinationServiceID {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 13)
-    } }()
     try { if let v = self._urgent {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
-    } }()
-    try { if let v = self._updatedPni {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 15)
     } }()
     try { if let v = self._story {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 16)
@@ -5163,14 +5017,10 @@ nonisolated extension SignalServiceProtos_Envelope: SwiftProtobuf.Message, Swift
   static func ==(lhs: SignalServiceProtos_Envelope, rhs: SignalServiceProtos_Envelope) -> Bool {
     if lhs._type != rhs._type {return false}
     if lhs._sourceDevice != rhs._sourceDevice {return false}
-    if lhs._destinationServiceID != rhs._destinationServiceID {return false}
     if lhs._timestamp != rhs._timestamp {return false}
     if lhs._content != rhs._content {return false}
-    if lhs._serverGuid != rhs._serverGuid {return false}
     if lhs._serverTimestamp != rhs._serverTimestamp {return false}
-    if lhs._sourceServiceID != rhs._sourceServiceID {return false}
     if lhs._urgent != rhs._urgent {return false}
-    if lhs._updatedPni != rhs._updatedPni {return false}
     if lhs._story != rhs._story {return false}
     if lhs._spamReportingToken != rhs._spamReportingToken {return false}
     if lhs._sourceServiceIDBinary != rhs._sourceServiceIDBinary {return false}
@@ -6237,7 +6087,7 @@ nonisolated extension SignalServiceProtos_DataMessage.ProtocolVersion: SwiftProt
 
 nonisolated extension SignalServiceProtos_DataMessage.Quote: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_DataMessage.protoMessageName + ".Quote"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{2}\u{2}text\0\u{1}attachments\0\u{1}authorAci\0\u{1}bodyRanges\0\u{1}type\0\u{1}authorAciBinary\0\u{c}\u{2}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{2}\u{2}text\0\u{1}attachments\0\u{2}\u{2}bodyRanges\0\u{1}type\0\u{1}authorAciBinary\0\u{1}groupId\0\u{c}\u{2}\u{1}\u{c}\u{5}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6248,10 +6098,10 @@ nonisolated extension SignalServiceProtos_DataMessage.Quote: SwiftProtobuf.Messa
       case 1: try { try decoder.decodeSingularUInt64Field(value: &self._id) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._text) }()
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self._authorAci) }()
       case 6: try { try decoder.decodeRepeatedMessageField(value: &self.bodyRanges) }()
       case 7: try { try decoder.decodeSingularEnumField(value: &self._type) }()
       case 8: try { try decoder.decodeSingularBytesField(value: &self._authorAciBinary) }()
+      case 9: try { try decoder.decodeSingularBytesField(value: &self._groupID) }()
       default: break
       }
     }
@@ -6271,9 +6121,6 @@ nonisolated extension SignalServiceProtos_DataMessage.Quote: SwiftProtobuf.Messa
     if !self.attachments.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 4)
     }
-    try { if let v = self._authorAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
-    } }()
     if !self.bodyRanges.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.bodyRanges, fieldNumber: 6)
     }
@@ -6283,17 +6130,20 @@ nonisolated extension SignalServiceProtos_DataMessage.Quote: SwiftProtobuf.Messa
     try { if let v = self._authorAciBinary {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 8)
     } }()
+    try { if let v = self._groupID {
+      try visitor.visitSingularBytesField(value: v, fieldNumber: 9)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   static func ==(lhs: SignalServiceProtos_DataMessage.Quote, rhs: SignalServiceProtos_DataMessage.Quote) -> Bool {
     if lhs._id != rhs._id {return false}
-    if lhs._authorAci != rhs._authorAci {return false}
     if lhs._text != rhs._text {return false}
     if lhs.attachments != rhs.attachments {return false}
     if lhs.bodyRanges != rhs.bodyRanges {return false}
     if lhs._type != rhs._type {return false}
     if lhs._authorAciBinary != rhs._authorAciBinary {return false}
+    if lhs._groupID != rhs._groupID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6788,7 +6638,7 @@ nonisolated extension SignalServiceProtos_DataMessage.Sticker: SwiftProtobuf.Mes
 
 nonisolated extension SignalServiceProtos_DataMessage.Reaction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_DataMessage.protoMessageName + ".Reaction"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}emoji\0\u{1}remove\0\u{2}\u{2}targetAuthorAci\0\u{1}timestamp\0\u{1}targetAuthorAciBinary\0\u{c}\u{3}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}emoji\0\u{1}remove\0\u{2}\u{3}timestamp\0\u{1}targetAuthorAciBinary\0\u{c}\u{3}\u{1}\u{c}\u{4}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6798,7 +6648,6 @@ nonisolated extension SignalServiceProtos_DataMessage.Reaction: SwiftProtobuf.Me
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._emoji) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._remove) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self._targetAuthorAci) }()
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self._timestamp) }()
       case 6: try { try decoder.decodeSingularBytesField(value: &self._targetAuthorAciBinary) }()
       default: break
@@ -6817,9 +6666,6 @@ nonisolated extension SignalServiceProtos_DataMessage.Reaction: SwiftProtobuf.Me
     try { if let v = self._remove {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
     } }()
-    try { if let v = self._targetAuthorAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
-    } }()
     try { if let v = self._timestamp {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 5)
     } }()
@@ -6832,7 +6678,6 @@ nonisolated extension SignalServiceProtos_DataMessage.Reaction: SwiftProtobuf.Me
   static func ==(lhs: SignalServiceProtos_DataMessage.Reaction, rhs: SignalServiceProtos_DataMessage.Reaction) -> Bool {
     if lhs._emoji != rhs._emoji {return false}
     if lhs._remove != rhs._remove {return false}
-    if lhs._targetAuthorAci != rhs._targetAuthorAci {return false}
     if lhs._timestamp != rhs._timestamp {return false}
     if lhs._targetAuthorAciBinary != rhs._targetAuthorAciBinary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -7128,7 +6973,7 @@ nonisolated extension SignalServiceProtos_DataMessage.Payment.Activation.TypeEnu
 
 nonisolated extension SignalServiceProtos_DataMessage.StoryContext: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_DataMessage.protoMessageName + ".StoryContext"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}authorAci\0\u{1}sentTimestamp\0\u{1}authorAciBinary\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}sentTimestamp\0\u{1}authorAciBinary\0\u{c}\u{1}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7136,7 +6981,6 @@ nonisolated extension SignalServiceProtos_DataMessage.StoryContext: SwiftProtobu
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self._authorAci) }()
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self._sentTimestamp) }()
       case 3: try { try decoder.decodeSingularBytesField(value: &self._authorAciBinary) }()
       default: break
@@ -7149,9 +6993,6 @@ nonisolated extension SignalServiceProtos_DataMessage.StoryContext: SwiftProtobu
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._authorAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
-    } }()
     try { if let v = self._sentTimestamp {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
     } }()
@@ -7162,7 +7003,6 @@ nonisolated extension SignalServiceProtos_DataMessage.StoryContext: SwiftProtobu
   }
 
   static func ==(lhs: SignalServiceProtos_DataMessage.StoryContext, rhs: SignalServiceProtos_DataMessage.StoryContext) -> Bool {
-    if lhs._authorAci != rhs._authorAci {return false}
     if lhs._sentTimestamp != rhs._sentTimestamp {return false}
     if lhs._authorAciBinary != rhs._authorAciBinary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -7537,7 +7377,7 @@ nonisolated extension SignalServiceProtos_ReceiptMessage.TypeEnum: SwiftProtobuf
 
 nonisolated extension SignalServiceProtos_Verified: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".Verified"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}identityKey\0\u{1}state\0\u{1}nullMessage\0\u{1}destinationAci\0\u{1}destinationAciBinary\0\u{c}\u{1}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}identityKey\0\u{1}state\0\u{1}nullMessage\0\u{2}\u{2}destinationAciBinary\0\u{c}\u{1}\u{1}\u{c}\u{5}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7548,7 +7388,6 @@ nonisolated extension SignalServiceProtos_Verified: SwiftProtobuf.Message, Swift
       case 2: try { try decoder.decodeSingularBytesField(value: &self._identityKey) }()
       case 3: try { try decoder.decodeSingularEnumField(value: &self._state) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self._nullMessage) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self._destinationAci) }()
       case 6: try { try decoder.decodeSingularBytesField(value: &self._destinationAciBinary) }()
       default: break
       }
@@ -7569,9 +7408,6 @@ nonisolated extension SignalServiceProtos_Verified: SwiftProtobuf.Message, Swift
     try { if let v = self._nullMessage {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 4)
     } }()
-    try { if let v = self._destinationAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
-    } }()
     try { if let v = self._destinationAciBinary {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 6)
     } }()
@@ -7579,7 +7415,6 @@ nonisolated extension SignalServiceProtos_Verified: SwiftProtobuf.Message, Swift
   }
 
   static func ==(lhs: SignalServiceProtos_Verified, rhs: SignalServiceProtos_Verified) -> Bool {
-    if lhs._destinationAci != rhs._destinationAci {return false}
     if lhs._identityKey != rhs._identityKey {return false}
     if lhs._state != rhs._state {return false}
     if lhs._nullMessage != rhs._nullMessage {return false}
@@ -7826,7 +7661,7 @@ nonisolated extension SignalServiceProtos_SyncMessage: SwiftProtobuf.Message, Sw
 
 nonisolated extension SignalServiceProtos_SyncMessage.Sent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.protoMessageName + ".Sent"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}destinationE164\0\u{1}timestamp\0\u{1}message\0\u{1}expirationStartTimestamp\0\u{1}unidentifiedStatus\0\u{1}isRecipientUpdate\0\u{1}destinationServiceId\0\u{1}storyMessage\0\u{1}storyMessageRecipients\0\u{1}editMessage\0\u{2}\u{2}destinationServiceIdBinary\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}destinationE164\0\u{1}timestamp\0\u{1}message\0\u{1}expirationStartTimestamp\0\u{1}unidentifiedStatus\0\u{1}isRecipientUpdate\0\u{2}\u{2}storyMessage\0\u{1}storyMessageRecipients\0\u{1}editMessage\0\u{2}\u{2}destinationServiceIdBinary\0\u{c}\u{7}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7840,7 +7675,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent: SwiftProtobuf.Messag
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self._expirationStartTimestamp) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.unidentifiedStatus) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self._isRecipientUpdate) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self._destinationServiceID) }()
       case 8: try { try decoder.decodeSingularMessageField(value: &self._storyMessage) }()
       case 9: try { try decoder.decodeRepeatedMessageField(value: &self.storyMessageRecipients) }()
       case 10: try { try decoder.decodeSingularMessageField(value: &self._editMessage) }()
@@ -7873,9 +7707,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent: SwiftProtobuf.Messag
     try { if let v = self._isRecipientUpdate {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 6)
     } }()
-    try { if let v = self._destinationServiceID {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
-    } }()
     try { if let v = self._storyMessage {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
     } }()
@@ -7893,7 +7724,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent: SwiftProtobuf.Messag
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.Sent, rhs: SignalServiceProtos_SyncMessage.Sent) -> Bool {
     if lhs._destinationE164 != rhs._destinationE164 {return false}
-    if lhs._destinationServiceID != rhs._destinationServiceID {return false}
     if lhs._timestamp != rhs._timestamp {return false}
     if lhs._message != rhs._message {return false}
     if lhs._expirationStartTimestamp != rhs._expirationStartTimestamp {return false}
@@ -7910,7 +7740,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent: SwiftProtobuf.Messag
 
 nonisolated extension SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.Sent.protoMessageName + ".UnidentifiedDeliveryStatus"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}unidentified\0\u{1}destinationServiceId\0\u{2}\u{3}destinationServiceIdBinary\0\u{c}\u{1}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}unidentified\0\u{2}\u{4}destinationServiceIdBinary\0\u{c}\u{1}\u{1}\u{c}\u{3}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7919,7 +7749,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryS
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 2: try { try decoder.decodeSingularBoolField(value: &self._unidentified) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._destinationServiceID) }()
       case 6: try { try decoder.decodeSingularBytesField(value: &self._destinationServiceIDBinary) }()
       default: break
       }
@@ -7934,9 +7763,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryS
     try { if let v = self._unidentified {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
     } }()
-    try { if let v = self._destinationServiceID {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
     try { if let v = self._destinationServiceIDBinary {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 6)
     } }()
@@ -7944,7 +7770,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryS
   }
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryStatus, rhs: SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryStatus) -> Bool {
-    if lhs._destinationServiceID != rhs._destinationServiceID {return false}
     if lhs._unidentified != rhs._unidentified {return false}
     if lhs._destinationServiceIDBinary != rhs._destinationServiceIDBinary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -7954,7 +7779,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent.UnidentifiedDeliveryS
 
 nonisolated extension SignalServiceProtos_SyncMessage.Sent.StoryMessageRecipient: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.Sent.protoMessageName + ".StoryMessageRecipient"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}destinationServiceId\0\u{1}distributionListIds\0\u{1}isAllowedToReply\0\u{2}\u{2}destinationServiceIdBinary\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}distributionListIds\0\u{1}isAllowedToReply\0\u{2}\u{2}destinationServiceIdBinary\0\u{c}\u{1}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7962,7 +7787,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent.StoryMessageRecipient
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self._destinationServiceID) }()
       case 2: try { try decoder.decodeRepeatedStringField(value: &self.distributionListIds) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self._isAllowedToReply) }()
       case 5: try { try decoder.decodeSingularBytesField(value: &self._destinationServiceIDBinary) }()
@@ -7976,9 +7800,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent.StoryMessageRecipient
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._destinationServiceID {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
-    } }()
     if !self.distributionListIds.isEmpty {
       try visitor.visitRepeatedStringField(value: self.distributionListIds, fieldNumber: 2)
     }
@@ -7992,7 +7813,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Sent.StoryMessageRecipient
   }
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.Sent.StoryMessageRecipient, rhs: SignalServiceProtos_SyncMessage.Sent.StoryMessageRecipient) -> Bool {
-    if lhs._destinationServiceID != rhs._destinationServiceID {return false}
     if lhs.distributionListIds != rhs.distributionListIds {return false}
     if lhs._isAllowedToReply != rhs._isAllowedToReply {return false}
     if lhs._destinationServiceIDBinary != rhs._destinationServiceIDBinary {return false}
@@ -8042,7 +7862,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.Contacts: SwiftProtobuf.Me
 
 nonisolated extension SignalServiceProtos_SyncMessage.Blocked: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.protoMessageName + ".Blocked"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}numbers\0\u{1}groupIds\0\u{1}acis\0\u{1}acisBinary\0\u{1}blockedE164s\0\u{1}blockedAcis\0\u{1}blockedGroups\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}numbers\0\u{1}groupIds\0\u{2}\u{2}acisBinary\0\u{1}blockedE164s\0\u{1}blockedAcis\0\u{1}blockedGroups\0\u{c}\u{3}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8052,7 +7872,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Blocked: SwiftProtobuf.Mes
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedStringField(value: &self.numbers) }()
       case 2: try { try decoder.decodeRepeatedBytesField(value: &self.groupIds) }()
-      case 3: try { try decoder.decodeRepeatedStringField(value: &self.acis) }()
       case 4: try { try decoder.decodeRepeatedBytesField(value: &self.acisBinary) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.blockedE164S) }()
       case 6: try { try decoder.decodeRepeatedMessageField(value: &self.blockedAcis) }()
@@ -8068,9 +7887,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Blocked: SwiftProtobuf.Mes
     }
     if !self.groupIds.isEmpty {
       try visitor.visitRepeatedBytesField(value: self.groupIds, fieldNumber: 2)
-    }
-    if !self.acis.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.acis, fieldNumber: 3)
     }
     if !self.acisBinary.isEmpty {
       try visitor.visitRepeatedBytesField(value: self.acisBinary, fieldNumber: 4)
@@ -8089,7 +7905,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Blocked: SwiftProtobuf.Mes
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.Blocked, rhs: SignalServiceProtos_SyncMessage.Blocked) -> Bool {
     if lhs.numbers != rhs.numbers {return false}
-    if lhs.acis != rhs.acis {return false}
     if lhs.groupIds != rhs.groupIds {return false}
     if lhs.acisBinary != rhs.acisBinary {return false}
     if lhs.blockedE164S != rhs.blockedE164S {return false}
@@ -8257,7 +8072,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.Request.TypeEnum: SwiftPro
 
 nonisolated extension SignalServiceProtos_SyncMessage.Read: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.protoMessageName + ".Read"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}timestamp\0\u{1}senderAci\0\u{1}senderAciBinary\0\u{c}\u{1}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}timestamp\0\u{2}\u{2}senderAciBinary\0\u{c}\u{1}\u{1}\u{c}\u{3}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8266,7 +8081,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Read: SwiftProtobuf.Messag
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self._timestamp) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._senderAci) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self._senderAciBinary) }()
       default: break
       }
@@ -8281,9 +8095,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Read: SwiftProtobuf.Messag
     try { if let v = self._timestamp {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
     } }()
-    try { if let v = self._senderAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
     try { if let v = self._senderAciBinary {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 4)
     } }()
@@ -8291,7 +8102,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Read: SwiftProtobuf.Messag
   }
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.Read, rhs: SignalServiceProtos_SyncMessage.Read) -> Bool {
-    if lhs._senderAci != rhs._senderAci {return false}
     if lhs._timestamp != rhs._timestamp {return false}
     if lhs._senderAciBinary != rhs._senderAciBinary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -8301,7 +8111,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.Read: SwiftProtobuf.Messag
 
 nonisolated extension SignalServiceProtos_SyncMessage.Viewed: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.protoMessageName + ".Viewed"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}timestamp\0\u{1}senderAci\0\u{1}senderAciBinary\0\u{c}\u{1}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}timestamp\0\u{2}\u{2}senderAciBinary\0\u{c}\u{1}\u{1}\u{c}\u{3}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8310,7 +8120,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Viewed: SwiftProtobuf.Mess
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self._timestamp) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._senderAci) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self._senderAciBinary) }()
       default: break
       }
@@ -8325,9 +8134,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Viewed: SwiftProtobuf.Mess
     try { if let v = self._timestamp {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
     } }()
-    try { if let v = self._senderAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
     try { if let v = self._senderAciBinary {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 4)
     } }()
@@ -8335,7 +8141,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.Viewed: SwiftProtobuf.Mess
   }
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.Viewed, rhs: SignalServiceProtos_SyncMessage.Viewed) -> Bool {
-    if lhs._senderAci != rhs._senderAci {return false}
     if lhs._timestamp != rhs._timestamp {return false}
     if lhs._senderAciBinary != rhs._senderAciBinary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -8447,7 +8252,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.StickerPackOperation.TypeE
 
 nonisolated extension SignalServiceProtos_SyncMessage.ViewOnceOpen: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.protoMessageName + ".ViewOnceOpen"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}timestamp\0\u{1}senderAci\0\u{1}senderAciBinary\0\u{c}\u{1}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}timestamp\0\u{2}\u{2}senderAciBinary\0\u{c}\u{1}\u{1}\u{c}\u{3}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8456,7 +8261,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.ViewOnceOpen: SwiftProtobu
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self._timestamp) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._senderAci) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self._senderAciBinary) }()
       default: break
       }
@@ -8471,9 +8275,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.ViewOnceOpen: SwiftProtobu
     try { if let v = self._timestamp {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
     } }()
-    try { if let v = self._senderAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
     try { if let v = self._senderAciBinary {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 4)
     } }()
@@ -8481,7 +8282,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.ViewOnceOpen: SwiftProtobu
   }
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.ViewOnceOpen, rhs: SignalServiceProtos_SyncMessage.ViewOnceOpen) -> Bool {
-    if lhs._senderAci != rhs._senderAci {return false}
     if lhs._timestamp != rhs._timestamp {return false}
     if lhs._senderAciBinary != rhs._senderAciBinary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -8568,7 +8368,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.Keys: SwiftProtobuf.Messag
 
 nonisolated extension SignalServiceProtos_SyncMessage.MessageRequestResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = SignalServiceProtos_SyncMessage.protoMessageName + ".MessageRequestResponse"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}threadAci\0\u{1}groupId\0\u{1}type\0\u{1}threadAciBinary\0\u{c}\u{1}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{3}groupId\0\u{1}type\0\u{1}threadAciBinary\0\u{c}\u{1}\u{1}\u{c}\u{2}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8576,7 +8376,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.MessageRequestResponse: Sw
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 2: try { try decoder.decodeSingularStringField(value: &self._threadAci) }()
       case 3: try { try decoder.decodeSingularBytesField(value: &self._groupID) }()
       case 4: try { try decoder.decodeSingularEnumField(value: &self._type) }()
       case 5: try { try decoder.decodeSingularBytesField(value: &self._threadAciBinary) }()
@@ -8590,9 +8389,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.MessageRequestResponse: Sw
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._threadAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
-    } }()
     try { if let v = self._groupID {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 3)
     } }()
@@ -8606,7 +8402,6 @@ nonisolated extension SignalServiceProtos_SyncMessage.MessageRequestResponse: Sw
   }
 
   static func ==(lhs: SignalServiceProtos_SyncMessage.MessageRequestResponse, rhs: SignalServiceProtos_SyncMessage.MessageRequestResponse) -> Bool {
-    if lhs._threadAci != rhs._threadAci {return false}
     if lhs._groupID != rhs._groupID {return false}
     if lhs._type != rhs._type {return false}
     if lhs._threadAciBinary != rhs._threadAciBinary {return false}
@@ -9399,7 +9194,7 @@ nonisolated extension SignalServiceProtos_SyncMessage.UsernameChange: SwiftProto
 
 nonisolated extension SignalServiceProtos_AttachmentPointer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".AttachmentPointer"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cdnId\0\u{1}contentType\0\u{1}key\0\u{1}size\0\u{1}thumbnail\0\u{1}digest\0\u{1}fileName\0\u{1}flags\0\u{1}width\0\u{1}height\0\u{1}caption\0\u{1}blurHash\0\u{1}uploadTimestamp\0\u{1}cdnNumber\0\u{1}cdnKey\0\u{2}\u{5}clientUuid\0\u{1}audioWaveform\0\u{1}audioDurationSeconds\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cdnId\0\u{1}contentType\0\u{1}key\0\u{1}size\0\u{1}thumbnail\0\u{1}digest\0\u{1}fileName\0\u{1}flags\0\u{1}width\0\u{1}height\0\u{1}caption\0\u{1}blurHash\0\u{1}uploadTimestamp\0\u{1}cdnNumber\0\u{1}cdnKey\0\u{2}\u{2}chunkSize\0\u{2}\u{2}incrementalMac\0\u{1}clientUuid\0\u{1}audioWaveform\0\u{1}audioDurationSeconds\0\u{c}\u{10}\u{1}\u{c}\u{12}\u{1}")
 
   fileprivate class _StorageClass {
     var _cdnID: UInt64? = nil
@@ -9410,6 +9205,8 @@ nonisolated extension SignalServiceProtos_AttachmentPointer: SwiftProtobuf.Messa
     var _size: UInt32? = nil
     var _thumbnail: Data? = nil
     var _digest: Data? = nil
+    var _incrementalMac: Data? = nil
+    var _chunkSize: UInt32? = nil
     var _fileName: String? = nil
     var _flags: UInt32? = nil
     var _width: UInt32? = nil
@@ -9438,6 +9235,8 @@ nonisolated extension SignalServiceProtos_AttachmentPointer: SwiftProtobuf.Messa
       _size = source._size
       _thumbnail = source._thumbnail
       _digest = source._digest
+      _incrementalMac = source._incrementalMac
+      _chunkSize = source._chunkSize
       _fileName = source._fileName
       _flags = source._flags
       _width = source._width
@@ -9481,6 +9280,8 @@ nonisolated extension SignalServiceProtos_AttachmentPointer: SwiftProtobuf.Messa
         case 13: try { try decoder.decodeSingularUInt64Field(value: &_storage._uploadTimestamp) }()
         case 14: try { try decoder.decodeSingularUInt32Field(value: &_storage._cdnNumber) }()
         case 15: try { try decoder.decodeSingularStringField(value: &_storage._cdnKey) }()
+        case 17: try { try decoder.decodeSingularUInt32Field(value: &_storage._chunkSize) }()
+        case 19: try { try decoder.decodeSingularBytesField(value: &_storage._incrementalMac) }()
         case 20: try { try decoder.decodeSingularBytesField(value: &_storage._clientUuid) }()
         case 21: try { try decoder.decodeSingularBytesField(value: &_storage._audioWaveform) }()
         case 22: try { try decoder.decodeSingularFloatField(value: &_storage._audioDurationSeconds) }()
@@ -9541,6 +9342,12 @@ nonisolated extension SignalServiceProtos_AttachmentPointer: SwiftProtobuf.Messa
       try { if let v = _storage._cdnKey {
         try visitor.visitSingularStringField(value: v, fieldNumber: 15)
       } }()
+      try { if let v = _storage._chunkSize {
+        try visitor.visitSingularUInt32Field(value: v, fieldNumber: 17)
+      } }()
+      try { if let v = _storage._incrementalMac {
+        try visitor.visitSingularBytesField(value: v, fieldNumber: 19)
+      } }()
       try { if let v = _storage._clientUuid {
         try visitor.visitSingularBytesField(value: v, fieldNumber: 20)
       } }()
@@ -9567,6 +9374,8 @@ nonisolated extension SignalServiceProtos_AttachmentPointer: SwiftProtobuf.Messa
         if _storage._size != rhs_storage._size {return false}
         if _storage._thumbnail != rhs_storage._thumbnail {return false}
         if _storage._digest != rhs_storage._digest {return false}
+        if _storage._incrementalMac != rhs_storage._incrementalMac {return false}
+        if _storage._chunkSize != rhs_storage._chunkSize {return false}
         if _storage._fileName != rhs_storage._fileName {return false}
         if _storage._flags != rhs_storage._flags {return false}
         if _storage._width != rhs_storage._width {return false}
@@ -9592,7 +9401,7 @@ nonisolated extension SignalServiceProtos_AttachmentPointer.Flags: SwiftProtobuf
 
 nonisolated extension SignalServiceProtos_GroupContextV2: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".GroupContextV2"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}masterKey\0\u{1}revision\0\u{1}groupChange\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}masterKey\0\u{1}revision\0\u{1}groupChange\0\u{1}deleteData\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9603,6 +9412,7 @@ nonisolated extension SignalServiceProtos_GroupContextV2: SwiftProtobuf.Message,
       case 1: try { try decoder.decodeSingularBytesField(value: &self._masterKey) }()
       case 2: try { try decoder.decodeSingularUInt32Field(value: &self._revision) }()
       case 3: try { try decoder.decodeSingularBytesField(value: &self._groupChange) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._deleteData) }()
       default: break
       }
     }
@@ -9622,6 +9432,9 @@ nonisolated extension SignalServiceProtos_GroupContextV2: SwiftProtobuf.Message,
     try { if let v = self._groupChange {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 3)
     } }()
+    try { if let v = self._deleteData {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9629,6 +9442,46 @@ nonisolated extension SignalServiceProtos_GroupContextV2: SwiftProtobuf.Message,
     if lhs._masterKey != rhs._masterKey {return false}
     if lhs._revision != rhs._revision {return false}
     if lhs._groupChange != rhs._groupChange {return false}
+    if lhs._deleteData != rhs._deleteData {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension SignalServiceProtos_GroupContextV2.DeleteData: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = SignalServiceProtos_GroupContextV2.protoMessageName + ".DeleteData"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}memberAcis\0\u{1}terminate\0")
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedBytesField(value: &self.memberAcis) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self._terminate) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.memberAcis.isEmpty {
+      try visitor.visitRepeatedBytesField(value: self.memberAcis, fieldNumber: 1)
+    }
+    try { if let v = self._terminate {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: SignalServiceProtos_GroupContextV2.DeleteData, rhs: SignalServiceProtos_GroupContextV2.DeleteData) -> Bool {
+    if lhs.memberAcis != rhs.memberAcis {return false}
+    if lhs._terminate != rhs._terminate {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9636,7 +9489,7 @@ nonisolated extension SignalServiceProtos_GroupContextV2: SwiftProtobuf.Message,
 
 nonisolated extension SignalServiceProtos_ContactDetails: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".ContactDetails"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}contactE164\0\u{1}name\0\u{1}avatar\0\u{2}\u{5}expireTimer\0\u{1}aci\0\u{1}inboxPosition\0\u{2}\u{2}expireTimerVersion\0\u{1}aciBinary\0\u{c}\u{4}\u{1}\u{c}\u{5}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{b}\u{1}")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}contactE164\0\u{1}name\0\u{1}avatar\0\u{2}\u{5}expireTimer\0\u{2}\u{2}inboxPosition\0\u{2}\u{2}expireTimerVersion\0\u{1}aciBinary\0\u{c}\u{9}\u{1}\u{c}\u{4}\u{1}\u{c}\u{5}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{b}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9648,7 +9501,6 @@ nonisolated extension SignalServiceProtos_ContactDetails: SwiftProtobuf.Message,
       case 2: try { try decoder.decodeSingularStringField(value: &self._name) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._avatar) }()
       case 8: try { try decoder.decodeSingularUInt32Field(value: &self._expireTimer) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self._aci) }()
       case 10: try { try decoder.decodeSingularUInt32Field(value: &self._inboxPosition) }()
       case 12: try { try decoder.decodeSingularUInt32Field(value: &self._expireTimerVersion) }()
       case 13: try { try decoder.decodeSingularBytesField(value: &self._aciBinary) }()
@@ -9674,9 +9526,6 @@ nonisolated extension SignalServiceProtos_ContactDetails: SwiftProtobuf.Message,
     try { if let v = self._expireTimer {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 8)
     } }()
-    try { if let v = self._aci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 9)
-    } }()
     try { if let v = self._inboxPosition {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 10)
     } }()
@@ -9691,7 +9540,6 @@ nonisolated extension SignalServiceProtos_ContactDetails: SwiftProtobuf.Message,
 
   static func ==(lhs: SignalServiceProtos_ContactDetails, rhs: SignalServiceProtos_ContactDetails) -> Bool {
     if lhs._contactE164 != rhs._contactE164 {return false}
-    if lhs._aci != rhs._aci {return false}
     if lhs._aciBinary != rhs._aciBinary {return false}
     if lhs._name != rhs._name {return false}
     if lhs._avatar != rhs._avatar {return false}
@@ -9993,7 +9841,7 @@ nonisolated extension SignalServiceProtos_PniSignatureMessage: SwiftProtobuf.Mes
 
 nonisolated extension SignalServiceProtos_BodyRange: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".BodyRange"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}start\0\u{1}length\0\u{1}mentionAci\0\u{1}style\0\u{1}mentionAciBinary\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}start\0\u{1}length\0\u{2}\u{2}style\0\u{1}mentionAciBinary\0\u{c}\u{3}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10003,7 +9851,6 @@ nonisolated extension SignalServiceProtos_BodyRange: SwiftProtobuf.Message, Swif
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularUInt32Field(value: &self._start) }()
       case 2: try { try decoder.decodeSingularUInt32Field(value: &self._length) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._mentionAci) }()
       case 4: try { try decoder.decodeSingularEnumField(value: &self._style) }()
       case 5: try { try decoder.decodeSingularBytesField(value: &self._mentionAciBinary) }()
       default: break
@@ -10022,9 +9869,6 @@ nonisolated extension SignalServiceProtos_BodyRange: SwiftProtobuf.Message, Swif
     try { if let v = self._length {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 2)
     } }()
-    try { if let v = self._mentionAci {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
     try { if let v = self._style {
       try visitor.visitSingularEnumField(value: v, fieldNumber: 4)
     } }()
@@ -10037,7 +9881,6 @@ nonisolated extension SignalServiceProtos_BodyRange: SwiftProtobuf.Message, Swif
   static func ==(lhs: SignalServiceProtos_BodyRange, rhs: SignalServiceProtos_BodyRange) -> Bool {
     if lhs._start != rhs._start {return false}
     if lhs._length != rhs._length {return false}
-    if lhs._mentionAci != rhs._mentionAci {return false}
     if lhs._style != rhs._style {return false}
     if lhs._mentionAciBinary != rhs._mentionAciBinary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -10090,7 +9933,7 @@ nonisolated extension SignalServiceProtos_EditMessage: SwiftProtobuf.Message, Sw
 
 nonisolated extension SignalServiceProtos_AddressableMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".AddressableMessage"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}authorServiceId\0\u{1}authorE164\0\u{1}sentTimestamp\0\u{1}authorServiceIdBinary\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}authorE164\0\u{1}sentTimestamp\0\u{1}authorServiceIdBinary\0\u{c}\u{1}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10098,7 +9941,6 @@ nonisolated extension SignalServiceProtos_AddressableMessage: SwiftProtobuf.Mess
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self._authorServiceID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self._authorE164) }()
       case 3: try { try decoder.decodeSingularUInt64Field(value: &self._sentTimestamp) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self._authorServiceIDBinary) }()
@@ -10112,9 +9954,6 @@ nonisolated extension SignalServiceProtos_AddressableMessage: SwiftProtobuf.Mess
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._authorServiceID {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
-    } }()
     try { if let v = self._authorE164 {
       try visitor.visitSingularStringField(value: v, fieldNumber: 2)
     } }()
@@ -10128,7 +9967,6 @@ nonisolated extension SignalServiceProtos_AddressableMessage: SwiftProtobuf.Mess
   }
 
   static func ==(lhs: SignalServiceProtos_AddressableMessage, rhs: SignalServiceProtos_AddressableMessage) -> Bool {
-    if lhs._authorServiceID != rhs._authorServiceID {return false}
     if lhs._authorE164 != rhs._authorE164 {return false}
     if lhs._authorServiceIDBinary != rhs._authorServiceIDBinary {return false}
     if lhs._sentTimestamp != rhs._sentTimestamp {return false}
@@ -10139,7 +9977,7 @@ nonisolated extension SignalServiceProtos_AddressableMessage: SwiftProtobuf.Mess
 
 nonisolated extension SignalServiceProtos_ConversationIdentifier: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".ConversationIdentifier"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}threadServiceId\0\u{1}threadGroupId\0\u{1}threadE164\0\u{1}threadServiceIdBinary\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}threadGroupId\0\u{1}threadE164\0\u{1}threadServiceIdBinary\0\u{c}\u{1}\u{1}")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10147,7 +9985,6 @@ nonisolated extension SignalServiceProtos_ConversationIdentifier: SwiftProtobuf.
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self._threadServiceID) }()
       case 2: try { try decoder.decodeSingularBytesField(value: &self._threadGroupID) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._threadE164) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self._threadServiceIDBinary) }()
@@ -10161,9 +9998,6 @@ nonisolated extension SignalServiceProtos_ConversationIdentifier: SwiftProtobuf.
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._threadServiceID {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
-    } }()
     try { if let v = self._threadGroupID {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 2)
     } }()
@@ -10177,7 +10011,6 @@ nonisolated extension SignalServiceProtos_ConversationIdentifier: SwiftProtobuf.
   }
 
   static func ==(lhs: SignalServiceProtos_ConversationIdentifier, rhs: SignalServiceProtos_ConversationIdentifier) -> Bool {
-    if lhs._threadServiceID != rhs._threadServiceID {return false}
     if lhs._threadGroupID != rhs._threadGroupID {return false}
     if lhs._threadE164 != rhs._threadE164 {return false}
     if lhs._threadServiceIDBinary != rhs._threadServiceIDBinary {return false}

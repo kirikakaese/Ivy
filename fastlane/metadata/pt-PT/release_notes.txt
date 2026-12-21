@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • O Signal está agora otimizado para o iPhone Duo.
+=======
+• Atualizações dos stickers no teclado, incluindo uma nova interface de pesquisa.
+• Melhorias de interface para o iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

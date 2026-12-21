@@ -4,9 +4,8 @@
 //
 
 import SDWebImage
-public import SignalServiceKit
+import SignalServiceKit
 import SignalUI
-public import UIKit
 
 // MARK: -
 
@@ -26,44 +25,55 @@ private enum LoadState {
     case failed
 }
 
+enum PlayButton {
+    case video
+    case gif
+}
+
 // MARK: -
 
-public protocol MediaViewAdapter {
+protocol MediaViewAdapter {
     var mediaView: UIView { get }
     var isLoaded: Bool { get }
     var cacheKey: CVMediaCache.CacheKey { get }
     var shouldBeRenderedByYY: Bool { get }
+    var playButton: PlayButton? { get }
 
     func applyMedia(_ media: AnyObject)
     func loadMedia() async throws -> AnyObject
     func unloadMedia()
 }
 
+protocol LoopingPlaybackAdapter: AnyObject {
+    var onLoopingPlaybackDidComplete: (() -> Void)? { get set }
+    var attachmentId: Attachment.IDType { get }
+    var isPlaying: Bool { get }
+
+    func restartLoopingPlayback()
+}
+
 // MARK: -
 
-public enum ReusableMediaError: Error {
+enum ReusableMediaError: Error {
     case redundantLoad
 }
 
 // MARK: -
 
-public class ReusableMediaView {
+class ReusableMediaView {
 
     private let mediaViewAdapter: MediaViewAdapter
     private let mediaCache: CVMediaCache
+    private let loopingPlaybackState: CVLoopingPlaybackState
 
-    public var mediaView: UIView {
+    var onLoopingPlaybackDidComplete: (() -> Void)?
+
+    var mediaView: UIView {
         mediaViewAdapter.mediaView
     }
 
-    var isVideo: Bool {
-        if mediaViewAdapter is MediaViewAdapterVideo {
-            return true
-        }
-        if let thumbnail = mediaViewAdapter as? MediaViewAdapterBackupThumbnail {
-            return thumbnail.isVideo
-        }
-        return false
+    var playButton: PlayButton? {
+        return mediaViewAdapter.playButton
     }
 
     // MARK: - LoadState
@@ -86,16 +96,26 @@ public class ReusableMediaView {
 
     // MARK: - Ownership
 
-    public weak var owner: NSObject?
+    weak var owner: AnyObject?
 
     // MARK: - Initializers
 
-    public init(
+    init(
         mediaViewAdapter: MediaViewAdapter,
         mediaCache: CVMediaCache,
+        loopingPlaybackState: CVLoopingPlaybackState,
     ) {
         self.mediaViewAdapter = mediaViewAdapter
         self.mediaCache = mediaCache
+        self.loopingPlaybackState = loopingPlaybackState
+
+        if let loopingAdapter = mediaViewAdapter as? LoopingPlaybackAdapter {
+            loopingAdapter.onLoopingPlaybackDidComplete = { [weak self, weak loopingAdapter] in
+                guard let self, let loopingAdapter else { return }
+                self.loopingPlaybackState.setHasCompletedLoopingPlayback(loopingAdapter.attachmentId)
+                self.onLoopingPlaybackDidComplete?()
+            }
+        }
     }
 
     deinit {
@@ -104,7 +124,7 @@ public class ReusableMediaView {
 
     // MARK: - Initializers
 
-    public func load() {
+    func load() {
         AssertIsOnMainThread()
 
         switch loadState {
@@ -117,7 +137,7 @@ public class ReusableMediaView {
         }
     }
 
-    public func unload() {
+    func unload() {
         AssertIsOnMainThread()
 
         loadState = .unloaded
@@ -147,7 +167,7 @@ public class ReusableMediaView {
             guard let self else {
                 return
             }
-            guard loadOwner == self.owner else {
+            guard loadOwner === self.owner else {
                 // Owner has changed; ignore.
                 return
             }
@@ -206,6 +226,12 @@ public class ReusableMediaView {
             }
         }
     }
+
+    func restartLoopingPlayback() {
+        if let loopingAdapter = mediaViewAdapter as? LoopingPlaybackAdapter {
+            loopingAdapter.restartLoopingPlayback()
+        }
+    }
 }
 
 // MARK: -
@@ -234,6 +260,8 @@ class MediaViewAdapterBlurHash: MediaViewAdapter {
         .blurHash(blurHash)
     }
 
+    var playButton: PlayButton? { return nil }
+
     func loadMedia() async throws -> AnyObject {
         guard let image = BlurHash.image(for: blurHash) else {
             throw OWSAssertionError("Missing image for blurHash.")
@@ -260,18 +288,45 @@ class MediaViewAdapterBlurHash: MediaViewAdapter {
 
 // MARK: - MediaViewAdapterLoopingVideo
 
-class MediaViewAdapterLoopingVideo: MediaViewAdapter {
+class MediaViewAdapterLoopingVideo: MediaViewAdapter, LoopingPlaybackAdapter {
     let attachmentStream: AttachmentStream
-    let videoView = LoopingVideoView()
+    let videoView: LoopingVideoView
+    let loopingMediaAutoplaySetting: LoopingMediaAutoplay
+    var onLoopingPlaybackDidComplete: (() -> Void)?
+    var isPlaying: Bool
 
-    init(attachmentStream: AttachmentStream) {
+    var attachmentId: Attachment.IDType {
+        attachmentStream.id
+    }
+
+    init(
+        attachmentStream: AttachmentStream,
+        loopingMediaAutoplaySetting: LoopingMediaAutoplay,
+        hasCompletedLoopingPlayback: Bool,
+    ) {
         self.attachmentStream = attachmentStream
+        self.videoView = LoopingVideoView(
+            shouldAutoplay: loopingMediaAutoplaySetting.shouldAutoplay && !hasCompletedLoopingPlayback,
+            loopingTimeLimit: loopingMediaAutoplaySetting.timeLimit,
+        )
+        self.loopingMediaAutoplaySetting = loopingMediaAutoplaySetting
+        self.isPlaying = loopingMediaAutoplaySetting.shouldAutoplay && !hasCompletedLoopingPlayback
+
+        videoView.onLoopingPlaybackDidComplete = { [weak self] in
+            self?.videoView.shouldAutoplay = false
+            self?.isPlaying = false
+            self?.onLoopingPlaybackDidComplete?()
+        }
     }
 
     let shouldBeRenderedByYY = false
     var mediaView: UIView { videoView }
     var isLoaded: Bool { videoView.video != nil }
     var cacheKey: CVMediaCache.CacheKey { .attachment(attachmentStream.id) }
+
+    var playButton: PlayButton? {
+        return isPlaying ? nil : .gif
+    }
 
     func loadMedia() async throws -> AnyObject {
         guard let video = LoopingVideo(attachmentStream) else {
@@ -295,18 +350,41 @@ class MediaViewAdapterLoopingVideo: MediaViewAdapter {
 
         videoView.video = nil
     }
+
+    func restartLoopingPlayback() {
+        isPlaying = true
+        videoView.shouldAutoplay = true
+        videoView.restart()
+    }
 }
 
 // MARK: -
 
-class MediaViewAdapterAnimated: MediaViewAdapter {
+class MediaViewAdapterAnimated: MediaViewAdapter, LoopingPlaybackAdapter {
 
     let shouldBeRenderedByYY = true
     let attachmentStream: AttachmentStream
     let imageView = CVAnimatedImageView()
+    let loopingMediaAutoplaySetting: LoopingMediaAutoplay
+    var onLoopingPlaybackDidComplete: (() -> Void)?
+    var isPlaying: Bool
 
-    init(attachmentStream: AttachmentStream) {
+    private var loopCountObservation: NSKeyValueObservation?
+
+    var attachmentId: Attachment.IDType {
+        attachmentStream.id
+    }
+
+    init(
+        attachmentStream: AttachmentStream,
+        loopingMediaAutoplaySetting: LoopingMediaAutoplay,
+        hasCompletedLoopingPlayback: Bool,
+    ) {
         self.attachmentStream = attachmentStream
+        self.loopingMediaAutoplaySetting = loopingMediaAutoplaySetting
+        self.isPlaying = loopingMediaAutoplaySetting.shouldAutoplay && !hasCompletedLoopingPlayback
+
+        imageView.autoPlayAnimatedImage = loopingMediaAutoplaySetting.shouldAutoplay && !hasCompletedLoopingPlayback
     }
 
     var mediaView: UIView {
@@ -319,6 +397,10 @@ class MediaViewAdapterAnimated: MediaViewAdapter {
 
     var cacheKey: CVMediaCache.CacheKey {
         .attachment(attachmentStream.id)
+    }
+
+    var playButton: PlayButton? {
+        return isPlaying ? nil : .gif
     }
 
     func loadMedia() async throws -> AnyObject {
@@ -335,6 +417,26 @@ class MediaViewAdapterAnimated: MediaViewAdapter {
             owsFailDebug("Media has unexpected type: \(type(of: media))")
             return
         }
+
+        if
+            let timeLimit = loopingMediaAutoplaySetting.timeLimit,
+            let loopCount = image.loopCount(timeLimit: timeLimit)
+        {
+            imageView.shouldCustomLoopCount = true
+            imageView.animationRepeatCount = loopCount
+
+            loopCountObservation = imageView.observe(\.currentLoopCount) { [weak self] imageView, _ in
+                guard
+                    imageView.animationRepeatCount > 0,
+                    imageView.currentLoopCount >= imageView.animationRepeatCount
+                else {
+                    return
+                }
+                self?.imageView.autoPlayAnimatedImage = false
+                self?.isPlaying = false
+                self?.onLoopingPlaybackDidComplete?()
+            }
+        }
         imageView.image = image
     }
 
@@ -342,6 +444,16 @@ class MediaViewAdapterAnimated: MediaViewAdapter {
         AssertIsOnMainThread()
 
         imageView.image = nil
+    }
+
+    func restartLoopingPlayback() {
+        isPlaying = true
+        imageView.autoPlayAnimatedImage = true
+
+        // Reset image to start the loop over.
+        let image = imageView.image
+        imageView.image = nil
+        imageView.image = image
     }
 }
 
@@ -373,6 +485,8 @@ class MediaViewAdapterStill: MediaViewAdapter {
     var cacheKey: CVMediaCache.CacheKey {
         .attachmentThumbnail(attachmentStream.id, quality: thumbnailQuality)
     }
+
+    var playButton: PlayButton? { return nil }
 
     func loadMedia() async throws -> AnyObject {
         let image = await self.attachmentStream.thumbnailImage(quality: self.thumbnailQuality)
@@ -423,6 +537,13 @@ class MediaViewAdapterBackupThumbnail: MediaViewAdapter {
 
     var cacheKey: CVMediaCache.CacheKey {
         .backupThumbnail(attachmentBackupThumbnail.id)
+    }
+
+    var playButton: PlayButton? {
+        if isVideo {
+            return .video
+        }
+        return nil
     }
 
     func loadMedia() async throws -> AnyObject {
@@ -478,6 +599,8 @@ class MediaViewAdapterVideo: MediaViewAdapter {
         .attachmentThumbnail(attachmentStream.id, quality: thumbnailQuality)
     }
 
+    var playButton: PlayButton? { return .video }
+
     func loadMedia() async throws -> AnyObject {
         let image = await self.attachmentStream.thumbnailImage(quality: self.thumbnailQuality)
         guard let image else {
@@ -505,18 +628,20 @@ class MediaViewAdapterVideo: MediaViewAdapter {
 
 // MARK: -
 
-public class MediaViewAdapterSticker: MediaViewAdapter {
+class MediaViewAdapterSticker: MediaViewAdapter {
 
     private let attachmentStream: AttachmentStream
     private let isAnimated: Bool
     private let imageView: UIImageView
 
-    public init(attachmentStream: AttachmentStream, isAnimated: Bool) {
+    init(attachmentStream: AttachmentStream, isAnimated: Bool, loopingMediaAutoplaySetting: LoopingMediaAutoplay) {
         self.attachmentStream = attachmentStream
         self.isAnimated = isAnimated
 
         if isAnimated {
-            imageView = CVAnimatedImageView()
+            let animatedImageView = CVAnimatedImageView()
+            animatedImageView.autoPlayAnimatedImage = loopingMediaAutoplaySetting.shouldAutoplay
+            imageView = animatedImageView
         } else {
             imageView = CVImageView()
         }
@@ -524,23 +649,25 @@ public class MediaViewAdapterSticker: MediaViewAdapter {
         imageView.contentMode = .scaleAspectFit
     }
 
-    public var shouldBeRenderedByYY: Bool {
+    var shouldBeRenderedByYY: Bool {
         isAnimated
     }
 
-    public var mediaView: UIView {
+    var mediaView: UIView {
         imageView
     }
 
-    public var isLoaded: Bool {
+    var isLoaded: Bool {
         imageView.image != nil
     }
 
-    public var cacheKey: CVMediaCache.CacheKey {
+    var cacheKey: CVMediaCache.CacheKey {
         .attachment(attachmentStream.id)
     }
 
-    public func loadMedia() async throws -> AnyObject {
+    var playButton: PlayButton? { return nil }
+
+    func loadMedia() async throws -> AnyObject {
         if isAnimated {
             guard let animatedImage = try? attachmentStream.decryptedSDAnimatedImage() else {
                 throw OWSAssertionError("Invalid animated image.")
@@ -554,7 +681,7 @@ public class MediaViewAdapterSticker: MediaViewAdapter {
         }
     }
 
-    public func applyMedia(_ media: AnyObject) {
+    func applyMedia(_ media: AnyObject) {
         AssertIsOnMainThread()
 
         if isAnimated {
@@ -572,7 +699,7 @@ public class MediaViewAdapterSticker: MediaViewAdapter {
         }
     }
 
-    public func unloadMedia() {
+    func unloadMedia() {
         AssertIsOnMainThread()
 
         imageView.image = nil

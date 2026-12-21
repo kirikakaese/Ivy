@@ -95,16 +95,36 @@ struct MergedRecipient {
     let newRecipient: SignalRecipient
 }
 
+protocol RecipientMergeApplier {
+    /// Merge some data for `recipient` into `targetRecipient`.
+    ///
+    /// Things that point to `recipient` should be updated to point to
+    /// `targetRecipient`. For example, if `recipient` is a member of a story
+    /// distribution list, `recipient` should be removed from that list and
+    /// `targetRecipient` should be added to that list.
+    ///
+    /// - Parameter shouldUpdateStorageService: If true, the source of the merge
+    /// isn't storage service, so the local client is responsible for updating
+    /// storage service. Note: Contacts (i.e., `SignalRecipient`s) don't need to
+    /// be scheduled for an update because RecipientMerger will update them.
+    func mergeRecipient(
+        _ recipient: SignalRecipient,
+        into targetRecipient: inout SignalRecipient,
+        shouldUpdateStorageService: Bool,
+        tx: DBWriteTransaction,
+    )
+}
+
 class RecipientMergerImpl: RecipientMerger {
+    private let appliers: [any RecipientMergeApplier]
+    private let chatFolderManager: ChatFolderManager
     private let identityManager: OWSIdentityManager
     private let observers: Observers
-    private let pinnedThreadMerger: any PinnedThreadMerger
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let recipientFetcher: RecipientFetcher
     private let searchableNameIndexer: any SearchableNameIndexer
     private let sessionStore: SessionStore
     private let storageServiceManager: StorageServiceManager
-    private let storyRecipientStore: StoryRecipientStore
 
     /// Initializes a RecipientMerger.
     ///
@@ -113,25 +133,43 @@ class RecipientMergerImpl: RecipientMerger {
     /// which we learned about the new association, and they are notified in the
     /// order in which they are provided.
     init(
+        appliers: [any RecipientMergeApplier],
+        chatFolderManager: ChatFolderManager,
         identityManager: OWSIdentityManager,
         observers: Observers,
-        pinnedThreadMerger: any PinnedThreadMerger,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         recipientFetcher: RecipientFetcher,
         searchableNameIndexer: any SearchableNameIndexer,
         sessionStore: SessionStore,
         storageServiceManager: StorageServiceManager,
-        storyRecipientStore: StoryRecipientStore,
     ) {
+        self.appliers = appliers
+        self.chatFolderManager = chatFolderManager
         self.identityManager = identityManager
         self.observers = observers
-        self.pinnedThreadMerger = pinnedThreadMerger
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.recipientFetcher = recipientFetcher
         self.searchableNameIndexer = searchableNameIndexer
         self.sessionStore = sessionStore
         self.storageServiceManager = storageServiceManager
-        self.storyRecipientStore = storyRecipientStore
+    }
+
+    static func buildAppliers(
+        chatFolderManager: ChatFolderManager,
+        identityManager: OWSIdentityManagerImpl,
+        pinnedThreadManager: PinnedThreadManagerImpl,
+        sessionStore: SessionStore,
+        storyRecipientStore: StoryRecipientStore,
+    ) -> [any RecipientMergeApplier] {
+        return [
+            SessionStoreRecipientMergeApplier(sessionStore: sessionStore, localIdentity: .aci),
+            identityManager,
+            RecipientStatusMergeApplier(),
+            storyRecipientStore,
+            pinnedThreadManager,
+            chatFolderManager,
+            ReactionMergeApplier(),
+        ]
     }
 
     struct Observers {
@@ -211,7 +249,7 @@ class RecipientMergerImpl: RecipientMerger {
             if aciResult.phoneNumber != nil || aciResult.pni != nil {
                 aciResult.phoneNumber = nil
                 aciResult.pni = nil
-                recipientDatabaseTable.updateRecipient(aciResult, transaction: tx)
+                recipientStore.updateRecipient(aciResult, transaction: tx)
             }
             return aciResult
         }
@@ -332,8 +370,8 @@ class RecipientMergerImpl: RecipientMerger {
         tx: DBWriteTransaction,
     ) {
         guard
-            var aciRecipient = recipientDatabaseTable.fetchRecipient(serviceId: aci, transaction: tx),
-            var pniRecipient = recipientDatabaseTable.fetchRecipient(serviceId: pni, transaction: tx),
+            var aciRecipient = recipientStore.fetchRecipient(serviceId: aci, transaction: tx),
+            var pniRecipient = recipientStore.fetchRecipient(serviceId: pni, transaction: tx),
             pniRecipient.aciString == nil
         else {
             owsFail("Can't apply PNI signature merge with precondition violations")
@@ -485,7 +523,7 @@ class RecipientMergerImpl: RecipientMerger {
         shouldUpdateStorageService: Bool,
         tx: DBWriteTransaction,
     ) -> SignalRecipient {
-        let aciRecipient = recipientDatabaseTable.fetchRecipient(serviceId: aci, transaction: tx)
+        let aciRecipient = recipientStore.fetchRecipient(serviceId: aci, transaction: tx)
 
         // If these values have already been merged, we can return the result
         // without any modifications. This will be the path taken in 99% of cases
@@ -503,7 +541,7 @@ class RecipientMergerImpl: RecipientMerger {
         // would match the the prior `if` check and return early without making any
         // modifications.
 
-        let phoneNumberRecipient = recipientDatabaseTable.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx)
+        let phoneNumberRecipient = recipientStore.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx)
         let alreadyKnownPni = phoneNumberRecipient?.pni
 
         return mergeAndNotify(
@@ -586,7 +624,7 @@ class RecipientMergerImpl: RecipientMerger {
         shouldUpdateStorageService: Bool,
         tx: DBWriteTransaction,
     ) -> SignalRecipient {
-        let phoneNumberRecipient = recipientDatabaseTable.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx)
+        let phoneNumberRecipient = recipientStore.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx)
 
         // If the phone number & PNI are already associated, do nothing.
         if let phoneNumberRecipient, phoneNumberRecipient.pni == pni {
@@ -595,7 +633,7 @@ class RecipientMergerImpl: RecipientMerger {
 
         Logger.info("Associating \(pni) with a phone number")
 
-        let pniRecipient = recipientDatabaseTable.fetchRecipient(serviceId: pni, transaction: tx)
+        let pniRecipient = recipientStore.fetchRecipient(serviceId: pni, transaction: tx)
 
         return mergeAndNotify(
             existingRecipients: [pniRecipient, phoneNumberRecipient].compacted(),
@@ -672,7 +710,7 @@ class RecipientMergerImpl: RecipientMerger {
         pni: Pni,
         tx: DBWriteTransaction,
     ) -> SignalRecipient {
-        let aciRecipient = recipientDatabaseTable.fetchRecipient(serviceId: aci, transaction: tx)
+        let aciRecipient = recipientStore.fetchRecipient(serviceId: aci, transaction: tx)
 
         // If the ACI & PNI are already associated, do nothing.
         if let aciRecipient, aciRecipient.pni == pni {
@@ -681,7 +719,7 @@ class RecipientMergerImpl: RecipientMerger {
 
         Logger.info("Associating \(aci) with \(pni)")
 
-        let pniRecipient = recipientDatabaseTable.fetchRecipient(serviceId: pni, transaction: tx)
+        let pniRecipient = recipientStore.fetchRecipient(serviceId: pni, transaction: tx)
         owsAssertDebug(pniRecipient?.phoneNumber == nil)
 
         return mergeAndNotify(
@@ -766,11 +804,11 @@ class RecipientMergerImpl: RecipientMerger {
     // MARK: - Helpers
 
     private func fetchPni(for phoneNumber: E164, tx: DBReadTransaction) -> Pni? {
-        return recipientDatabaseTable.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx)?.pni
+        return recipientStore.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx)?.pni
     }
 
     private func fetchPhoneNumber(for pni: Pni, tx: DBReadTransaction) -> E164? {
-        return E164(recipientDatabaseTable.fetchRecipient(serviceId: pni, transaction: tx)?.phoneNumber?.stringValue)
+        return E164(recipientStore.fetchRecipient(serviceId: pni, transaction: tx)?.phoneNumber?.stringValue)
     }
 
     // MARK: - Merge Handling
@@ -823,43 +861,34 @@ class RecipientMergerImpl: RecipientMerger {
         for affectedRecipient in otherUpdatedRecipients {
             if affectedRecipient.isEmpty {
                 // TODO: Should we clean up any more state related to the discarded recipient?
-                sessionStore.mergeRecipientId(affectedRecipient.id, into: mergedRecipient.id, localIdentity: .aci, tx: tx)
-                identityManager.mergeRecipient(affectedRecipient, into: mergedRecipient, tx: tx)
-
-                switch (affectedRecipient.status, mergedRecipient.status) {
-                case (.unspecified, _):
-                    // Old recipient has no status to take precedence.
-                    break
-                case (_, .blocked):
-                    // Don't undo blocking as a result of merging.
-                    break
-                case (.whitelisted, .whitelisted):
-                    break
-                case (.blocked, .unspecified), (.blocked, .whitelisted):
-                    mergedRecipient.status = .blocked
-                    mergedRecipient.blockedAt = affectedRecipient.blockedAt
-                case (.whitelisted, .unspecified):
-                    mergedRecipient.status = .whitelisted
-                    mergedRecipient.blockedAt = .unspecified
+                for applier in appliers {
+                    applier.mergeRecipient(
+                        affectedRecipient,
+                        into: &mergedRecipient,
+                        shouldUpdateStorageService: shouldUpdateStorageService,
+                        tx: tx,
+                    )
                 }
-
-                storyRecipientStore.mergeRecipient(affectedRecipient, into: mergedRecipient, tx: tx)
-                pinnedThreadMerger.mergeRecipientId(affectedRecipient.id, into: mergedRecipient.id, updateStorageService: shouldUpdateStorageService, tx: tx)
-                recipientDatabaseTable.removeRecipient(affectedRecipient, transaction: tx)
+                recipientStore.removeRecipient(affectedRecipient, transaction: tx)
             } else if oldRecipients.contains(where: { $0.uniqueId == affectedRecipient.uniqueId }) {
-                recipientDatabaseTable.updateRecipient(affectedRecipient, transaction: tx)
+                recipientStore.updateRecipient(affectedRecipient, transaction: tx)
                 searchableNameIndexer.update(affectedRecipient, tx: tx)
             } else {
-                recipientDatabaseTable.updateRecipient(affectedRecipient, transaction: tx)
+                recipientStore.updateRecipient(affectedRecipient, transaction: tx)
                 searchableNameIndexer.insert(affectedRecipient, tx: tx)
             }
         }
 
-        recipientDatabaseTable.updateRecipient(mergedRecipient, transaction: tx)
+        recipientStore.updateRecipient(mergedRecipient, transaction: tx)
         if oldRecipients.contains(where: { $0.uniqueId == mergedRecipient.uniqueId }) {
             searchableNameIndexer.update(mergedRecipient, tx: tx)
         } else {
             searchableNameIndexer.insert(mergedRecipient, tx: tx)
+        }
+
+        // Chat folder records include their members' identifiers.
+        for affectedRecipient in otherUpdatedRecipients + [mergedRecipient] where !affectedRecipient.isEmpty {
+            chatFolderManager.recordPendingUpdates(forRecipientRowId: affectedRecipient.id, tx: tx)
         }
 
         if shouldUpdateStorageService {
@@ -1010,6 +1039,78 @@ class RecipientMergerImpl: RecipientMerger {
             return pni.serviceIdString
         }
         return "aci"
+    }
+}
+
+// MARK: - Appliers
+
+struct SessionStoreRecipientMergeApplier: RecipientMergeApplier {
+    private let sessionStore: SessionStore
+    private let localIdentity: OWSIdentity
+
+    init(sessionStore: SessionStore, localIdentity: OWSIdentity) {
+        self.sessionStore = sessionStore
+        self.localIdentity = localIdentity
+    }
+
+    func mergeRecipient(
+        _ recipient: SignalRecipient,
+        into targetRecipient: inout SignalRecipient,
+        shouldUpdateStorageService: Bool,
+        tx: DBWriteTransaction,
+    ) {
+        sessionStore.mergeRecipientId(
+            recipient.id,
+            into: targetRecipient.id,
+            localIdentity: localIdentity,
+            tx: tx,
+        )
+    }
+}
+
+struct RecipientStatusMergeApplier: RecipientMergeApplier {
+    func mergeRecipient(
+        _ recipient: SignalRecipient,
+        into targetRecipient: inout SignalRecipient,
+        shouldUpdateStorageService: Bool,
+        tx: DBWriteTransaction,
+    ) {
+        switch (recipient.status, targetRecipient.status) {
+        case (.unspecified, _):
+            // Old recipient has no status to take precedence.
+            break
+        case (_, .blocked):
+            // Don't undo blocking as a result of merging.
+            break
+        case (.whitelisted, .whitelisted):
+            break
+        case (.blocked, .unspecified), (.blocked, .whitelisted):
+            targetRecipient.status = .blocked
+            targetRecipient.blockedAt = recipient.blockedAt
+        case (.whitelisted, .unspecified):
+            targetRecipient.status = .whitelisted
+            targetRecipient.blockedAt = .unspecified
+        }
+    }
+}
+
+struct ReactionMergeApplier: RecipientMergeApplier {
+    func mergeRecipient(
+        _ recipient: SignalRecipient,
+        into targetRecipient: inout SignalRecipient,
+        shouldUpdateStorageService: Bool,
+        tx: DBWriteTransaction,
+    ) {
+        for var sourceReaction in ReactionFinder.fetchReactions(forReactorId: recipient.id, tx: tx) {
+            let targetReaction = ReactionFinder(messageId: sourceReaction.messageId).reaction(for: targetRecipient.id, tx: tx)
+            if let targetReaction, targetReaction.id > sourceReaction.id {
+                sourceReaction.delete(tx: tx)
+            } else {
+                targetReaction?.delete(tx: tx)
+                // Update the source reaction to use the target's ID.
+                sourceReaction.setReactorId(targetRecipient.id, tx: tx)
+            }
+        }
     }
 }
 

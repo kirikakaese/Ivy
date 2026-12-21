@@ -15,7 +15,6 @@ public protocol UsernameEducationManager {
 
 struct UsernameEducationManagerImpl: UsernameEducationManager {
     private enum Constants {
-        static let collectionName: String = "UsernameEducation"
         static let shouldShowUsernameEducationKey: String = "shouldShow"
         static let shouldShowUsernameLinkTooltipKey: String = "shouldShowTooltip"
     }
@@ -23,38 +22,38 @@ struct UsernameEducationManagerImpl: UsernameEducationManager {
     private let keyValueStore: KeyValueStore
 
     init() {
-        keyValueStore = KeyValueStore(collection: Constants.collectionName)
+        keyValueStore = KeyValueStore(collection: "UsernameEducation")
     }
 
     func shouldShowUsernameEducation(tx: DBReadTransaction) -> Bool {
-        return keyValueStore.getBool(
-            Constants.shouldShowUsernameEducationKey,
-            defaultValue: true,
-            transaction: tx,
-        )
+        return keyValueStore.fetchValue(
+            Bool.self,
+            forKey: Constants.shouldShowUsernameEducationKey,
+            tx: tx,
+        ) ?? true
     }
 
     func setShouldShowUsernameEducation(_ shouldShow: Bool, tx: DBWriteTransaction) {
-        keyValueStore.setBool(
+        keyValueStore.writeValue(
             shouldShow,
-            key: Constants.shouldShowUsernameEducationKey,
-            transaction: tx,
+            forKey: Constants.shouldShowUsernameEducationKey,
+            tx: tx,
         )
     }
 
     func shouldShowUsernameLinkTooltip(tx: DBReadTransaction) -> Bool {
-        return keyValueStore.getBool(
-            Constants.shouldShowUsernameLinkTooltipKey,
-            defaultValue: true,
-            transaction: tx,
-        )
+        return keyValueStore.fetchValue(
+            Bool.self,
+            forKey: Constants.shouldShowUsernameLinkTooltipKey,
+            tx: tx,
+        ) ?? true
     }
 
     func setShouldShowUsernameLinkTooltip(_ shouldShow: Bool, tx: DBWriteTransaction) {
-        keyValueStore.setBool(
+        keyValueStore.writeValue(
             shouldShow,
-            key: Constants.shouldShowUsernameLinkTooltipKey,
-            transaction: tx,
+            forKey: Constants.shouldShowUsernameLinkTooltipKey,
+            tx: tx,
         )
     }
 }

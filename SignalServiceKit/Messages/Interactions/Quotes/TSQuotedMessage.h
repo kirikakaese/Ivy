@@ -55,6 +55,9 @@ typedef NS_ENUM(NSUInteger, TSQuotedMessageContentSource) {
 
 @property (nonatomic, readonly) BOOL isPoll;
 
+@property (nullable, nonatomic, readonly) NSData *privateReplyGroupId;
+@property (nonatomic, readonly) BOOL isPrivateReply;
+
 #pragma mark - Attachments
 
 - (nullable OWSAttachmentInfo *)attachmentInfo;
@@ -70,7 +73,8 @@ typedef NS_ENUM(NSUInteger, TSQuotedMessageContentSource) {
        quotedAttachmentForSending:(nullable OWSAttachmentInfo *)attachmentInfo
                       isGiftBadge:(BOOL)isGiftBadge
           isTargetMessageViewOnce:(BOOL)isTargetMessageViewOnce
-                           isPoll:(BOOL)isPoll;
+                           isPoll:(BOOL)isPoll
+              privateReplyGroupId:(nullable NSData *)privateReplyGroupId;
 
 // used when receiving quoted messages. Do not call directly outside AttachmentManager.
 - (instancetype)initWithTimestamp:(uint64_t)timestamp
@@ -81,7 +85,8 @@ typedef NS_ENUM(NSUInteger, TSQuotedMessageContentSource) {
      receivedQuotedAttachmentInfo:(nullable OWSAttachmentInfo *)attachmentInfo
                       isGiftBadge:(BOOL)isGiftBadge
           isTargetMessageViewOnce:(BOOL)isTargetMessageViewOnce
-                           isPoll:(BOOL)isPoll;
+                           isPoll:(BOOL)isPoll
+              privateReplyGroupId:(nullable NSData *)privateReplyGroupId;
 
 // used when restoring quoted messages from backups
 + (instancetype)quotedMessageFromBackupWithTargetMessageTimestamp:(nullable NSNumber *)timestamp
@@ -92,7 +97,9 @@ typedef NS_ENUM(NSUInteger, TSQuotedMessageContentSource) {
                                              quotedAttachmentInfo:(nullable OWSAttachmentInfo *)attachmentInfo
                                                       isGiftBadge:(BOOL)isGiftBadge
                                           isTargetMessageViewOnce:(BOOL)isTargetMessageViewOnce
-                                                           isPoll:(BOOL)isPoll;
+                                                           isPoll:(BOOL)isPoll
+                                              privateReplyGroupId:(nullable NSData *)privateReplyGroupId
+                                   isPrivateReplyWithUnknownGroup:(BOOL)isPrivateReplyWithUnknownGroup;
 
 @end
 

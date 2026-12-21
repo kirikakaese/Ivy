@@ -13,7 +13,7 @@ class ComposeViewController: RecipientPickerContainerViewController {
 
         title = OWSLocalizedString("MESSAGE_COMPOSEVIEW_TITLE", comment: "Title for the compose view.")
 
-        view.backgroundColor = Theme.backgroundColor
+        view.backgroundColor = .Signal.background
 
         recipientPicker.shouldShowInvites = true
         recipientPicker.shouldShowNewGroup = true
@@ -53,28 +53,11 @@ class ComposeViewController: RecipientPickerContainerViewController {
     /// Presents the conversation for the given thread and dismisses this
     /// controller such that the conversation is visible.
     func newConversation(thread: TSThread) {
-        presentingViewController?.dismiss(animated: true)
-        if let transitionCoordinator = presentingViewController?.transitionCoordinator {
-            // When transitionCoordinator is present, coordinate the immediate presentation of
-            // the conversationVC with the animated dismissal of the compose VC
-            transitionCoordinator.animate { _ in
-                UIView.performWithoutAnimation {
-                    SignalApp.shared.presentConversationForThread(
-                        threadUniqueId: thread.uniqueId,
-                        action: .compose,
-                        animated: false,
-                    )
-                }
-            }
-        } else {
-            // There isn't a transition coordinator present for some reason, revert to displaying
-            // the conversation VC in parallel with the animated dismissal of the compose VC
-            SignalApp.shared.presentConversationForThread(
-                threadUniqueId: thread.uniqueId,
-                action: .compose,
-                animated: false,
-            )
-        }
+        SignalApp.shared.presentConversationForThread(
+            threadUniqueId: thread.uniqueId,
+            action: .compose,
+            animated: true,
+        )
     }
 
     func showNewGroupUI() {

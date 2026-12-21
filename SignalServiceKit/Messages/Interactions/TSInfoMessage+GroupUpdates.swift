@@ -94,7 +94,7 @@ public extension TSInfoMessage {
     private static var groupUpdateItemBuilder: GroupUpdateItemBuilder {
         return GroupUpdateItemBuilderImpl(
             contactsManager: SSKEnvironment.shared.contactManagerRef,
-            recipientDatabaseTable: DependenciesBridge.shared.recipientDatabaseTable,
+            recipientStore: RecipientStore(),
         )
     }
 
@@ -133,6 +133,7 @@ public extension TSInfoMessage {
             updateItems = Self.groupUpdateItemBuilder.displayableUpdateItemsForPrecomputed(
                 precomputedUpdateItems: persistableItems,
                 localIdentifiers: localIdentifiers,
+                isLocalUserGroupAdmin: isLocalUserGroupAdmin(localIdentifiers: localIdentifiers, tx: tx),
                 tx: tx,
             )
         }
@@ -178,10 +179,18 @@ public extension TSInfoMessage {
                 Self.groupUpdateItemBuilder.displayableUpdateItemsForPrecomputed(
                     precomputedUpdateItems: $0,
                     localIdentifiers: localIdentifiers,
+                    isLocalUserGroupAdmin: isLocalUserGroupAdmin(localIdentifiers: localIdentifiers, tx: tx),
                     tx: tx,
                 )
             }
         }
+    }
+
+    private func isLocalUserGroupAdmin(localIdentifiers: LocalIdentifiers, tx: DBReadTransaction) -> Bool {
+        guard let groupThread = TSThread.fetchViaCache(uniqueId: uniqueThreadId, transaction: tx) as? TSGroupThread else {
+            return false
+        }
+        return groupThread.groupModel.groupMembership.isFullMemberAndAdministrator(localIdentifiers.aci)
     }
 
     // MARK: -
@@ -232,6 +241,7 @@ public extension TSInfoMessage {
                 newDisappearingMessageToken: newGroupModel.dmToken,
                 localIdentifiers: localIdentifiers,
                 groupUpdateSource: source,
+                dataDeletionRequest: nil,
                 tx: tx,
             )
         }

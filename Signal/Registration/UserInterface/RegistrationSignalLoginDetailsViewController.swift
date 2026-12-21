@@ -3,21 +3,74 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
+import AuthenticationServices
 import LibSignalClient
 import SignalServiceKit
 import SignalUI
 
-// MARK: - RegistrationSignalLoginDetailsPresenter
+// MARK: - RegistrationSignalLoginDataProvider
 
-protocol RegistrationSignalLoginDetailsPresenter: AnyObject {
-    // TODO[#less]: Add callbacks to move to 'manuallly save login' step, or to continue with registration
+protocol RegistrationSignalLoginDataProvider {
+    var aci: Aci { get }
+    var aep: SignalServiceKit.AccountEntropyPool { get }
+    var passwordManager: () -> PasswordManagerManager { get }
+}
+
+extension RegistrationSignalLoginDataProvider {
+
+    @available(iOS 26.2, *)
+    @MainActor
+    func saveToPasswordManager(
+        presenter: UIViewController,
+        completion: (() -> Void),
+    ) async throws {
+        guard let anchor = presenter.view.window else { return }
+
+        // Save/update the credential
+        try await ModalActivityIndicatorViewController.presentAndPropagateResult(
+            from: presenter,
+        ) {
+            try await self.passwordManager().save(
+                aci: self.aci,
+                accountEntropyPool: self.aep,
+                anchor: anchor,
+            )
+        }
+
+        try Task.checkCancellation()
+
+        let shouldContinue = await withCheckedContinuation { continuation in
+            let heroSheet = ConfirmLoginSavedHeroSheetViewController() { shouldContinue in
+                continuation.resume(returning: shouldContinue)
+            }
+            presenter.present(heroSheet, animated: true)
+        }
+
+        guard shouldContinue else { return }
+
+        // Verify it was saved & matches
+        try await ModalActivityIndicatorViewController.presentAndPropagateResult(
+            from: presenter,
+        ) {
+            try await self.passwordManager().validateSavedSignalLogin(
+                aci: self.aci,
+                accountEntropyPool: self.aep,
+                anchor: anchor,
+            )
+        }
+
+        completion()
+    }
 }
 
 // MARK: - RegistrationSignalLoginDetailsState
 
-public struct RegistrationSignalLoginDetailsState: Equatable {
+public struct RegistrationSignalLoginDetailsState: RegistrationSignalLoginDataProvider {
     let aci: Aci
     let aep: SignalServiceKit.AccountEntropyPool
+    let hideBackButton: Bool
+    let confirmLogin: @MainActor () -> Void
+    let passwordManager: () -> PasswordManagerManager
 }
 
 // MARK: - RegistrationSignalLoginDetailsViewController
@@ -37,17 +90,17 @@ class RegistrationSignalLoginDetailsViewController: OWSViewController {
     }
 
     private let state: RegistrationSignalLoginDetailsState
-    private weak var presenter: RegistrationSignalLoginDetailsPresenter?
+    private let goToNextStep: @MainActor () -> Void
 
     init(
         state: RegistrationSignalLoginDetailsState,
-        presenter: RegistrationSignalLoginDetailsPresenter,
+        goToNextStep: @escaping @MainActor () -> Void,
     ) {
         self.state = state
-        self.presenter = presenter
+        self.goToNextStep = goToNextStep
 
         super.init()
-        navigationItem.hidesBackButton = true
+        navigationItem.hidesBackButton = state.hideBackButton
     }
 
     @available(*, unavailable)
@@ -155,15 +208,18 @@ class RegistrationSignalLoginDetailsViewController: OWSViewController {
 
         // Buttons
 
-        let saveToPasswordManagerButton = UIButton(
-            configuration: .largePrimary(title: OWSLocalizedString(
-                "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_BUTTON",
-                comment: "Button on the 'Signal Login details' screen to save the Signal Login to a password manager.",
-            )),
-            primaryAction: UIAction { [weak self] _ in
-                self?.didTapSaveToPasswordManager()
-            },
-        )
+        var saveToPasswordManagerButton: UIButton?
+        if #available(iOS 26.2, *) {
+            saveToPasswordManagerButton = UIButton(
+                configuration: .largePrimary(title: OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_BUTTON",
+                    comment: "Button on the 'Signal Login details' screen to save the Signal Login to a password manager.",
+                )),
+                primaryAction: UIAction { [weak self] _ in
+                    self?.didTapSaveToPasswordManager()
+                },
+            )
+        }
 
         let saveManuallyButton = UIButton(
             configuration: .largeSecondary(title: OWSLocalizedString(
@@ -176,12 +232,14 @@ class RegistrationSignalLoginDetailsViewController: OWSViewController {
         )
 
         stackView.addArrangedSubview(
-            [saveToPasswordManagerButton, saveManuallyButton].enclosedInVerticalStackView(isFullWidthButtons: true),
+            [saveToPasswordManagerButton, saveManuallyButton].compacted().enclosedInVerticalStackView(isFullWidthButtons: true),
         )
 
-        NSLayoutConstraint.activate([
-            saveManuallyButton.heightAnchor.constraint(equalTo: saveToPasswordManagerButton.heightAnchor),
-        ])
+        if let saveToPasswordManagerButton {
+            NSLayoutConstraint.activate([
+                saveManuallyButton.heightAnchor.constraint(equalTo: saveToPasswordManagerButton.heightAnchor),
+            ])
+        }
     }
 
     // MARK: Card
@@ -320,15 +378,198 @@ class RegistrationSignalLoginDetailsViewController: OWSViewController {
     // MARK: Actions
 
     private func didTapViewDetails() {
-        // TODO[#less]: Show the full account ID and recovery key.
+        let viewController = RegistrationSignalLoginFullDetailsViewController(
+            state: RegistrationSignalLoginFullDetailsState(
+                aci: state.aci,
+                aep: state.aep,
+                detailsDisplayType: .basicDetails,
+                passwordManager: state.passwordManager,
+            ),
+            goToNextStep: {},
+        )
+        self.present(UINavigationController(rootViewController: viewController), animated: true)
     }
 
+    @available(iOS 26.2, *)
     private func didTapSaveToPasswordManager() {
-        // TODO[#less]: Save the Signal Login to a password manager.
+        let actionSheet = ActionSheetController(
+            title: OWSLocalizedString(
+                "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_TITLE",
+                comment: "Title for prompt confirming the user wants to save their Signal Login to a password manager.",
+            ),
+            message: OWSLocalizedString(
+                "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_CONFIRM_MESSAGE",
+                comment: "Message for prompt confirming the user wants to save their Signal Login to a password manager.",
+            ),
+        )
+        actionSheet.addAction(ActionSheetAction(
+            title: CommonStrings.continueButton,
+        ) { _ in
+            self.saveToPasswordManager()
+        })
+        actionSheet.addAction(.cancel)
+        presentActionSheet(actionSheet)
+    }
+
+    @available(iOS 26.2, *)
+    private func saveToPasswordManager() {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await state.saveToPasswordManager(presenter: self) {
+                    // Save/update the credential
+                    self.state.confirmLogin()
+                    self.goToNextStep()
+                }
+            } catch {
+                Logger.error("Could not save credential \(error)")
+                RegistrationSignalLoginDetailsViewController.showCredentialValidationError(
+                    error: error,
+                    saveToPasswordManagerHandler: { [weak self] _ in
+                        self?.saveToPasswordManager()
+                    },
+                    saveManuallyHandler: { [weak self] _ in
+                        self?.didTapSaveManually()
+                    },
+                    presenter: self,
+                )
+            }
+        }
     }
 
     private func didTapSaveManually() {
-        // TODO[#less]: Manually save the Signal Login.
+        let viewController = RegistrationSignalLoginFullDetailsViewController(
+            state: RegistrationSignalLoginFullDetailsState(
+                aci: state.aci,
+                aep: state.aep,
+                detailsDisplayType: .confirmManualEntry,
+                passwordManager: state.passwordManager,
+            ),
+            goToNextStep: { [weak self] in
+                self?.state.confirmLogin()
+                self?.goToNextStep()
+            },
+        )
+        navigationController?.pushViewController(viewController, animated: true)
+    }
+
+    static func showCredentialValidationError(
+        error: Error,
+        saveToPasswordManagerHandler: @escaping ActionSheetAction.Handler,
+        saveManuallyHandler: ActionSheetAction.Handler?,
+        presenter: UIViewController,
+    ) {
+        let (title, message) = switch error {
+        case is CancellationError:
+            (
+                OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_TITLE",
+                    comment: "Title for error prompt when saved password flow is cancelled.",
+                ),
+                OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_CANCEL_MESSAGE",
+                    comment: "Message for error prompt when saved password flow is cancelled.",
+                ),
+            )
+        case PasswordManagerManager.CredentialError.credentialMismatch:
+            (
+                OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_TITLE",
+                    comment: "Title for error prompt when saved password doesn't match the one being saved.",
+                ),
+                OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_VERIFYING_PASSWORD_ERROR_MESSAGE",
+                    comment: "Message for error prompt when saved password doesn't match the one being saved.",
+                ),
+            )
+        case PasswordManagerManager.CredentialError.credentialMissing:
+            fallthrough
+        default:
+            (
+                OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_TITLE",
+                    comment: "Title for error prompt when saved password wasn't found or failed to save.",
+                ),
+                OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVING_PASSWORD_ERROR_MESSAGE",
+                    comment: "Title for error prompt when saved password wasn't found or failed to save.",
+                ),
+            )
+        }
+
+        let actionSheet = ActionSheetController(title: title, message: message)
+
+        if #available(iOS 26.2, *) {
+            actionSheet.addAction(ActionSheetAction(
+                title: OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_TO_PASSWORD_MANAGER_BUTTON",
+                    comment: "Button on the 'Signal Login details' screen to save the Signal Login to a password manager.",
+                ),
+                handler: saveToPasswordManagerHandler,
+            ))
+        }
+
+        if let saveManuallyHandler {
+            actionSheet.addAction(ActionSheetAction(
+                title: OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_DETAILS_SAVE_MANUALLY_BUTTON",
+                    comment: "Button on the 'Signal Login details' screen to save the Signal Login manually.",
+                ),
+                handler: saveManuallyHandler,
+            ))
+        }
+
+        actionSheet.addAction(.cancel)
+        presenter.presentActionSheet(actionSheet)
+    }
+}
+
+final class ConfirmLoginSavedHeroSheetViewController: HeroSheetViewController {
+
+    override var canBeDismissed: Bool { false }
+    override var prefersGrabberVisible: Bool { false }
+
+    init(onContinue: @escaping (Bool) -> Void) {
+        super.init(
+            hero: .image(.confirmLoginCheck),
+            title: OWSLocalizedString(
+                "REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_TITLE",
+                comment: "Title of prompt asking to confirm saved Signal Login information.",
+            ),
+            body: HeroSheetViewController.Body([
+                .text(
+                    .plain(
+                        OWSLocalizedString(
+                            "REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_MESSAGE",
+                            comment: "Message for prompt asking to confirm saved Signal Login information.",
+                        ),
+                    ),
+                    alignment: .center,
+                    color: UIColor.Signal.secondaryLabel,
+                ),
+            ]),
+            primary: .button(HeroSheetViewController.Button(
+                title: CommonStrings.continueButton,
+                style: .primary,
+                action: .custom({ heroSheet in
+                    heroSheet.dismiss(animated: true) {
+                        onContinue(true)
+                    }
+                }),
+            )),
+            secondary: .button(HeroSheetViewController.Button(
+                title: OWSLocalizedString(
+                    "REGISTRATION_SIGNAL_LOGIN_CONFIRM_DETAILS_SHOW_AGAIN_ACTION",
+                    comment: "Action on Signal Login confirmation prompt asking to display login info again.",
+                ),
+                style: .secondary,
+                action: .custom({ heroSheet in
+                    heroSheet.dismiss(animated: true) {
+                        onContinue(false)
+                    }
+                }),
+            )),
+        )
     }
 }
 
@@ -336,20 +577,19 @@ class RegistrationSignalLoginDetailsViewController: OWSViewController {
 
 #if DEBUG
 
-private class PreviewRegistrationSignalLoginDetailsPresenter: RegistrationSignalLoginDetailsPresenter {
-}
-
 @available(iOS 17, *)
 #Preview {
     let state = RegistrationSignalLoginDetailsState(
         aci: Aci.randomForTesting(),
         aep: AccountEntropyPool(),
+        hideBackButton: true,
+        confirmLogin: {},
+        passwordManager: { fatalError("not implemented") },
     )
-    let presenter = PreviewRegistrationSignalLoginDetailsPresenter()
     return UINavigationController(
         rootViewController: RegistrationSignalLoginDetailsViewController(
             state: state,
-            presenter: presenter,
+            goToNextStep: {},
         ),
     )
 }

@@ -67,7 +67,7 @@ public struct LinkingProvisioningMessage {
         self.provisioningVersion = provisioningVersion
     }
 
-    public init(_ proto: ProvisioningProtos_ProvisionMessage) throws {
+    public init(_ proto: Signalservice_ProvisionMessage) throws {
         self.aciIdentityKeyPair = try IdentityKeyPair(
             publicKey: PublicKey(proto.aciIdentityKeyPublic),
             privateKey: PrivateKey(proto.aciIdentityKeyPrivate),
@@ -128,8 +128,10 @@ public struct LinkingProvisioningMessage {
         self.ephemeralBackupKey = ephemeralBackupKey
     }
 
-    public func buildEncryptedMessageBody(theirPublicKey: PublicKey) throws -> Data {
-        var message = ProvisioningProtos_ProvisionMessage()
+    /// - Parameter theirPublicKey: The secondary's public key from its provisioning QR code.
+    /// - Returns: A serialized `ProvisionEnvelope`.
+    public func buildEncryptedMessageBody(theirPublicKey: ProvisioningPublicKey) throws -> Data {
+        var message = Signalservice_ProvisionMessage()
         message.aciIdentityKeyPublic = aciIdentityKeyPair.publicKey.serialize()
         message.aciIdentityKeyPrivate = aciIdentityKeyPair.privateKey.serialize()
         message.provisioningCode = provisioningCode
@@ -155,22 +157,13 @@ public struct LinkingProvisioningMessage {
 
         let plainTextProvisionMessage = try message.serializedData()
 
-        // Note that this is a one-time-use *cipher* public key, not our Signal *identity* public key
-        let ourKeyPair = IdentityKeyPair.generate()
-        let cipher = ProvisioningCipher(ourKeyPair: ourKeyPair)
-        let encryptedProvisionMessage: Data
         do {
-            encryptedProvisionMessage = try cipher.encrypt(
-                plainTextProvisionMessage,
-                theirPublicKey: theirPublicKey,
+            return try encryptProvisionMessage(
+                secondaryPublicKey: theirPublicKey,
+                provisionMessage: plainTextProvisionMessage,
             )
         } catch {
             throw OWSAssertionError("Failed to encrypt provision message")
         }
-
-        var envelope = ProvisioningProtos_ProvisionEnvelope()
-        envelope.publicKey = ourKeyPair.publicKey.serialize()
-        envelope.body = encryptedProvisionMessage
-        return try envelope.serializedData()
     }
 }

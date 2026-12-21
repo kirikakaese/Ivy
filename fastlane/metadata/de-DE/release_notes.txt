@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal ist jetzt für iPhone Duo optimiert, sodass du mit einem einzigen Update gleich zwei Bildschirme abdecken kannst. Wir werden auch in Zukunft weitere Verbesserungen vornehmen.
+=======
+• Die Sticker-Tastatur könnte nicht besser sein, und jetzt gibt’s sogar eine neue Suchoberfläche, mit der du ganz einfach den passenden Sticker für jede Lebenslage findest.
+• Dieses Update bringt außerdem einige weitere Verbesserungen für die Benutzeroberfläche des iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

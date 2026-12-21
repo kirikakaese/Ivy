@@ -69,6 +69,6 @@ public class PreKeyStoreImpl {
     }
 
     func removeMetadata(tx: DBWriteTransaction) {
-        metadataStore.removeAll(transaction: tx)
+        metadataStore.removeAll(tx: tx)
     }
 }

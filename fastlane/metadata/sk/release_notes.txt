@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal je teraz optimalizovaný pre iPhone Duo.
+=======
+• Aktualizácie klávesnice s nálepkami vrátane nového vyhľadávacieho rozhrania.
+• Ďalšie vylepšenia rozhrania pre iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

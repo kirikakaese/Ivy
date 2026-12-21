@@ -4,7 +4,7 @@
 //
 
 import Foundation
-public import LibSignalClient
+import LibSignalClient
 
 public class TSAccountManagerImpl: TSAccountManager {
 
@@ -12,7 +12,7 @@ public class TSAccountManagerImpl: TSAccountManager {
     private let dateProvider: DateProvider
     private let db: any DB
 
-    private let kvStore: NewKeyValueStore
+    private let kvStore: KeyValueStore
 
     private let accountStateLock = UnfairLock()
     private var cachedAccountState: AccountState?
@@ -27,7 +27,7 @@ public class TSAccountManagerImpl: TSAccountManager {
         self.dateProvider = dateProvider
         self.db = db
 
-        let kvStore = NewKeyValueStore(
+        let kvStore = KeyValueStore(
             collection: "TSStorageUserAccountCollection",
         )
         self.kvStore = kvStore
@@ -107,12 +107,7 @@ public class TSAccountManagerImpl: TSAccountManager {
         case .aci: Keys.aciRegistrationIdKey
         case .pni: Keys.pniRegistrationIdKey
         }
-        kvStore.writeValue(Int64(newRegistrationId), forKey: key, tx: tx)
-    }
-
-    public func clearRegistrationIds(tx: DBWriteTransaction) {
-        kvStore.removeValue(forKey: Keys.aciRegistrationIdKey, tx: tx)
-        kvStore.removeValue(forKey: Keys.pniRegistrationIdKey, tx: tx)
+        kvStore.writeValue(Int64(safeCast: newRegistrationId), forKey: key, tx: tx)
     }
 
     // MARK: - Manual Message Fetch
@@ -247,34 +242,29 @@ extension TSAccountManagerImpl: LocalIdentifiersSetter {
         }
     }
 
-    public func resetForReregistration(
-        localIdentifiers: ReregisteringLocalIdentifiers,
-        isPrimaryDevice: Bool,
-        tx: DBWriteTransaction,
-    ) {
+    public func resetForRegistration(tx: DBWriteTransaction) {
         mutateWithLock(tx: tx) {
-            Self.regStateLogger.info("resetting for reregistration; isPrimary? \(isPrimaryDevice)")
-
-            kvStore.writeValue(localIdentifiers.phoneNumber, forKey: Keys.reregistrationPhoneNumber, tx: tx)
-            kvStore.writeValue(localIdentifiers.aci?.serviceIdUppercaseString, forKey: Keys.reregistrationAci, tx: tx)
-            kvStore.writeValue(isPrimaryDevice, forKey: Keys.reregistrationWasPrimaryDevice, tx: tx)
+            Self.regStateLogger.info("resetting for registration")
 
             let keysToKeep: Set<String> = [
+                // These define our current identity and are updated during registration.
+                Keys.isDeregisteredOrDelinked,
+                Keys.localAci,
+                Keys.localPhoneNumber,
+                Keys.localPni,
+                Keys.authCredentialSalt,
+                Keys.deviceId,
+                // We explicitly want to maintian these across re-registrations.
                 Keys.isDiscoverableByPhoneNumber,
                 Keys.lastSetIsDiscoverableByPhoneNumber,
+                // If these are already set, we need to keep them to maintain this state.
                 Keys.reregistrationAci,
                 Keys.reregistrationPhoneNumber,
                 Keys.reregistrationWasPrimaryDevice,
             ]
             let keysToRemove: Set<String> = [
-                Keys.deviceId,
-                Keys.isDeregisteredOrDelinked,
                 Keys.isManualMessageFetchEnabled,
                 Keys.isTransferInProgress,
-                Keys.localAci,
-                Keys.localPhoneNumber,
-                Keys.localPni,
-                Keys.authCredentialSalt,
                 Keys.aciRegistrationIdKey,
                 Keys.pniRegistrationIdKey,
                 Keys.registrationDate,
@@ -450,7 +440,7 @@ extension TSAccountManagerImpl {
         }
 
         init(
-            kvStore: NewKeyValueStore,
+            kvStore: KeyValueStore,
             tx: DBReadTransaction,
         ) {
             // WARNING: AccountState is loaded before data migrations have run (as well as after).
@@ -527,7 +517,7 @@ extension TSAccountManagerImpl {
         }
 
         private static func loadLocalIdentifiers(
-            kvStore: NewKeyValueStore,
+            kvStore: KeyValueStore,
             tx: DBReadTransaction,
         ) -> (aci: Aci?, phoneNumber: String?, pni: Pni?, authCredentialSalt: AuthCredentialSalt?) {
             let localNumber = kvStore.fetchValue(String.self, forKey: Keys.localPhoneNumber, tx: tx)
@@ -545,7 +535,7 @@ extension TSAccountManagerImpl {
             authCredentialSalt: AuthCredentialSalt?,
             isPrimaryDevice: Bool?,
             isTransferInProgress: Bool,
-            kvStore: NewKeyValueStore,
+            kvStore: KeyValueStore,
             tx: DBReadTransaction,
         ) -> TSRegistrationState {
             // Go in semi-reverse order; with higher priority stuff going first.
@@ -573,13 +563,19 @@ extension TSAccountManagerImpl {
                 phoneNumber: kvStore.fetchValue(String.self, forKey: Keys.reregistrationPhoneNumber, tx: tx),
                 aci: Aci.parseFrom(aciString: kvStore.fetchValue(String.self, forKey: Keys.reregistrationAci, tx: tx)),
             )
+            // TODO: Move this logic into a GRDB migration.
+            // These values are no longer set, but existing installations may have them.
             if let reregisteringLocalIdentifiers {
-                // (Note: isDeregistered is probably also true; this takes precedence.)
+                let localIdentifiers = DeregisteredLocalIdentifiers(
+                    aci: reregisteringLocalIdentifiers.aci,
+                    phoneNumber: reregisteringLocalIdentifiers.phoneNumber,
+                    pni: nil,
+                )
                 let shouldDefaultToPrimaryDevice = UIDevice.current.userInterfaceIdiom == .phone
                 if kvStore.fetchValue(Bool.self, forKey: Keys.reregistrationWasPrimaryDevice, tx: tx) ?? shouldDefaultToPrimaryDevice {
-                    return .reregistering(reregisteringLocalIdentifiers)
+                    return .deregistered(localIdentifiers)
                 } else {
-                    return .relinking(reregisteringLocalIdentifiers)
+                    return .delinked(localIdentifiers)
                 }
             }
             let isDeregisteredOrDelinked = kvStore.fetchValue(Bool.self, forKey: Keys.isDeregisteredOrDelinked, tx: tx) ?? false

@@ -8,14 +8,14 @@ import GRDB
 public import LibSignalClient
 
 public struct RecipientFetcher {
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let searchableNameIndexer: any SearchableNameIndexer
 
     public init(
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         searchableNameIndexer: any SearchableNameIndexer,
     ) {
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.searchableNameIndexer = searchableNameIndexer
     }
 
@@ -24,7 +24,7 @@ public struct RecipientFetcher {
     }
 
     public func fetchOrCreateImpl(serviceId: ServiceId, tx: DBWriteTransaction) -> (inserted: Bool, recipientAfterInsert: SignalRecipient) {
-        if let serviceIdRecipient = recipientDatabaseTable.fetchRecipient(serviceId: serviceId, transaction: tx) {
+        if let serviceIdRecipient = recipientStore.fetchRecipient(serviceId: serviceId, transaction: tx) {
             return (inserted: false, serviceIdRecipient)
         }
         let newInstance = failIfThrowsDatabaseError { () throws(GRDB.DatabaseError) in
@@ -34,7 +34,7 @@ public struct RecipientFetcher {
     }
 
     public func fetchOrCreate(phoneNumber: E164, tx: DBWriteTransaction) -> SignalRecipient {
-        if let result = recipientDatabaseTable.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx) {
+        if let result = recipientStore.fetchRecipient(phoneNumber: phoneNumber.stringValue, transaction: tx) {
             return result
         }
         let result = failIfThrowsDatabaseError { () throws(GRDB.DatabaseError) in
@@ -42,6 +42,20 @@ public struct RecipientFetcher {
         }
         searchableNameIndexer.insert(result, tx: tx)
         return result
+    }
+
+    func fetchOrCreate(contactThread: TSContactThread, tx: DBWriteTransaction) -> SignalRecipient? {
+        let serviceId = contactThread.contactUUID.flatMap { try? ServiceId.parseFrom(serviceIdString: $0) }
+        if let aci = serviceId as? Aci {
+            return fetchOrCreate(serviceId: aci, tx: tx)
+        }
+        if let phoneNumber = E164(contactThread.contactPhoneNumber) {
+            return fetchOrCreate(phoneNumber: phoneNumber, tx: tx)
+        }
+        if let pni = serviceId as? Pni {
+            return fetchOrCreate(serviceId: pni, tx: tx)
+        }
+        return nil
     }
 
     public func fetchOrCreate(address: SignalServiceAddress, tx: DBWriteTransaction) -> SignalRecipient? {

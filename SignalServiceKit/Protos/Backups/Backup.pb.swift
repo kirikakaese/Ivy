@@ -195,7 +195,7 @@ public nonisolated struct BackupProto_BackupInfo: Sendable {
 ///    LTR locales), but can appear anywhere relative to other frames respecting
 ///    rule 2 (after Recipients and Chats).
 ///
-/// Recipients, Chats, StickerPacks, AdHocCalls, and NotificationProfiles
+/// Recipients, Chats, StickerPacks, AdHocCalls, NotificationProfiles, and FavoriteStickerList
 /// can be in any order. (But must respect rule 2.)
 ///
 /// For example, Chats may all be together at the beginning,
@@ -240,12 +240,12 @@ public nonisolated struct BackupProto_Frame: Sendable {
     set {item = .chatItem(newValue)}
   }
 
-  public var stickerPack: BackupProto_StickerPack {
+  public var installedStickerPack: BackupProto_StickerPack {
     get {
-      if case .stickerPack(let v)? = item {return v}
+      if case .installedStickerPack(let v)? = item {return v}
       return BackupProto_StickerPack()
     }
-    set {item = .stickerPack(newValue)}
+    set {item = .installedStickerPack(newValue)}
   }
 
   public var adHocCall: BackupProto_AdHocCall {
@@ -272,6 +272,22 @@ public nonisolated struct BackupProto_Frame: Sendable {
     set {item = .chatFolder(newValue)}
   }
 
+  public var hiddenStickerPack: BackupProto_StickerPack {
+    get {
+      if case .hiddenStickerPack(let v)? = item {return v}
+      return BackupProto_StickerPack()
+    }
+    set {item = .hiddenStickerPack(newValue)}
+  }
+
+  public var favoriteStickerList: BackupProto_FavoriteStickerList {
+    get {
+      if case .favoriteStickerList(let v)? = item {return v}
+      return BackupProto_FavoriteStickerList()
+    }
+    set {item = .favoriteStickerList(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   /// If unset, importers should skip this frame without throwing an error.
@@ -280,10 +296,12 @@ public nonisolated struct BackupProto_Frame: Sendable {
     case recipient(BackupProto_Recipient)
     case chat(BackupProto_Chat)
     case chatItem(BackupProto_ChatItem)
-    case stickerPack(BackupProto_StickerPack)
+    case installedStickerPack(BackupProto_StickerPack)
     case adHocCall(BackupProto_AdHocCall)
     case notificationProfile(BackupProto_NotificationProfile)
     case chatFolder(BackupProto_ChatFolder)
+    case hiddenStickerPack(BackupProto_StickerPack)
+    case favoriteStickerList(BackupProto_FavoriteStickerList)
 
   }
 
@@ -1596,6 +1614,11 @@ public nonisolated struct BackupProto_Group: @unchecked Sendable {
   public var blockedAtTimestamp: UInt64 {
     get {_storage._blockedAtTimestamp}
     set {_uniqueStorage()._blockedAtTimestamp = newValue}
+  }
+
+  public var deletedTombstone: Bool {
+    get {_storage._deletedTombstone}
+    set {_uniqueStorage()._deletedTombstone = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -4119,7 +4142,37 @@ public nonisolated struct BackupProto_Quote: Sendable {
 
   public var type: BackupProto_Quote.TypeEnum = .unknown
 
+  /// We don't always know the group for a private reply in cases where groups were fully deleted after
+  /// receiving the message. Always prefer setting the [privateReplyGroupRecipientId] if available, falling back to
+  /// [unknownPrivateReply] only when it isn't.
+  public var privateReplyDescriptor: BackupProto_Quote.OneOf_PrivateReplyDescriptor? = nil
+
+  public var unknownPrivateReply: Bool {
+    get {
+      if case .unknownPrivateReply(let v)? = privateReplyDescriptor {return v}
+      return false
+    }
+    set {privateReplyDescriptor = .unknownPrivateReply(newValue)}
+  }
+
+  public var privateReplyGroupRecipientID: UInt64 {
+    get {
+      if case .privateReplyGroupRecipientID(let v)? = privateReplyDescriptor {return v}
+      return 0
+    }
+    set {privateReplyDescriptor = .privateReplyGroupRecipientID(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// We don't always know the group for a private reply in cases where groups were fully deleted after
+  /// receiving the message. Always prefer setting the [privateReplyGroupRecipientId] if available, falling back to
+  /// [unknownPrivateReply] only when it isn't.
+  public nonisolated enum OneOf_PrivateReplyDescriptor: Equatable, Sendable {
+    case unknownPrivateReply(Bool)
+    case privateReplyGroupRecipientID(UInt64)
+
+  }
 
   public nonisolated enum TypeEnum: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
@@ -5656,6 +5709,8 @@ public nonisolated struct BackupProto_GroupMemberRemovedUpdate: Sendable {
 
   public var removedAci: Data = Data()
 
+  public var deleteData: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6180,6 +6235,8 @@ public nonisolated struct BackupProto_GroupTerminateChangeUpdate: Sendable {
   /// Clears the value of `updaterAci`. Subsequent reads from it will return its default value.
   public mutating func clearUpdaterAci() {self._updaterAci = nil}
 
+  public var deleteData: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6227,6 +6284,37 @@ public nonisolated struct BackupProto_StickerPack: Sendable {
   public var packKey: Data = Data()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct BackupProto_FavoriteStickerList: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// At most 500 stickers
+  public var favoriteSticker: [BackupProto_FavoriteStickerList.FavoriteSticker] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated struct FavoriteSticker: Sendable {
+    // SwiftProtobuf.Message conformance is added in an extension below. See the
+    // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+    // methods supported on all messages.
+
+    public var packID: Data = Data()
+
+    public var packKey: Data = Data()
+
+    public var stickerID: UInt32 = 0
+
+    public var favoritedAtTimestamp: UInt64 = 0
+
+    public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+    public init() {}
+  }
 
   public init() {}
 }
@@ -6870,7 +6958,7 @@ nonisolated extension BackupProto_BackupInfo: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension BackupProto_Frame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Frame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0\u{1}recipient\0\u{1}chat\0\u{1}chatItem\0\u{1}stickerPack\0\u{1}adHocCall\0\u{1}notificationProfile\0\u{1}chatFolder\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0\u{1}recipient\0\u{1}chat\0\u{1}chatItem\0\u{1}installedStickerPack\0\u{1}adHocCall\0\u{1}notificationProfile\0\u{1}chatFolder\0\u{1}hiddenStickerPack\0\u{1}favoriteStickerList\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6935,12 +7023,12 @@ nonisolated extension BackupProto_Frame: SwiftProtobuf.Message, SwiftProtobuf._M
         var hadOneofValue = false
         if let current = self.item {
           hadOneofValue = true
-          if case .stickerPack(let m) = current {v = m}
+          if case .installedStickerPack(let m) = current {v = m}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
           if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.item = .stickerPack(v)
+          self.item = .installedStickerPack(v)
         }
       }()
       case 6: try {
@@ -6982,6 +7070,32 @@ nonisolated extension BackupProto_Frame: SwiftProtobuf.Message, SwiftProtobuf._M
           self.item = .chatFolder(v)
         }
       }()
+      case 9: try {
+        var v: BackupProto_StickerPack?
+        var hadOneofValue = false
+        if let current = self.item {
+          hadOneofValue = true
+          if case .hiddenStickerPack(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.item = .hiddenStickerPack(v)
+        }
+      }()
+      case 10: try {
+        var v: BackupProto_FavoriteStickerList?
+        var hadOneofValue = false
+        if let current = self.item {
+          hadOneofValue = true
+          if case .favoriteStickerList(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.item = .favoriteStickerList(v)
+        }
+      }()
       default: break
       }
     }
@@ -7009,8 +7123,8 @@ nonisolated extension BackupProto_Frame: SwiftProtobuf.Message, SwiftProtobuf._M
       guard case .chatItem(let v)? = self.item else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     }()
-    case .stickerPack?: try {
-      guard case .stickerPack(let v)? = self.item else { preconditionFailure() }
+    case .installedStickerPack?: try {
+      guard case .installedStickerPack(let v)? = self.item else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     }()
     case .adHocCall?: try {
@@ -7024,6 +7138,14 @@ nonisolated extension BackupProto_Frame: SwiftProtobuf.Message, SwiftProtobuf._M
     case .chatFolder?: try {
       guard case .chatFolder(let v)? = self.item else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+    }()
+    case .hiddenStickerPack?: try {
+      guard case .hiddenStickerPack(let v)? = self.item else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+    }()
+    case .favoriteStickerList?: try {
+      guard case .favoriteStickerList(let v)? = self.item else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
     }()
     case nil: break
     }
@@ -8307,7 +8429,7 @@ nonisolated extension BackupProto_Contact.Name: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension BackupProto_Group: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Group"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}masterKey\0\u{1}whitelisted\0\u{1}hideStory\0\u{1}storySendMode\0\u{1}snapshot\0\u{1}blocked\0\u{1}avatarColor\0\u{1}blockedAtTimestamp\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}masterKey\0\u{1}whitelisted\0\u{1}hideStory\0\u{1}storySendMode\0\u{1}snapshot\0\u{1}blocked\0\u{1}avatarColor\0\u{1}blockedAtTimestamp\0\u{1}deletedTombstone\0")
 
   fileprivate class _StorageClass {
     var _masterKey: Data = Data()
@@ -8318,6 +8440,7 @@ nonisolated extension BackupProto_Group: SwiftProtobuf.Message, SwiftProtobuf._M
     var _blocked: Bool = false
     var _avatarColor: BackupProto_AvatarColor? = nil
     var _blockedAtTimestamp: UInt64 = 0
+    var _deletedTombstone: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -8336,6 +8459,7 @@ nonisolated extension BackupProto_Group: SwiftProtobuf.Message, SwiftProtobuf._M
       _blocked = source._blocked
       _avatarColor = source._avatarColor
       _blockedAtTimestamp = source._blockedAtTimestamp
+      _deletedTombstone = source._deletedTombstone
     }
   }
 
@@ -8362,6 +8486,7 @@ nonisolated extension BackupProto_Group: SwiftProtobuf.Message, SwiftProtobuf._M
         case 6: try { try decoder.decodeSingularBoolField(value: &_storage._blocked) }()
         case 7: try { try decoder.decodeSingularEnumField(value: &_storage._avatarColor) }()
         case 8: try { try decoder.decodeSingularUInt64Field(value: &_storage._blockedAtTimestamp) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._deletedTombstone) }()
         default: break
         }
       }
@@ -8398,6 +8523,9 @@ nonisolated extension BackupProto_Group: SwiftProtobuf.Message, SwiftProtobuf._M
       if _storage._blockedAtTimestamp != 0 {
         try visitor.visitSingularUInt64Field(value: _storage._blockedAtTimestamp, fieldNumber: 8)
       }
+      if _storage._deletedTombstone != false {
+        try visitor.visitSingularBoolField(value: _storage._deletedTombstone, fieldNumber: 9)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8415,6 +8543,7 @@ nonisolated extension BackupProto_Group: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._blocked != rhs_storage._blocked {return false}
         if _storage._avatarColor != rhs_storage._avatarColor {return false}
         if _storage._blockedAtTimestamp != rhs_storage._blockedAtTimestamp {return false}
+        if _storage._deletedTombstone != rhs_storage._deletedTombstone {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -11431,7 +11560,7 @@ nonisolated extension BackupProto_FilePointer.LocatorInfo: SwiftProtobuf.Message
 
 nonisolated extension BackupProto_Quote: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Quote"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}targetSentTimestamp\0\u{1}authorId\0\u{1}text\0\u{1}attachments\0\u{1}type\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}targetSentTimestamp\0\u{1}authorId\0\u{1}text\0\u{1}attachments\0\u{1}type\0\u{1}unknownPrivateReply\0\u{1}privateReplyGroupRecipientId\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11444,6 +11573,22 @@ nonisolated extension BackupProto_Quote: SwiftProtobuf.Message, SwiftProtobuf._M
       case 3: try { try decoder.decodeSingularMessageField(value: &self._text) }()
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
       case 5: try { try decoder.decodeSingularEnumField(value: &self.type) }()
+      case 6: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.privateReplyDescriptor != nil {try decoder.handleConflictingOneOf()}
+          self.privateReplyDescriptor = .unknownPrivateReply(v)
+        }
+      }()
+      case 7: try {
+        var v: UInt64?
+        try decoder.decodeSingularUInt64Field(value: &v)
+        if let v = v {
+          if self.privateReplyDescriptor != nil {try decoder.handleConflictingOneOf()}
+          self.privateReplyDescriptor = .privateReplyGroupRecipientID(v)
+        }
+      }()
       default: break
       }
     }
@@ -11469,6 +11614,17 @@ nonisolated extension BackupProto_Quote: SwiftProtobuf.Message, SwiftProtobuf._M
     if self.type != .unknown {
       try visitor.visitSingularEnumField(value: self.type, fieldNumber: 5)
     }
+    switch self.privateReplyDescriptor {
+    case .unknownPrivateReply?: try {
+      guard case .unknownPrivateReply(let v)? = self.privateReplyDescriptor else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 6)
+    }()
+    case .privateReplyGroupRecipientID?: try {
+      guard case .privateReplyGroupRecipientID(let v)? = self.privateReplyDescriptor else { preconditionFailure() }
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 7)
+    }()
+    case nil: break
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -11478,6 +11634,7 @@ nonisolated extension BackupProto_Quote: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs._text != rhs._text {return false}
     if lhs.attachments != rhs.attachments {return false}
     if lhs.type != rhs.type {return false}
+    if lhs.privateReplyDescriptor != rhs.privateReplyDescriptor {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13476,7 +13633,7 @@ nonisolated extension BackupProto_GroupMemberLeftUpdate: SwiftProtobuf.Message, 
 
 nonisolated extension BackupProto_GroupMemberRemovedUpdate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GroupMemberRemovedUpdate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}removerAci\0\u{1}removedAci\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}removerAci\0\u{1}removedAci\0\u{1}deleteData\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13486,6 +13643,7 @@ nonisolated extension BackupProto_GroupMemberRemovedUpdate: SwiftProtobuf.Messag
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBytesField(value: &self._removerAci) }()
       case 2: try { try decoder.decodeSingularBytesField(value: &self.removedAci) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.deleteData) }()
       default: break
       }
     }
@@ -13502,12 +13660,16 @@ nonisolated extension BackupProto_GroupMemberRemovedUpdate: SwiftProtobuf.Messag
     if !self.removedAci.isEmpty {
       try visitor.visitSingularBytesField(value: self.removedAci, fieldNumber: 2)
     }
+    if self.deleteData != false {
+      try visitor.visitSingularBoolField(value: self.deleteData, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: BackupProto_GroupMemberRemovedUpdate, rhs: BackupProto_GroupMemberRemovedUpdate) -> Bool {
     if lhs._removerAci != rhs._removerAci {return false}
     if lhs.removedAci != rhs.removedAci {return false}
+    if lhs.deleteData != rhs.deleteData {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14344,7 +14506,7 @@ nonisolated extension BackupProto_GroupExpirationTimerUpdate: SwiftProtobuf.Mess
 
 nonisolated extension BackupProto_GroupTerminateChangeUpdate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GroupTerminateChangeUpdate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}updaterAci\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}updaterAci\0\u{1}deleteData\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14353,6 +14515,7 @@ nonisolated extension BackupProto_GroupTerminateChangeUpdate: SwiftProtobuf.Mess
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBytesField(value: &self._updaterAci) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.deleteData) }()
       default: break
       }
     }
@@ -14366,11 +14529,15 @@ nonisolated extension BackupProto_GroupTerminateChangeUpdate: SwiftProtobuf.Mess
     try { if let v = self._updaterAci {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 1)
     } }()
+    if self.deleteData != false {
+      try visitor.visitSingularBoolField(value: self.deleteData, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: BackupProto_GroupTerminateChangeUpdate, rhs: BackupProto_GroupTerminateChangeUpdate) -> Bool {
     if lhs._updaterAci != rhs._updaterAci {return false}
+    if lhs.deleteData != rhs.deleteData {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14476,6 +14643,81 @@ nonisolated extension BackupProto_StickerPack: SwiftProtobuf.Message, SwiftProto
   public static func ==(lhs: BackupProto_StickerPack, rhs: BackupProto_StickerPack) -> Bool {
     if lhs.packID != rhs.packID {return false}
     if lhs.packKey != rhs.packKey {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension BackupProto_FavoriteStickerList: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FavoriteStickerList"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}favoriteSticker\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.favoriteSticker) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.favoriteSticker.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.favoriteSticker, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: BackupProto_FavoriteStickerList, rhs: BackupProto_FavoriteStickerList) -> Bool {
+    if lhs.favoriteSticker != rhs.favoriteSticker {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension BackupProto_FavoriteStickerList.FavoriteSticker: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = BackupProto_FavoriteStickerList.protoMessageName + ".FavoriteSticker"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}packId\0\u{1}packKey\0\u{1}stickerId\0\u{1}favoritedAtTimestamp\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBytesField(value: &self.packID) }()
+      case 2: try { try decoder.decodeSingularBytesField(value: &self.packKey) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.stickerID) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.favoritedAtTimestamp) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.packID.isEmpty {
+      try visitor.visitSingularBytesField(value: self.packID, fieldNumber: 1)
+    }
+    if !self.packKey.isEmpty {
+      try visitor.visitSingularBytesField(value: self.packKey, fieldNumber: 2)
+    }
+    if self.stickerID != 0 {
+      try visitor.visitSingularUInt32Field(value: self.stickerID, fieldNumber: 3)
+    }
+    if self.favoritedAtTimestamp != 0 {
+      try visitor.visitSingularUInt64Field(value: self.favoritedAtTimestamp, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: BackupProto_FavoriteStickerList.FavoriteSticker, rhs: BackupProto_FavoriteStickerList.FavoriteSticker) -> Bool {
+    if lhs.packID != rhs.packID {return false}
+    if lhs.packKey != rhs.packKey {return false}
+    if lhs.stickerID != rhs.stickerID {return false}
+    if lhs.favoritedAtTimestamp != rhs.favoritedAtTimestamp {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

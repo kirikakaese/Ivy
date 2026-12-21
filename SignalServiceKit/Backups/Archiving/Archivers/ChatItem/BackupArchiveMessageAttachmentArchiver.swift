@@ -442,7 +442,7 @@ extension ReferencedAttachment {
         // Prefer the pixel size we inferred from the downloaded attachment, if
         // available. Otherwise, use the pixel size from wherever we got this
         // attachment, if available.
-        if let pixelSize = attachment.streamInfo?.cachedMediaSizePixels {
+        if let pixelSize = attachment.streamInfo?.mediaSizePixels {
             proto.width = UInt32(pixelSize.width)
             proto.height = UInt32(pixelSize.height)
         } else if let pixelSize = reference.sourceMediaSizePixels {
@@ -496,6 +496,13 @@ extension ReferencedAttachment {
             transitTierInfoToExport = nil
         }
 
+        if
+            let uploadTimestamp = transitTierInfoToExport?.uploadTimestamp,
+            !BackupArchive.Timestamps.isValid(uploadTimestamp)
+        {
+            transitTierInfoToExport = nil
+        }
+
         if let transitTierInfoToExport {
             locatorInfo.transitCdnKey = transitTierInfoToExport.cdnKey
             locatorInfo.transitCdnNumber = transitTierInfoToExport.cdnNumber
@@ -528,7 +535,10 @@ extension ReferencedAttachment {
             }
         }
 
-        if let mediaTierInfo = attachment.mediaTierInfo {
+        if
+            let mediaTierInfo = attachment.mediaTierInfo,
+            let plaintextHash = attachment.plaintextHash
+        {
             if mediaTierInfo.isUploaded(currentUploadEra: context.currentUploadEra) {
                 let estimatedMediaTierSize = Cryptography.estimatedMediaTierCDNSize(
                     unencryptedSize: UInt64(safeCast: mediaTierInfo.unencryptedByteCount),
@@ -542,7 +552,7 @@ extension ReferencedAttachment {
 
             locatorInfo.key = attachment.encryptionKey
             locatorInfo.size = mediaTierInfo.unencryptedByteCount
-            locatorInfo.integrityCheck = .plaintextHash(mediaTierInfo.plaintextHash)
+            locatorInfo.integrityCheck = .plaintextHash(plaintextHash)
 
             if let cdnNumber = mediaTierInfo.cdnNumber {
                 locatorInfo.mediaTierCdnNumber = cdnNumber
@@ -555,20 +565,12 @@ extension ReferencedAttachment {
             locatorInfo.key = attachment.encryptionKey
             locatorInfo.size = transitTierInfoToExport.unencryptedByteCount
 
-            // At the time of writing, TransitTierInfo.integrityCheck prefers
-            // the encrypted digest even if both are present. (See comment in
-            // that type's init.) So, manually check for the plaintext hash
-            // here, falling back to the encrypted digest otherwise.
             if let plaintextHash = attachment.plaintextHash {
                 locatorInfo.integrityCheck = .plaintextHash(plaintextHash)
+            } else if let ciphertextDigest = transitTierInfoToExport.ciphertextDigest {
+                locatorInfo.integrityCheck = .encryptedDigest(ciphertextDigest)
             } else {
-                switch transitTierInfoToExport.integrityCheck {
-                case .plaintextHash(let plaintextHash):
-                    owsFailDebug("Missing Attachment plaintext hash, but had one on TransitTierInfo!")
-                    locatorInfo.integrityCheck = .plaintextHash(plaintextHash)
-                case .ciphertextDigest(let ciphertextDigest):
-                    locatorInfo.integrityCheck = .encryptedDigest(ciphertextDigest)
-                }
+                owsFailDebug("Missing both plaintext hash and digest!")
             }
         } else {
             // This attachment isn't uploaded anywhere and this device won't be

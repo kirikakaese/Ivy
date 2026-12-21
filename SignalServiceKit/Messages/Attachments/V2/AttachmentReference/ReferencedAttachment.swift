@@ -23,20 +23,6 @@ public class ReferencedAttachment: CustomDebugStringConvertible {
         return .init(reference: reference, attachmentStream: attachmentStream)
     }
 
-    public var asReferencedTransitPointer: ReferencedAttachmentTransitPointer? {
-        guard let attachmentPointer = AttachmentTransitPointer(attachment: attachment) else {
-            return nil
-        }
-        return .init(reference: reference, attachmentPointer: attachmentPointer)
-    }
-
-    public var asReferencedBackupPointer: ReferencedAttachmentBackupPointer? {
-        guard let attachmentPointer = AttachmentBackupPointer(attachment: attachment) else {
-            return nil
-        }
-        return .init(reference: reference, attachmentPointer: attachmentPointer)
-    }
-
     public var asReferencedAnyPointer: ReferencedAttachmentPointer? {
         guard let attachmentPointer = AttachmentPointer(attachment: attachment) else {
             return nil
@@ -105,24 +91,6 @@ public class ReferencedAttachmentStream: ReferencedAttachment {
     public init(reference: AttachmentReference, attachmentStream: AttachmentStream) {
         self.attachmentStream = attachmentStream
         super.init(reference: reference, attachment: attachmentStream.attachment)
-    }
-}
-
-public class ReferencedAttachmentTransitPointer: ReferencedAttachment {
-    public let attachmentPointer: AttachmentTransitPointer
-
-    public init(reference: AttachmentReference, attachmentPointer: AttachmentTransitPointer) {
-        self.attachmentPointer = attachmentPointer
-        super.init(reference: reference, attachment: attachmentPointer.attachment)
-    }
-}
-
-public class ReferencedAttachmentBackupPointer: ReferencedAttachment {
-    public let attachmentPointer: AttachmentBackupPointer
-
-    public init(reference: AttachmentReference, attachmentPointer: AttachmentBackupPointer) {
-        self.attachmentPointer = attachmentPointer
-        super.init(reference: reference, attachment: attachmentPointer.attachment)
     }
 }
 
@@ -236,23 +204,23 @@ extension ReferencedAttachment {
 
     /// Builds a `SSKProtoAttachmentPointer` representing this reference to an
     /// attachment, suitable for sending with a message.
-    func asProtoForSending() -> SSKProtoAttachmentPointer? {
-        guard let pointer = AttachmentTransitPointer(attachment: attachment) else {
-            return nil
-        }
-
-        let ciphertextDigest: Data
-        switch pointer.info.integrityCheck {
-        case .ciphertextDigest(let data):
-            ciphertextDigest = data
-        case .plaintextHash:
+    ///
+    /// - Parameter includeIncrementalMac
+    /// Whether to include the attachment's incremental MAC, if it has one.
+    func asProtoForSending(
+        includeIncrementalMac: Bool = true,
+    ) -> SSKProtoAttachmentPointer? {
+        guard
+            let transitTierInfo = attachment.latestTransitTierInfo,
+            let ciphertextDigest = transitTierInfo.ciphertextDigest
+        else {
             return nil
         }
 
         let builder = SSKProtoAttachmentPointer.builder()
-        builder.setCdnNumber(pointer.cdnNumber)
-        builder.setCdnKey(pointer.cdnKey)
-        builder.setContentType(pointer.attachment.mimeType)
+        builder.setCdnNumber(transitTierInfo.cdnNumber)
+        builder.setCdnKey(transitTierInfo.cdnKey)
+        builder.setContentType(attachment.mimeType)
 
         reference.sourceFilename.map(builder.setFileName(_:))
 
@@ -282,8 +250,8 @@ extension ReferencedAttachment {
         }
 
         let pixelSize: CGSize?
-        if let streamInfo = pointer.attachment.streamInfo {
-            pixelSize = streamInfo.cachedMediaSizePixels
+        if let streamInfo = attachment.streamInfo {
+            pixelSize = streamInfo.mediaSizePixels
         } else {
             pixelSize = reference.sourceMediaSizePixels
         }
@@ -292,16 +260,24 @@ extension ReferencedAttachment {
             builder.setHeight(UInt32(pixelSize.height.rounded()))
         }
 
-        builder.setKey(pointer.info.encryptionKey)
-        builder.setSize(pointer.info.unencryptedByteCount)
+        builder.setKey(transitTierInfo.encryptionKey)
+        builder.setSize(transitTierInfo.unencryptedByteCount)
         builder.setDigest(ciphertextDigest)
-        builder.setUploadTimestamp(pointer.uploadTimestamp)
+        builder.setUploadTimestamp(transitTierInfo.uploadTimestamp)
 
-        if let blurHash = pointer.attachment.blurHash {
+        if
+            includeIncrementalMac,
+            let incrementalMacInfo = transitTierInfo.incrementalMacInfo
+        {
+            builder.setIncrementalMac(incrementalMacInfo.mac)
+            builder.setChunkSize(incrementalMacInfo.chunkSize)
+        }
+
+        if let blurHash = attachment.blurHash {
             builder.setBlurHash(blurHash)
         }
 
-        if let audioDetails = pointer.attachment.audioDetails {
+        if let audioDetails = attachment.audioDetails {
             builder.setAudioDurationSeconds(Float(audioDetails.duration))
 
             // Nil for Attachments we haven't yet migrated the waveforms of.

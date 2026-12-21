@@ -21,13 +21,13 @@ public enum PniDistribution {
 #if TESTABLE_BUILD
 
         static func mock(
-            pniIdentityKeyPair: ECKeyPair,
+            pniIdentityKeyPair: IdentityKeyPair,
             localDeviceId: DeviceId,
             localDevicePniSignedPreKey: LibSignalClient.SignedPreKeyRecord,
             localDevicePniPqLastResortPreKey: LibSignalClient.KyberPreKeyRecord,
             localDevicePniRegistrationId: UInt32,
         ) -> Parameters {
-            var mock = Parameters(pniIdentityKey: pniIdentityKeyPair.keyPair.identityKey)
+            var mock = Parameters(pniIdentityKey: pniIdentityKeyPair.identityKey)
             mock.addLocalDevice(
                 localDeviceId: localDeviceId,
                 signedPreKey: localDevicePniSignedPreKey,
@@ -78,10 +78,10 @@ protocol PniDistributionParamaterBuilder {
     /// - An encrypted message for each linked device informing them about the
     ///   new identity. Note that this message contains private key data.
     func buildPniDistributionParameters(
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
         localNewPhoneNumber: E164,
-        localPniIdentityKeyPair: ECKeyPair,
+        localPniIdentityKeyPair: IdentityKeyPair,
         localDevicePniSignedPreKey: LibSignalClient.SignedPreKeyRecord,
         localDevicePniPqLastResortPreKey: LibSignalClient.KyberPreKeyRecord,
         localDevicePniRegistrationId: UInt32,
@@ -109,15 +109,15 @@ final class PniDistributionParameterBuilderImpl: PniDistributionParamaterBuilder
     }
 
     func buildPniDistributionParameters(
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
         localNewPhoneNumber: E164,
-        localPniIdentityKeyPair: ECKeyPair,
+        localPniIdentityKeyPair: IdentityKeyPair,
         localDevicePniSignedPreKey: LibSignalClient.SignedPreKeyRecord,
         localDevicePniPqLastResortPreKey: LibSignalClient.KyberPreKeyRecord,
         localDevicePniRegistrationId: UInt32,
     ) async throws -> PniDistribution.Parameters {
-        var parameters = PniDistribution.Parameters(pniIdentityKey: localPniIdentityKeyPair.keyPair.identityKey)
+        var parameters = PniDistribution.Parameters(pniIdentityKey: localPniIdentityKeyPair.identityKey)
 
         // Include the signed pre key & registration ID for the current device.
         parameters.addLocalDevice(
@@ -129,7 +129,7 @@ final class PniDistributionParameterBuilderImpl: PniDistributionParamaterBuilder
 
         // Create a signed pre key & registration ID for linked devices.
         let linkedDeviceParamResults = try await buildLinkedDevicePniGenerationParams(
-            localAci: localAci,
+            localIdentifiers: localIdentifiers,
             localDeviceId: localDeviceId,
             newPhoneNumber: localNewPhoneNumber,
             pniIdentityKeyPair: localPniIdentityKeyPair,
@@ -160,17 +160,16 @@ final class PniDistributionParameterBuilderImpl: PniDistributionParamaterBuilder
 
     /// Build messages for our linked devices with new PNI key material.
     private func buildLinkedDevicePniGenerationParams(
-        localAci: Aci,
+        localIdentifiers: LocalIdentifiers,
         localDeviceId: DeviceId,
         newPhoneNumber: E164,
-        pniIdentityKeyPair: ECKeyPair,
+        pniIdentityKeyPair: IdentityKeyPair,
     ) async throws -> [LinkedDevicePniGenerationParams] {
         var syncMessages = [DeviceId: PniDistributionSyncMessage]()
 
-        let identityKey = pniIdentityKeyPair.identityKeyPair.privateKey
+        let identityKey = pniIdentityKeyPair.privateKey
         let deviceMessages = try await self.deviceMessageBuilder.buildDeviceMessages(
-            serviceId: localAci,
-            isSelfSend: true,
+            serviceId: localIdentifiers.aci,
             encryptionStyle: .whisper,
             buildPlaintextContent: { deviceId, _ in
                 let signedPreKey = SignedPreKeyStoreImpl.generateSignedPreKey(keyId: PreKeyId.random(), signedBy: identityKey)
@@ -191,7 +190,7 @@ final class PniDistributionParameterBuilderImpl: PniDistributionParamaterBuilder
             },
             isTransient: false,
             sealedSenderParameters: nil, // Sync messages do not use UD
-            localAci: localAci,
+            localIdentifiers: localIdentifiers,
             localDeviceId: localDeviceId,
         )
 

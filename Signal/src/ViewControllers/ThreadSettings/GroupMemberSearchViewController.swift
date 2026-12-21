@@ -44,13 +44,13 @@ class GroupMemberSearchViewController: OWSViewController {
     private let contactManager = SSKEnvironment.shared.contactManagerImplRef
     private let identityManager = DependenciesBridge.shared.identityManager
 
-    private let groupModel: TSGroupModelV2
-    private let thread: TSThread
-    private let groupViewHelper: GroupViewHelper
+    private var groupModel: TSGroupModelV2
+    private var groupViewHelper: GroupViewHelper
+    private let memberLabelCoordinator: MemberLabelCoordinator?
     private let spoilerState: SpoilerRenderState
-    private let canEditConversationMembership: Bool
-    private let isTerminatedGroup: Bool
     private weak var memberSearchDelegate: GroupMemberSearchViewControllerDelegate?
+
+    private var thread: TSThread { groupViewHelper.thread }
 
     private var allMembers = [Member]()
     private var adminAcis = Set<Aci>()
@@ -66,7 +66,6 @@ class GroupMemberSearchViewController: OWSViewController {
 
     private let collation = UILocalizedIndexedCollation.current()
 
-    private static let headerReuseIdentifier = "memberSectionHeader"
     private static let emptyCellReuseIdentifier = "emptyCell"
 
     private static let searchResultsSectionTitle = OWSLocalizedString(
@@ -104,7 +103,7 @@ class GroupMemberSearchViewController: OWSViewController {
 
         cell.backgroundColor = UIColor.Signal.secondaryGroupedBackground
         let selectedBackgroundView = UIView()
-        selectedBackgroundView.backgroundColor = Theme.tableCell2SelectedBackgroundColor
+        selectedBackgroundView.backgroundColor = OWSTableViewController2.cellSelectedBackgroundColor
         cell.selectedBackgroundView = selectedBackgroundView
 
         return cell
@@ -131,21 +130,18 @@ class GroupMemberSearchViewController: OWSViewController {
 
     init(
         groupModel: TSGroupModelV2,
-        thread: TSThread,
-        groupViewHelper: GroupViewHelper,
+        threadViewModel: ThreadViewModel,
+        memberLabelCoordinator: MemberLabelCoordinator?,
         spoilerState: SpoilerRenderState,
-        canEditConversationMembership: Bool,
-        isTerminatedGroup: Bool,
         delegate: GroupMemberSearchViewControllerDelegate,
     ) {
         self.groupModel = groupModel
-        self.thread = thread
-        self.groupViewHelper = groupViewHelper
+        self.groupViewHelper = GroupViewHelper(threadViewModel: threadViewModel, memberLabelCoordinator: memberLabelCoordinator)
+        self.memberLabelCoordinator = memberLabelCoordinator
         self.spoilerState = spoilerState
-        self.canEditConversationMembership = canEditConversationMembership
-        self.isTerminatedGroup = isTerminatedGroup
         self.memberSearchDelegate = delegate
         super.init()
+        groupViewHelper.delegate = self
     }
 
     // MARK: - View lifecycle
@@ -159,7 +155,6 @@ class GroupMemberSearchViewController: OWSViewController {
 
         tableView.register(ContactTableViewCell.self)
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.emptyCellReuseIdentifier)
-        tableView.register(UITableViewHeaderFooterView.self, forHeaderFooterViewReuseIdentifier: Self.headerReuseIdentifier)
         tableView.delegate = self
         tableView.keyboardDismissMode = .onDrag
         tableView.separatorInset = UIEdgeInsets(
@@ -180,7 +175,7 @@ class GroupMemberSearchViewController: OWSViewController {
         )
 
         navigationItem.leftBarButtonItem = .closeButton { [weak self] in
-            self?.dismiss(animated: true)
+            self?.presentingViewController?.dismiss(animated: true)
         }
 
         searchController.searchResultsUpdater = self
@@ -232,6 +227,8 @@ class GroupMemberSearchViewController: OWSViewController {
     private func loadMembers() {
         let groupMembership = groupModel.groupMembership
         self.adminAcis = Set(groupMembership.fullMemberAdministrators.compactMap(\.aci))
+        systemContactAcis = []
+        verificationStateMap = [:]
 
         allMembers = db.read { tx in
             contactManager.sortedComparableNames(
@@ -371,7 +368,7 @@ class GroupMemberSearchViewController: OWSViewController {
         }
 
         var actionItems = [Item]()
-        if canEditConversationMembership, !isTerminatedGroup {
+        if groupViewHelper.canEditConversationMembership, !groupViewHelper.isTerminatedGroup {
             actionItems.append(.addMembers)
         }
         if case .enabled = groupModel.inviteLinkConfiguration() {
@@ -525,30 +522,57 @@ extension GroupMemberSearchViewController: UITableViewDelegate {
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        let headerTitle: String?
-        switch dataSource.sectionIdentifier(for: section) {
-        case .members(let collationIndex):
-            headerTitle = collation.sectionTitles[collationIndex].uppercased()
-        case .searchResults:
-            headerTitle = Self.searchResultsSectionTitle
-        case .empty where isSearching:
-            headerTitle = Self.searchResultsSectionTitle
-        case .empty, .actions, nil:
-            headerTitle = nil
-        }
+        guard let section = dataSource.sectionIdentifier(for: section) else { return nil }
 
         guard
-            let headerTitle,
-            let header = tableView.dequeueReusableHeaderFooterView(withIdentifier: Self.headerReuseIdentifier)
-        else {
-            return nil
+            let headerTitle: String = switch section
+        {
+        case .members(let collationIndex):
+            collation.sectionTitles[collationIndex].uppercased()
+        case .searchResults:
+            Self.searchResultsSectionTitle
+        case .empty where isSearching:
+            Self.searchResultsSectionTitle
+        case .empty, .actions:
+            nil
+        } else { return nil }
+
+        return OWSTableHeaderFooter.headerView(title: headerTitle)
+    }
+}
+
+// MARK: - GroupViewHelperDelegate
+
+extension GroupMemberSearchViewController: GroupViewHelperDelegate {
+    func groupViewHelperDidUpdateGroup() {
+        let threadViewModel = db.read { tx -> ThreadViewModel? in
+            guard let thread = TSThread.fetchViaCache(uniqueId: thread.uniqueId, transaction: tx) else {
+                return nil
+            }
+            return ThreadViewModel(thread: thread, forChatList: false, transaction: tx)
         }
-        var configuration = UIListContentConfiguration.groupedHeader()
-        configuration.text = headerTitle
-        configuration.textProperties.font = OWSTableViewController2.defaultHeaderFont
-        configuration.textProperties.color = OWSTableViewController2.defaultHeaderTextColor
-        header.contentConfiguration = configuration
-        return header
+        guard
+            let threadViewModel,
+            let groupModel = (threadViewModel.threadRecord as? TSGroupThread)?.groupModel as? TSGroupModelV2
+        else {
+            owsFailDebug("Invalid thread.")
+            return
+        }
+        self.groupModel = groupModel
+        groupViewHelper = GroupViewHelper(threadViewModel: threadViewModel, memberLabelCoordinator: memberLabelCoordinator)
+        groupViewHelper.delegate = self
+        loadMembers()
+        dataSource.applySnapshotUsingReloadData(buildSnapshot()) { [weak self] in
+            self?.tableView.reloadSectionIndexTitles()
+        }
+    }
+
+    var currentGroupModel: TSGroupModel? {
+        groupModel
+    }
+
+    var fromViewController: UIViewController? {
+        self
     }
 }
 
@@ -613,11 +637,13 @@ extension ContactCellView.Configuration {
         }
 
         if showAddMemberLabel {
+            let addMemberLabelText = OWSLocalizedString(
+                "MEMBER_LABEL_ADD_CSVC",
+                comment: "Label that shows up under a local user's row in contacts prompting them to add a member label",
+            )
+            configuration.subtitleAccessibilityLabel = addMemberLabelText
             configuration.attributedSubtitle = NSAttributedString(
-                string: OWSLocalizedString(
-                    "MEMBER_LABEL_ADD_CSVC",
-                    comment: "Label that shows up under a local user's row in contacts prompting them to add a member label",
-                ),
+                string: addMemberLabelText,
                 attributes: [.font: UIFont.dynamicTypeCaption1Clamped.medium()],
             ) + SignalSymbol.chevronRight.attributedString(
                 dynamicTypeBaseSize: 10,

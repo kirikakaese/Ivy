@@ -31,7 +31,11 @@ class StoryItemMediaView: UIView, VideoPlayerDelegate {
     private var gradientProtectionViewHeightConstraint: NSLayoutConstraint?
 
     private var contextButton: UIButton!
-    private var bottomContentVStack: UIStackView!
+    private lazy var bottomContentVStack = UIStackView(arrangedSubviews: [captionLabel, authorRow])
+
+    // For superview to align bottom row of content (contact avatar and name etc).
+    let bottomContentLayoutGuide = UILayoutGuide()
+
     init(
         item: StoryItem,
         contextButton: UIButton,
@@ -44,48 +48,33 @@ class StoryItemMediaView: UIView, VideoPlayerDelegate {
 
         super.init(frame: .zero)
 
+        translatesAutoresizingMaskIntoConstraints = false
+
         // Will use these margins to position avatar, contact name and timestamp at the bottom.
-        directionalLayoutMargins.leading = OWSTableViewController2.defaultHOuterMargin
-        directionalLayoutMargins.trailing = OWSTableViewController2.defaultHOuterMargin
-        if UIDevice.current.hasIPhoneXNotch || UIDevice.current.isIPad {
-            // iPhone with notch or iPad (views/replies rendered below media, media is in a card)
-            directionalLayoutMargins.bottom = OWSTableViewController2.defaultHOuterMargin + 22
-        } else {
-            // iPhone with home button (views/replies rendered on top of media, media is fullscreen)
-            directionalLayoutMargins.bottom = 80
-        }
+        addLayoutGuide(bottomContentLayoutGuide)
 
-        autoPin(toAspectRatio: 9 / 16)
-
-        updateMediaView()
-
-        if UIDevice.current.hasIPhoneXNotch || UIDevice.current.isIPad {
-            layer.cornerRadius = if #available(iOS 26, *) { 40 } else { 18 }
-            clipsToBounds = true
-        }
-
-        addSubview(gradientProtectionView)
         gradientProtectionView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(gradientProtectionView)
 
-        bottomContentVStack = UIStackView(arrangedSubviews: [
-            captionLabel,
-            authorRow,
-        ])
         bottomContentVStack.axis = .vertical
         bottomContentVStack.spacing = 24
-        addSubview(bottomContentVStack)
         bottomContentVStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bottomContentVStack)
 
         NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalTo: heightAnchor, multiplier: 9 / 16),
+
             gradientProtectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
             gradientProtectionView.trailingAnchor.constraint(equalTo: trailingAnchor),
             gradientProtectionView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            bottomContentVStack.leadingAnchor.constraint(equalTo: layoutMarginsGuide.leadingAnchor),
-            bottomContentVStack.trailingAnchor.constraint(equalTo: layoutMarginsGuide.trailingAnchor),
-            bottomContentVStack.bottomAnchor.constraint(equalTo: layoutMarginsGuide.bottomAnchor),
+            bottomContentVStack.topAnchor.constraint(equalTo: bottomContentLayoutGuide.topAnchor),
+            bottomContentVStack.leadingAnchor.constraint(equalTo: bottomContentLayoutGuide.leadingAnchor),
+            bottomContentVStack.trailingAnchor.constraint(equalTo: bottomContentLayoutGuide.trailingAnchor),
+            bottomContentVStack.bottomAnchor.constraint(equalTo: bottomContentLayoutGuide.bottomAnchor),
         ])
 
+        updateMediaView()
         updateCaption()
         updateAuthorRow(newContextButton: contextButton)
     }
@@ -185,7 +174,7 @@ class StoryItemMediaView: UIView, VideoPlayerDelegate {
             // we don't mark pointers viewed.
             attachmentIdToMarkViewed = nil
         case .stream(let stream):
-            attachmentIdToMarkViewed = stream.attachment.attachment.id
+            attachmentIdToMarkViewed = stream.referencedAttachmentStream.attachment.id
         case .text(let preloadedTextAttachment):
             attachmentIdToMarkViewed = preloadedTextAttachment.linkPreviewAttachment?.attachment.asStream()?.id
         }
@@ -840,18 +829,25 @@ class StoryItemMediaView: UIView, VideoPlayerDelegate {
         gradientProtectionViewHeightConstraint?.isActive = false
 
         if hasCaption {
-            gradientProtectionViewHeightConstraint = gradientProtectionView.autoMatch(.height, to: .height, of: self, withMultiplier: 0.4)
+            gradientProtectionViewHeightConstraint = gradientProtectionView.heightAnchor.constraint(
+                equalTo: heightAnchor,
+                multiplier: 0.4,
+            )
             gradientProtectionView.colors = [
                 .clear,
                 .black.withAlphaComponent(0.8),
             ]
         } else {
-            gradientProtectionViewHeightConstraint = gradientProtectionView.autoMatch(.height, to: .height, of: self, withMultiplier: 0.2)
+            gradientProtectionViewHeightConstraint = gradientProtectionView.heightAnchor.constraint(
+                equalTo: heightAnchor,
+                multiplier: 0.2,
+            )
             gradientProtectionView.colors = [
                 .clear,
                 .black.withAlphaComponent(0.6),
             ]
         }
+        gradientProtectionViewHeightConstraint?.isActive = true
     }
 
     override func layoutSubviews() {
@@ -879,7 +875,7 @@ class StoryItemMediaView: UIView, VideoPlayerDelegate {
         case .stream(let stream):
             let container = UIView()
 
-            guard let thumbnailImage = stream.attachment.attachmentStream.thumbnailImageSync(quality: .small) else {
+            guard let thumbnailImage = stream.referencedAttachmentStream.attachmentStream.thumbnailImageSync(quality: .small) else {
                 owsFailDebug("Failed to generate thumbnail for attachment stream")
                 return buildContentUnavailableView()
             }
@@ -888,22 +884,22 @@ class StoryItemMediaView: UIView, VideoPlayerDelegate {
             container.addSubview(backgroundImageView)
             backgroundImageView.autoPinEdgesToSuperviewEdges()
 
-            switch stream.attachment.attachmentStream.contentType {
+            switch stream.referencedAttachmentStream.attachmentStream.contentType {
             case .video:
-                let videoView = buildVideoView(attachment: stream.attachment)
+                let videoView = buildVideoView(attachment: stream.referencedAttachmentStream)
                 container.addSubview(videoView)
                 videoView.autoPinEdgesToSuperviewEdges()
             case .image:
-                guard let imageMetadata = stream.attachment.attachmentStream.imageMetadata() else {
+                guard let imageMetadata = stream.referencedAttachmentStream.attachmentStream.imageMetadata() else {
                     owsFailDebug("Failed to get image metadata")
                     return buildContentUnavailableView()
                 }
 
                 let imageView: UIView
                 if imageMetadata.isAnimated {
-                    imageView = buildYYImageView(attachment: stream.attachment.attachmentStream)
+                    imageView = buildYYImageView(attachment: stream.referencedAttachmentStream.attachmentStream)
                 } else {
-                    imageView = buildImageView(attachment: stream.attachment.attachmentStream)
+                    imageView = buildImageView(attachment: stream.referencedAttachmentStream.attachmentStream)
                 }
                 container.addSubview(imageView)
                 imageView.autoPinEdgesToSuperviewEdges()
@@ -916,13 +912,13 @@ class StoryItemMediaView: UIView, VideoPlayerDelegate {
         case .pointer(let pointer):
             let container = UIView()
 
-            if let blurHashImageView = buildBlurHashImageViewIfAvailable(attachment: pointer.attachment.attachment) {
+            if let blurHashImageView = buildBlurHashImageViewIfAvailable(attachment: pointer.attachmentPointer.attachment) {
                 container.addSubview(blurHashImageView)
                 blurHashImageView.autoPinEdgesToSuperviewEdges()
             }
 
             let view = buildDownloadStateView(
-                for: pointer.attachment,
+                for: pointer.attachmentPointer,
                 downloadState: pointer.downloadState,
             )
             container.addSubview(view)
@@ -1078,27 +1074,27 @@ class StoryItem: Equatable {
     enum Attachment: Equatable {
         struct Pointer: Equatable {
             let reference: AttachmentReference
-            let attachment: AttachmentPointer
+            let attachmentPointer: AttachmentPointer
             let downloadState: AttachmentDownloadState
             var caption: String? { reference.storyMediaCaption?.text }
             var captionStyles: [NSRangedValue<MessageBodyRanges.CollapsedStyle>] { reference.storyMediaCaption?.collapsedStyles ?? [] }
 
             static func ==(lhs: StoryItem.Attachment.Pointer, rhs: StoryItem.Attachment.Pointer) -> Bool {
-                return lhs.attachment.id == rhs.attachment.id
+                return lhs.attachmentPointer.id == rhs.attachmentPointer.id
                     && lhs.reference.hasSameOwner(as: rhs.reference)
                     && lhs.downloadState == rhs.downloadState
             }
         }
 
         struct Stream: Equatable {
-            let attachment: ReferencedAttachmentStream
-            var isLoopingVideo: Bool { attachment.reference.renderingFlag == .shouldLoop }
-            var caption: String? { attachment.reference.storyMediaCaption?.text }
-            var captionStyles: [NSRangedValue<MessageBodyRanges.CollapsedStyle>] { attachment.reference.storyMediaCaption?.collapsedStyles ?? [] }
+            let referencedAttachmentStream: ReferencedAttachmentStream
+            var isLoopingVideo: Bool { referencedAttachmentStream.reference.renderingFlag == .shouldLoop }
+            var caption: String? { referencedAttachmentStream.reference.storyMediaCaption?.text }
+            var captionStyles: [NSRangedValue<MessageBodyRanges.CollapsedStyle>] { referencedAttachmentStream.reference.storyMediaCaption?.collapsedStyles ?? [] }
 
             static func ==(lhs: StoryItem.Attachment.Stream, rhs: StoryItem.Attachment.Stream) -> Bool {
-                return lhs.attachment.attachmentStream.id == rhs.attachment.attachmentStream.id
-                    && lhs.attachment.reference.hasSameOwner(as: rhs.attachment.reference)
+                return lhs.referencedAttachmentStream.attachmentStream.id == rhs.referencedAttachmentStream.attachmentStream.id
+                    && lhs.referencedAttachmentStream.reference.hasSameOwner(as: rhs.referencedAttachmentStream.reference)
             }
         }
 
@@ -1139,7 +1135,7 @@ class StoryItem: Equatable {
         return SSKEnvironment.shared.databaseStorageRef.write { tx in
             guard
                 case .pointer(let pointer) = attachment,
-                pointer.attachment.downloadState(tx: tx) != .enqueuedOrDownloading
+                pointer.attachmentPointer.downloadState(tx: tx) != .enqueuedOrDownloading
             else {
                 return false
             }

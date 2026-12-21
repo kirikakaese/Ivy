@@ -47,7 +47,6 @@ class ProvisioningController: NSObject {
             registrationStateChangeManager: DependenciesBridge.shared.registrationStateChangeManager,
             registrationWebSocketManager: registrationWebSocketManager,
             signalProtocolStoreManager: DependenciesBridge.shared.signalProtocolStoreManager,
-            signalService: SSKEnvironment.shared.signalServiceRef,
             storageServiceManager: SSKEnvironment.shared.storageServiceManagerRef,
             svr: DependenciesBridge.shared.svr,
             syncManager: SSKEnvironment.shared.syncManagerRef,
@@ -150,6 +149,7 @@ class ProvisioningController: NSObject {
         viewController.navigationController?.pushViewController(view, animated: true)
     }
 
+    @MainActor
     func switchToPrimaryRegistration(viewController: UIViewController) {
         AssertIsOnMainThread()
 
@@ -164,7 +164,7 @@ class ProvisioningController: NSObject {
 
         let tsAccountManager = DependenciesBridge.shared.tsAccountManager
         if tsAccountManager.registrationStateWithMaybeSneakyTransaction.deregisteredState?.isPrimary == false {
-            SignalApp.shared.showConversationSplitView()
+            SignalApp.shared.showHomeTabBarController()
         } else if RegistrationUtils.isPrimaryByDefault {
             switchToPrimaryRegistration(viewController: viewController)
         } else {
@@ -353,8 +353,8 @@ class ProvisioningController: NSObject {
         navigationController: UINavigationController,
     ) async -> LinkingProvisioningMessage? {
         do {
-            let messageData = try await provisioningSocketManager.waitForMessageData(ProvisioningProtos_ProvisionEnvelope.self)
-            return try LinkingProvisioningMessage(ProvisioningProtos_ProvisionMessage(serializedBytes: messageData))
+            let messageData = try await provisioningSocketManager.waitForMessageData()
+            return try LinkingProvisioningMessage(Signalservice_ProvisionMessage(serializedBytes: messageData))
         } catch let error {
             Logger.warn("couldn't decrypt/decode provisioning envelope: \(error)")
             let alert = ActionSheetController(
@@ -384,7 +384,7 @@ class ProvisioningController: NSObject {
             }
             return
         }
-        SignalApp.shared.showConversationSplitView()
+        SignalApp.shared.showHomeTabBarController()
     }
 
     @MainActor
@@ -453,23 +453,16 @@ class ProvisioningController: NSObject {
                     // Don't dismiss the progress view or it will quickly jump
                     // to that before jumping again to the chat list.
                     self.provisioningDidComplete(from: viewController)
-                } catch var error as CompleteProvisioningError {
+                } catch let error as CompleteProvisioningError {
                     if case let .linkAndSyncError(linkAndSyncError) = error {
                         switch linkAndSyncError.error {
                         case SecondaryLinkNSyncError.primaryFailedBackupExport(let continueWithoutSyncing):
                             if continueWithoutSyncing {
-                                do {
-                                    try await linkAndSyncError.continueWithoutSyncing()
-                                    self.provisioningDidComplete(from: viewController)
-                                    return
-                                } catch let innerError as CompleteProvisioningError {
-                                    error = innerError
-                                } catch {
-                                    Logger.error("Encountered unexpected error: \(error)")
-                                }
+                                await linkAndSyncError.continueWithoutSyncing()
+                                self.provisioningDidComplete(from: viewController)
+                                return
                             } else {
-                                // Crash if this fails; things have gone horribly wrong.
-                                try! await linkAndSyncError.restartProvisioning()
+                                await linkAndSyncError.restartProvisioning()
                                 await self.resetBackToQrCodeController(
                                     from: viewController,
                                     navigationController: navigationController,
@@ -478,15 +471,9 @@ class ProvisioningController: NSObject {
                             }
                         case is CancellationError:
                             // Exit provisioning if we cancelled
-                            do {
-                                try await linkAndSyncError.continueWithoutSyncing()
-                                self.provisioningDidComplete(from: viewController)
-                                return
-                            } catch let innerError as CompleteProvisioningError {
-                                error = innerError
-                            } catch {
-                                Logger.error("Encountered unexpected error: \(error)")
-                            }
+                            await linkAndSyncError.continueWithoutSyncing()
+                            self.provisioningDidComplete(from: viewController)
+                            return
                         default:
                             break
                         }
@@ -617,18 +604,11 @@ class ProvisioningController: NSObject {
                 title: CommonStrings.retryButton,
                 style: .default,
                 handler: { _ in
-                    let isProvisioned = DependenciesBridge.shared.db.read { tx in
-                        DependenciesBridge.shared.tsAccountManager.registrationState(tx: tx).isRegistered
-                    }
-                    if isProvisioned {
-                        self.provisioningDidComplete(from: viewController)
-                    } else {
-                        Task { @MainActor in
-                            await self.resetBackToQrCodeController(
-                                from: viewController,
-                                navigationController: navigationController,
-                            )
-                        }
+                    Task { @MainActor in
+                        await self.resetBackToQrCodeController(
+                            from: viewController,
+                            navigationController: navigationController,
+                        )
                     }
                 },
             ))
@@ -687,8 +667,7 @@ class ProvisioningController: NSObject {
             ) { _ in
                 UIApplication.shared.open(TSConstants.appStoreUrl)
                 Task { @MainActor in
-                    // Crash if this fails; things have gone horribly wrong.
-                    try! await error.restartProvisioning()
+                    await error.restartProvisioning()
                     await self.resetBackToQrCodeController(
                         from: viewController,
                         navigationController: navigationController,
@@ -717,8 +696,7 @@ class ProvisioningController: NSObject {
         case .contactSupport:
             retryActionSheet.addAction(ActionSheetAction(title: CommonStrings.contactSupport) { _ in
                 Task { @MainActor in
-                    // Crash if this fails; things have gone horribly wrong.
-                    try! await error.restartProvisioning()
+                    await error.restartProvisioning()
                     await self.resetBackToQrCodeController(
                         from: viewController,
                         navigationController: navigationController,
@@ -748,8 +726,7 @@ class ProvisioningController: NSObject {
         case .restartProvisioning:
             retryActionSheet.addAction(ActionSheetAction(title: CommonStrings.retryButton) { _ in
                 Task { @MainActor in
-                    // Crash if this fails; things have gone horribly wrong.
-                    try! await error.restartProvisioning()
+                    await error.restartProvisioning()
                     await self.resetBackToQrCodeController(
                         from: viewController,
                         navigationController: navigationController,
@@ -764,7 +741,7 @@ class ProvisioningController: NSObject {
         ) { _ in
             self.performCoordinatorTaskWithModal(
                 task: Task {
-                    try await error.continueWithoutSyncing()
+                    await error.continueWithoutSyncing()
                 },
                 viewController: viewController,
                 navigationController: navigationController,

@@ -154,11 +154,11 @@ public extension DeleteForMeOutgoingSyncMessageManager {
         var deletedAttachmentIdentifiers = [TSMessage: [Outgoing.AttachmentIdentifier]]()
 
         for (message, attachments) in deletedAttachments {
-            let attachmentIdentifiers: [Outgoing.AttachmentIdentifier] = attachments.map { attachment in
+            let attachmentIdentifiers: [Outgoing.AttachmentIdentifier] = attachments.map { referencedAttachment in
                 return Outgoing.AttachmentIdentifier(
-                    clientUuid: attachment.reference.knownIdInOwningMessage,
-                    ciphertextDigest: attachment.attachment.asStream()?.ciphertextDigest,
-                    plaintextHash: attachment.attachment.asStream()?.plaintextHash,
+                    clientUuid: referencedAttachment.reference.knownIdInOwningMessage,
+                    ciphertextDigest: referencedAttachment.attachment.asStream()?.ciphertextDigest,
+                    plaintextHash: referencedAttachment.attachment.asStream()?.plaintextHash,
                 )
             }
 
@@ -177,18 +177,18 @@ public extension DeleteForMeOutgoingSyncMessageManager {
 // MARK: -
 
 final class DeleteForMeOutgoingSyncMessageManagerImpl: DeleteForMeOutgoingSyncMessageManager {
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
     private let syncMessageSender: any Shims.SyncMessageSender
     private let threadStore: any ThreadStore
 
     private let logger = PrefixedLogger(prefix: "[DeleteForMe]")
 
     init(
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
         syncMessageSender: any Shims.SyncMessageSender,
         threadStore: any ThreadStore,
     ) {
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
         self.syncMessageSender = syncMessageSender
         self.threadStore = threadStore
     }
@@ -345,7 +345,7 @@ final class DeleteForMeOutgoingSyncMessageManagerImpl: DeleteForMeOutgoingSyncMe
     ) -> ConversationIdentifier? {
         if
             let contactThread = thread as? TSContactThread,
-            let contactServiceId = recipientDatabaseTable.fetchServiceId(contactThread: contactThread, tx: tx)
+            let contactServiceId = recipientStore.fetchServiceId(contactThread: contactThread, tx: tx)
         {
             return .serviceId(contactServiceId)
         } else if

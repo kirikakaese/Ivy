@@ -3,19 +3,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-public import PassKit
-public import QuickLook
-public import SignalServiceKit
-public import SignalUI
+import PassKit
+import QuickLook
+import SignalServiceKit
+import SignalUI
 
-public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
+class CVComponentGenericAttachment: CVComponentBase, CVComponent, CVAccessibilityComponent,
+    QLPreviewControllerDataSource, QLPreviewControllerDelegate
+{
 
-    public var componentKey: CVComponentKey { .genericAttachment }
+    var componentKey: CVComponentKey { .genericAttachment }
 
-    public var attachmentId: Attachment.IDType { genericAttachment.attachment.attachment.attachment.id }
+    var attachmentId: Attachment.IDType { genericAttachment.cvAttachment.referencedAttachment.attachment.id }
 
     private let genericAttachment: CVComponentState.GenericAttachment
-    private var attachment: ReferencedAttachment { genericAttachment.attachment.attachment }
+    private var referencedAttachment: ReferencedAttachment { genericAttachment.cvAttachment.referencedAttachment }
     private var attachmentStream: AttachmentStream? { genericAttachment.attachmentStream }
     private var attachmentPointer: AttachmentPointer? { genericAttachment.attachmentPointer }
 
@@ -30,7 +32,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         self.qlPreviewTmpFileUrl = nil
     }
 
-    public func buildComponentView(componentDelegate: CVComponentDelegate) -> CVComponentView {
+    func buildComponentView(componentDelegate: CVComponentDelegate) -> CVComponentView {
         CVComponentViewGenericAttachment()
     }
 
@@ -40,7 +42,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         return isIncomingOverride ?? (interaction is TSIncomingMessage)
     }
 
-    public func configureForRendering(
+    func configureForRendering(
         componentView componentViewParam: CVComponentView,
         cellMeasurement: CVCellMeasurement,
         componentDelegate: CVComponentDelegate,
@@ -147,10 +149,10 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         genericAttachment: CVComponentState.GenericAttachment,
         textColor: UIColor,
     ) -> CVLabelConfig {
-        var text: String = genericAttachment.attachment.attachment.reference.sourceFilename?.ows_stripped() ?? ""
+        var text: String = genericAttachment.cvAttachment.referencedAttachment.reference.sourceFilename?.ows_stripped() ?? ""
         if
             text.isEmpty,
-            let fileExtension = MimeTypeUtil.fileExtensionForMimeType(genericAttachment.attachment.attachment.attachment.mimeType)
+            let fileExtension = MimeTypeUtil.fileExtensionForMimeType(genericAttachment.cvAttachment.referencedAttachment.attachment.mimeType)
         {
             text = (fileExtension as NSString).localizedUppercase
         }
@@ -183,7 +185,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
                 textComponents.append(OWSFormat.localizedFileSizeString(from: UInt64(safeCast: attachmentPointer.unencryptedByteCount)))
             }
 
-            switch genericAttachment.attachment {
+            switch genericAttachment.cvAttachment {
             case .stream, .pointer(_, .enqueuedOrDownloading), .backupThumbnail, .undownloadable:
                 break
             case .pointer(_, .failed), .pointer(_, .none):
@@ -196,9 +198,6 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         } else if let attachmentStream = genericAttachment.attachmentStream {
             let fileSize = attachmentStream.unencryptedByteCount
             text = OWSFormat.localizedFileSizeString(from: UInt64(safeCast: fileSize))
-        } else if let _ = genericAttachment.attachmentBackupThumbnail {
-            // TODO:[Backups]: Handle similar to attachment pointers above
-            owsFailDebug("Not implemented yet")
         } else {
             let attributedString = NSAttributedString.composed(of: [
                 NSAttributedString.with(
@@ -230,10 +229,10 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
     }
 
     private var fileTypeLabelConfig: CVLabelConfig {
-        let filename: String = attachment.reference.sourceFilename ?? ""
+        let filename: String = referencedAttachment.reference.sourceFilename ?? ""
         var fileExtension: String = (filename as NSString).pathExtension
         if fileExtension.isEmpty {
-            fileExtension = MimeTypeUtil.fileExtensionForMimeType(attachment.attachment.mimeType) ?? ""
+            fileExtension = MimeTypeUtil.fileExtensionForMimeType(referencedAttachment.attachment.mimeType) ?? ""
         }
         let text = (fileExtension as NSString).localizedUppercase
 
@@ -247,7 +246,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
 
     private func tryToBuildProgressView() -> UIView? {
 
-        let cvAttachment = genericAttachment.attachment
+        let cvAttachment = genericAttachment.cvAttachment
         let direction: CVAttachmentProgressView.Direction
         switch CVAttachmentProgressView.progressType(
             cvAttachment: cvAttachment,
@@ -279,7 +278,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         genericAttachment: CVComponentState.GenericAttachment,
     ) -> Bool {
         switch CVAttachmentProgressView.progressType(
-            cvAttachment: genericAttachment.attachment,
+            cvAttachment: genericAttachment.cvAttachment,
         ) {
         case .none, .uploading:
             // We currently only show progress for downloads here.
@@ -297,7 +296,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
     private static let measurementKey_hStack = "CVComponentGenericAttachment.measurementKey_hStack"
     private static let measurementKey_vStack = "CVComponentGenericAttachment.measurementKey_vStack"
 
-    public func measure(maxWidth: CGFloat, measurementBuilder: CVCellMeasurement.Builder) -> CGSize {
+    func measure(maxWidth: CGFloat, measurementBuilder: CVCellMeasurement.Builder) -> CGSize {
         return Self.measure(
             maxWidth: maxWidth,
             measurementBuilder: measurementBuilder,
@@ -364,14 +363,14 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
 
     // MARK: - Events
 
-    override public func handleTap(
+    override func handleTap(
         sender: UIGestureRecognizer,
         componentDelegate: CVComponentDelegate,
         componentView: CVComponentView,
         renderItem: CVRenderItem,
     ) -> Bool {
 
-        switch genericAttachment.attachment {
+        switch genericAttachment.cvAttachment {
         case .stream:
             switch componentDelegate.didTapGenericAttachment(self) {
             case .handledByDelegate:
@@ -411,14 +410,14 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         }
     }
 
-    public func createQLPreviewController() -> QLPreviewController? {
+    func createQLPreviewController() -> QLPreviewController? {
         guard #available(iOS 14.8, *) else { return nil }
 
         guard let attachmentStream else {
             return nil
         }
 
-        let sourceFilename = genericAttachment.attachment.attachment.reference.sourceFilename
+        let sourceFilename = genericAttachment.cvAttachment.referencedAttachment.reference.sourceFilename
         guard let url = try? attachmentStream.makeDecryptedCopy(filename: sourceFilename) else {
             return nil
         }
@@ -439,7 +438,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
     }
 
     /// Returns the `PKPass` represented by this attachment, if any.
-    public func representedPKPass() -> PKPass? {
+    func representedPKPass() -> PKPass? {
         guard attachmentStream?.mimeType == "application/vnd.apple.pkpass" else {
             return nil
         }
@@ -449,8 +448,8 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         return try? PKPass(data: data)
     }
 
-    public func showShareUI(from view: UIView) {
-        guard let attachmentStream = (try? [genericAttachment.attachment.attachment.asReferencedStream].compacted().asShareableAttachments())?.first else {
+    func showShareUI(from view: UIView) {
+        guard let attachmentStream = (try? [genericAttachment.cvAttachment.referencedAttachment.asReferencedStream].compacted().asShareableAttachments())?.first else {
             owsFailDebug("should not show the share UI unless there's a downloaded attachment")
             return
         }
@@ -462,7 +461,7 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
 
     // Used for rendering some portion of an Conversation View item.
     // It could be the entire item or some part thereof.
-    public class CVComponentViewGenericAttachment: NSObject, CVComponentView {
+    class CVComponentViewGenericAttachment: CVComponentView {
 
         fileprivate let hStackView = ManualStackView(name: "GenericAttachment.hStackView")
         fileprivate let vStackView = ManualStackView(name: "GenericAttachment.vStackView")
@@ -471,15 +470,15 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         fileprivate let fileTypeLabel = CVLabel()
         fileprivate let iconImageView = CVImageView()
 
-        public var isDedicatedCellView = false
+        var isDedicatedCellView = false
 
-        public var rootView: UIView {
+        var rootView: UIView {
             hStackView
         }
 
-        public func setIsCellVisible(_ isCellVisible: Bool) {}
+        func setIsCellVisible(_ isCellVisible: Bool) {}
 
-        public func reset() {
+        func reset() {
             hStackView.reset()
             vStackView.reset()
 
@@ -490,14 +489,14 @@ public class CVComponentGenericAttachment: CVComponentBase, CVComponent {
         }
 
     }
-}
 
-extension CVComponentGenericAttachment: QLPreviewControllerDataSource, QLPreviewControllerDelegate {
-    public func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+    // MARK: - QLPreviewControllerDataSource, QLPreviewControllerDelegate
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
         return 1
     }
 
-    public func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
         owsAssertDebug(index == 0)
 
         let url: URL? = {
@@ -510,19 +509,17 @@ extension CVComponentGenericAttachment: QLPreviewControllerDataSource, QLPreview
         return url.map { $0 as NSURL } ?? UnavailableItem()
     }
 
-    public func previewControllerDidDismiss(_ controller: QLPreviewController) {
+    func previewControllerDidDismiss(_ controller: QLPreviewController) {
         self.qlPreviewTmpFileUrl = nil
     }
 
     private class UnavailableItem: NSObject, QLPreviewItem {
         var previewItemURL: URL? { nil }
     }
-}
 
-// MARK: -
+    // MARK: - CVAccessibilityComponent
 
-extension CVComponentGenericAttachment: CVAccessibilityComponent {
-    public var accessibilityDescription: String {
+    var accessibilityDescription: String {
         // TODO: We could include information about the attachment format,
         //       and/or filename, and download state.
         OWSLocalizedString(

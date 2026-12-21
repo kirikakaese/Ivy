@@ -13,9 +13,13 @@ public protocol GroupUpdateItemBuilder {
     /// - Important
     /// If there are precomputed update items available, this method should be
     /// preferred over all others.
+    ///
+    /// - Parameter isLocalUserGroupAdmin: Whether the local user is currently an
+    /// admin of the group. Some updates show admins more detail.
     func displayableUpdateItemsForPrecomputed(
         precomputedUpdateItems: [TSInfoMessage.PersistableGroupUpdateItem],
         localIdentifiers: LocalIdentifiers,
+        isLocalUserGroupAdmin: Bool,
         tx: DBReadTransaction,
     ) -> [DisplayableGroupUpdateItem]
 
@@ -45,6 +49,7 @@ public protocol GroupUpdateItemBuilder {
         newDisappearingMessageToken: DisappearingMessageToken?,
         localIdentifiers: LocalIdentifiers,
         groupUpdateSource: GroupUpdateSource,
+        dataDeletionRequest: GroupDataDeletionRequest?,
         tx: DBReadTransaction,
     ) -> [TSInfoMessage.PersistableGroupUpdateItem]
 }
@@ -72,6 +77,7 @@ extension GroupUpdateItemBuilder {
         return displayableUpdateItemsForPrecomputed(
             precomputedUpdateItems: precomputedItems,
             localIdentifiers: localIdentifiers,
+            isLocalUserGroupAdmin: newGroupModel.groupMembership.isFullMemberAndAdministrator(localIdentifiers.aci),
             tx: tx,
         )
     }
@@ -98,11 +104,13 @@ extension GroupUpdateItemBuilder {
             newDisappearingMessageToken: newDisappearingMessageToken,
             localIdentifiers: localIdentifiers,
             groupUpdateSource: groupUpdateSource,
+            dataDeletionRequest: nil,
             tx: tx,
         )
         return displayableUpdateItemsForPrecomputed(
             precomputedUpdateItems: precomputedItems,
             localIdentifiers: localIdentifiers,
+            isLocalUserGroupAdmin: newGroupModel.groupMembership.isFullMemberAndAdministrator(localIdentifiers.aci),
             tx: tx,
         )
     }
@@ -110,14 +118,14 @@ extension GroupUpdateItemBuilder {
 
 public struct GroupUpdateItemBuilderImpl: GroupUpdateItemBuilder {
     private let contactsManager: ContactManager
-    private let recipientDatabaseTable: RecipientDatabaseTable
+    private let recipientStore: RecipientStore
 
     init(
         contactsManager: ContactManager,
-        recipientDatabaseTable: RecipientDatabaseTable,
+        recipientStore: RecipientStore,
     ) {
         self.contactsManager = contactsManager
-        self.recipientDatabaseTable = recipientDatabaseTable
+        self.recipientStore = recipientStore
     }
 
     public func precomputedUpdateItemsForNewGroup(
@@ -127,7 +135,7 @@ public struct GroupUpdateItemBuilderImpl: GroupUpdateItemBuilder {
         groupUpdateSource: GroupUpdateSource,
         tx: DBReadTransaction,
     ) -> [TSInfoMessage.PersistableGroupUpdateItem] {
-        let groupUpdateSource = groupUpdateSource.sanitize(recipientDatabaseTable: recipientDatabaseTable, tx: tx)
+        let groupUpdateSource = groupUpdateSource.sanitize(recipientStore: recipientStore, tx: tx)
 
         let precomputedItems = NewGroupUpdateItemBuilder(
             contactsManager: contactsManager,
@@ -148,6 +156,7 @@ public struct GroupUpdateItemBuilderImpl: GroupUpdateItemBuilder {
     public func displayableUpdateItemsForPrecomputed(
         precomputedUpdateItems: [TSInfoMessage.PersistableGroupUpdateItem],
         localIdentifiers: LocalIdentifiers,
+        isLocalUserGroupAdmin: Bool,
         tx: DBReadTransaction,
     ) -> [DisplayableGroupUpdateItem] {
         let precomputedUpdateItems = validateUpdateItemsNotEmpty(
@@ -163,6 +172,7 @@ public struct GroupUpdateItemBuilderImpl: GroupUpdateItemBuilder {
             builder.buildGroupUpdateItem(
                 precomputedUpdateItem: $0,
                 localIdentifiers: localIdentifiers,
+                isLocalUserGroupAdmin: isLocalUserGroupAdmin,
                 tx: tx,
             )
         }
@@ -177,10 +187,11 @@ public struct GroupUpdateItemBuilderImpl: GroupUpdateItemBuilder {
         newDisappearingMessageToken: DisappearingMessageToken?,
         localIdentifiers: LocalIdentifiers,
         groupUpdateSource: GroupUpdateSource,
+        dataDeletionRequest: GroupDataDeletionRequest?,
         tx: DBReadTransaction,
     ) -> [TSInfoMessage.PersistableGroupUpdateItem] {
         // Sanitize first so we map e164s to known acis.
-        let groupUpdateSource = groupUpdateSource.sanitize(recipientDatabaseTable: recipientDatabaseTable, tx: tx)
+        let groupUpdateSource = groupUpdateSource.sanitize(recipientStore: recipientStore, tx: tx)
 
         let precomputedItems = DiffingGroupUpdateItemBuilder(
             oldGroupModel: oldGroupModel,
@@ -188,6 +199,7 @@ public struct GroupUpdateItemBuilderImpl: GroupUpdateItemBuilder {
             oldDisappearingMessageToken: oldDisappearingMessageToken,
             newDisappearingMessageToken: newDisappearingMessageToken,
             groupUpdateSource: groupUpdateSource,
+            dataDeletionRequest: dataDeletionRequest,
             localIdentifiers: localIdentifiers,
         ).itemList
 
@@ -227,14 +239,14 @@ public struct GroupUpdateItemBuilderImpl: GroupUpdateItemBuilder {
 
 public extension GroupUpdateSource {
 
-    func sanitize(recipientDatabaseTable: RecipientDatabaseTable, tx: DBReadTransaction) -> Self {
+    func sanitize(recipientStore: RecipientStore, tx: DBReadTransaction) -> Self {
         switch self {
         case .legacyE164(let e164):
             // If we can map an e164 to an aci, do that. If we can't,
             // most of the time this becomes "unknown" (which only affects
             // gv1 updates)
             if
-                let recipient = recipientDatabaseTable.fetchRecipient(phoneNumber: e164.stringValue, transaction: tx),
+                let recipient = recipientStore.fetchRecipient(phoneNumber: e164.stringValue, transaction: tx),
                 let aci = recipient.aci
             {
                 return .aci(aci)
@@ -320,6 +332,7 @@ private struct PrecomputedGroupUpdateItemBuilder {
     func buildGroupUpdateItem(
         precomputedUpdateItem: TSInfoMessage.PersistableGroupUpdateItem,
         localIdentifiers: LocalIdentifiers,
+        isLocalUserGroupAdmin: Bool,
         tx: DBReadTransaction,
     ) -> DisplayableGroupUpdateItem {
         func expandAci(_ aci: AciUuid) -> (String, SignalServiceAddress) {
@@ -907,6 +920,34 @@ private struct PrecomputedGroupUpdateItemBuilder {
 
         case .groupTerminatedByUnknownUser:
             return .groupTerminatedByUnknownUser
+
+        case .localUserRemovedWithDataDeletion(let removerAci):
+            let (removerName, removerAddress) = expandAci(removerAci)
+            return .localUserRemovedWithDataDeletion(removerName: removerName, removerAddress: removerAddress)
+
+        case .otherUserRemovedWithDataDeletionByLocalUser(let userAci):
+            let (userName, userAddress) = expandAci(userAci)
+            if isLocalUserGroupAdmin {
+                return .otherUserRemovedWithDataDeletionByLocalUser(userName: userName, userAddress: userAddress)
+            } else {
+                return .otherUserRemovedByLocalUser(userName: userName, userAddress: userAddress)
+            }
+
+        case .otherUserRemovedWithDataDeletion(let removerAci, let userAci):
+            let (removerName, removerAddress) = expandAci(removerAci)
+            let (userName, userAddress) = expandAci(userAci)
+            if isLocalUserGroupAdmin {
+                return .otherUserRemovedWithDataDeletion(removerName: removerName, removerAddress: removerAddress, userName: userName, userAddress: userAddress)
+            } else {
+                return .otherUserRemoved(removerName: removerName, removerAddress: removerAddress, userName: userName, userAddress: userAddress)
+            }
+
+        case .groupTerminatedWithDataDeletionByLocalUser:
+            return .groupTerminatedWithDataDeletionByLocalUser
+
+        case .groupTerminatedWithDataDeletionByOtherUser(let updaterAci):
+            let (updaterName, updaterAddress) = expandAci(updaterAci)
+            return .groupTerminatedWithDataDeletionByOtherUser(updaterName: updaterName, updaterAddress: updaterAddress)
         }
     }
 
@@ -1137,7 +1178,8 @@ private struct DiffingGroupUpdateItemBuilder {
     /// time the group model was created/persisted.
     private let localIdentifiers: LocalIdentifiers
     private let groupUpdateSource: GroupUpdateSource
-    private let isReplacingJoinRequestPlaceholder: Bool
+    private let dataDeletionRequest: GroupDataDeletionRequest?
+    private let isReplacingIncompleteModel: Bool
 
     /// The update items, in order.
     private(set) var itemList = [PersistableGroupUpdateItem]()
@@ -1152,15 +1194,17 @@ private struct DiffingGroupUpdateItemBuilder {
         oldDisappearingMessageToken: DisappearingMessageToken?,
         newDisappearingMessageToken: DisappearingMessageToken?,
         groupUpdateSource: GroupUpdateSource,
+        dataDeletionRequest: GroupDataDeletionRequest?,
         localIdentifiers: LocalIdentifiers,
     ) {
         self.localIdentifiers = localIdentifiers
         self.groupUpdateSource = groupUpdateSource
+        self.dataDeletionRequest = dataDeletionRequest
 
         if let oldGroupModelV2 = oldGroupModel as? TSGroupModelV2 {
-            self.isReplacingJoinRequestPlaceholder = oldGroupModelV2.isJoinRequestPlaceholder
+            self.isReplacingIncompleteModel = oldGroupModelV2.requiresSnapshotForNextUpdate
         } else {
-            self.isReplacingJoinRequestPlaceholder = false
+            self.isReplacingIncompleteModel = false
         }
 
         populate(
@@ -1194,7 +1238,7 @@ private struct DiffingGroupUpdateItemBuilder {
         newDisappearingMessageToken: DisappearingMessageToken?,
         groupUpdateSource: GroupUpdateSource,
     ) {
-        if isReplacingJoinRequestPlaceholder {
+        if isReplacingIncompleteModel {
             addMembershipUpdates(
                 oldGroupMembership: oldGroupModel.groupMembership,
                 newGroupMembership: newGroupModel.groupMembership,
@@ -1797,26 +1841,51 @@ private struct DiffingGroupUpdateItemBuilder {
     mutating func addUserLeftOrWasKickedOutOfGroup(
         userAci: Aci,
     ) {
+        let isDataDeletionRequested: Bool
+        switch dataDeletionRequest {
+        case .membersRemoved(let memberAcis):
+            isDataDeletionRequested = memberAcis.contains(userAci)
+        case .groupTerminated, nil:
+            isDataDeletionRequested = false
+        }
+
         if localIdentifiers.aci == userAci {
             switch groupUpdateSource {
             case .localUser:
                 addItem(.localUserLeft)
             case let .aci(updaterAci):
-                addItem(.localUserRemoved(
-                    removerAci: updaterAci.codableUuid,
-                ))
+                if isDataDeletionRequested {
+                    addItem(.localUserRemovedWithDataDeletion(
+                        removerAci: updaterAci.codableUuid,
+                    ))
+                } else {
+                    addItem(.localUserRemoved(
+                        removerAci: updaterAci.codableUuid,
+                    ))
+                }
             case .rejectedInviteToPni, .legacyE164, .unknown:
                 addItem(.localUserRemovedByUnknownUser)
             }
         } else {
             switch groupUpdateSource {
             case .localUser:
-                addItem(.otherUserRemovedByLocalUser(
-                    userAci: userAci.codableUuid,
-                ))
+                if isDataDeletionRequested {
+                    addItem(.otherUserRemovedWithDataDeletionByLocalUser(
+                        userAci: userAci.codableUuid,
+                    ))
+                } else {
+                    addItem(.otherUserRemovedByLocalUser(
+                        userAci: userAci.codableUuid,
+                    ))
+                }
             case let .aci(updaterAci):
                 if updaterAci == userAci {
                     addItem(.otherUserLeft(userAci: userAci.codableUuid))
+                } else if isDataDeletionRequested {
+                    addItem(.otherUserRemovedWithDataDeletion(
+                        removerAci: updaterAci.codableUuid,
+                        userAci: userAci.codableUuid,
+                    ))
                 } else {
                     addItem(.otherUserRemoved(
                         removerAci: updaterAci.codableUuid,
@@ -2470,14 +2539,32 @@ private struct DiffingGroupUpdateItemBuilder {
             return
         }
 
+        let isDataDeletionRequested: Bool
+        switch dataDeletionRequest {
+        case .groupTerminated:
+            isDataDeletionRequested = true
+        case .membersRemoved, nil:
+            isDataDeletionRequested = false
+        }
+
         if newIsTerminated {
             switch groupUpdateSource {
             case .localUser:
-                addItem(.groupTerminatedByLocalUser)
+                if isDataDeletionRequested {
+                    addItem(.groupTerminatedWithDataDeletionByLocalUser)
+                } else {
+                    addItem(.groupTerminatedByLocalUser)
+                }
             case let .aci(aci):
-                addItem(.groupTerminatedByOtherUser(
-                    updaterAci: aci.codableUuid,
-                ))
+                if isDataDeletionRequested {
+                    addItem(.groupTerminatedWithDataDeletionByOtherUser(
+                        updaterAci: aci.codableUuid,
+                    ))
+                } else {
+                    addItem(.groupTerminatedByOtherUser(
+                        updaterAci: aci.codableUuid,
+                    ))
+                }
             case .rejectedInviteToPni, .legacyE164, .unknown:
                 addItem(.groupTerminatedByUnknownUser)
             }

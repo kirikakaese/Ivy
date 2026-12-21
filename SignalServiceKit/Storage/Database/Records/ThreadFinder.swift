@@ -209,11 +209,11 @@ public class ThreadFinder {
 
         let interactionFinder = InteractionFinder(threadUniqueId: thread.uniqueId)
 
-        let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
         let recipientHidingManager = DependenciesBridge.shared.recipientHidingManager
         if
             let contactThread = thread as? TSContactThread,
-            let signalRecipient = recipientDatabaseTable.fetchRecipient(
+            let signalRecipient = recipientStore.fetchRecipient(
                 contactThread: contactThread,
                 tx: transaction,
             ),
@@ -390,44 +390,129 @@ public class ThreadFinder {
 
     // MARK: -
 
-    public func visibleInboxThreadUniqueIds(
-        filteredBy inboxFilter: InboxFilter? = nil,
-        requiredVisibleThreadIds: Set<String> = [],
-        transaction: DBReadTransaction,
-    ) -> [String] {
-        let inboxFilterClause: String = switch inboxFilter {
-        case .unread:
-            """
-            AND (
-                \(threadColumn: .isMarkedUnread) = 1
-                OR EXISTS (
-                    SELECT 1
-                    FROM \(InteractionRecord.databaseTableName)
-                    \(DEBUG_INDEXED_BY("index_model_TSInteraction_UnreadMessages"))
-                    WHERE \(interactionColumn: .threadUniqueId) = \(threadColumnFullyQualified: .uniqueId)
-                    AND \(InteractionFinder.sqlClauseForUnreadInteractionCounts())
-                )
-                \(requiredVisibleThreadsClause(forThreadIds: requiredVisibleThreadIds))
-            )
-            """
-        case .unfiltered, nil:
-            ""
-        }
+    struct InboxThread: Decodable, FetchableRecord {
+        let id: Int64
+        let uniqueId: String
+        let recordType: UInt
+        let mutedUntilTimestamp: Int64
 
-        let sql = """
-        SELECT \(threadColumn: .uniqueId)
+        static var selectedColumns: String {
+            """
+            \(threadColumn: .id),
+            \(threadColumn: .uniqueId),
+            \(threadColumn: .recordType),
+            \(threadColumn: .mutedUntilTimestamp)
+            """
+        }
+    }
+
+    private static var visibleInboxThreadFromClause: String {
+        """
         FROM \(TSThread.databaseTableName)
         WHERE \(threadColumn: .shouldThreadBeVisible) = 1
         AND \(threadColumn: .isArchived) = 0
-        \(inboxFilterClause)
+        """
+    }
+
+    public func visibleInboxThreadUniqueIds(
+        filteredBy inboxFilter: InboxFilter = .unfiltered,
+        chatFolder: ChatFolder? = nil,
+        requiredVisibleThreadIds: Set<String> = [],
+        transaction: DBReadTransaction,
+    ) -> [String] {
+        let chatFolderShowsOnlyUnread = chatFolder?.folderType == .custom && chatFolder?.showOnlyUnread == true
+
+        let unreadClause: String = switch inboxFilter {
+        case
+            .unread,
+            .unfiltered where chatFolderShowsOnlyUnread:
+            unreadThreadsClause(requiredVisibleThreadIds: requiredVisibleThreadIds)
+        case .unfiltered:
+            ""
+        }
+
+        let fromClause = """
+        \(Self.visibleInboxThreadFromClause)
+        \(unreadClause)
         ORDER BY
             CASE WHEN \(threadColumn: .lastDraftInteractionRowId) > \(threadColumn: .lastInteractionRowId)
                 THEN \(threadColumn: .lastDraftInteractionRowId) ELSE \(threadColumn: .lastInteractionRowId)
             END DESC,
             \(threadColumn: .lastDraftUpdateTimestamp) DESC
         """
+
+        guard let chatFolder, chatFolder.folderType == .custom else {
+            return failIfThrows {
+                return try String.fetchAll(
+                    transaction.database,
+                    sql: "SELECT \(threadColumn: .uniqueId) \(fromClause)",
+                )
+            }
+        }
+
+        let sql = """
+        SELECT \(InboxThread.selectedColumns)
+        \(fromClause)
+        """
+
+        let nowMs = Date.ows_millisecondTimestamp()
+        let cursor = FailIfThrowsRecordCursor {
+            try InboxThread.fetchCursor(transaction.database, sql: sql)
+        }
+
+        var threadUniqueIds = [String]()
+        for thread in cursor where chatFolder.contains(thread, nowMs: nowMs) {
+            threadUniqueIds.append(thread.uniqueId)
+        }
+        return threadUniqueIds
+    }
+
+    private func unreadThreadsClause(requiredVisibleThreadIds: Set<String> = []) -> String {
+        """
+        AND (
+            \(threadColumn: .isMarkedUnread) = 1
+            OR EXISTS (
+                SELECT 1
+                FROM \(InteractionRecord.databaseTableName)
+                \(DEBUG_INDEXED_BY("index_model_TSInteraction_UnreadMessages"))
+                WHERE \(interactionColumn: .threadUniqueId) = \(threadColumnFullyQualified: .uniqueId)
+                AND \(InteractionFinder.sqlClauseForUnreadInteractionCounts())
+            )
+            \(requiredVisibleThreadsClause(forThreadIds: requiredVisibleThreadIds))
+        )
+        """
+    }
+
+    struct UnreadInboxThread: FetchableRecord {
+        let inboxThread: InboxThread
+        /// The number of unread messages, which may be 0 for a chat that's only marked unread.
+        let unreadMessageCount: UInt
+
+        init(row: Row) {
+            self.inboxThread = InboxThread(row: row)
+            self.unreadMessageCount = row["unreadMessageCount"]
+        }
+    }
+
+    func unreadInboxThreads(tx: DBReadTransaction) -> [UnreadInboxThread] {
+        let unreadMessageCountColumn = """
+        (
+            SELECT COUNT(*)
+            FROM \(InteractionRecord.databaseTableName)
+            \(DEBUG_INDEXED_BY("index_model_TSInteraction_UnreadMessages"))
+            WHERE \(interactionColumn: .threadUniqueId) = \(threadColumnFullyQualified: .uniqueId)
+            AND \(InteractionFinder.sqlClauseForUnreadInteractionCounts())
+        )
+        """
+        let sql = """
+        SELECT
+            \(InboxThread.selectedColumns),
+            \(unreadMessageCountColumn) AS unreadMessageCount
+        \(Self.visibleInboxThreadFromClause)
+        \(unreadThreadsClause())
+        """
         return failIfThrows {
-            return try String.fetchAll(transaction.database, sql: sql)
+            try UnreadInboxThread.fetchAll(tx.database, sql: sql)
         }
     }
 

@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Da oggi Signal è ottimizzato per iPhone Duo, così puoi installare un solo aggiornamento per goderti l'app aggiornata su due schermi. Nei prossimi mesi faremo uscire altri "doppi" aggiornamenti.
+=======
+• Il selettore degli sticker è al massimo della sua forma: ora include anche una nuova interfaccia per le ricerche, così diventa sempre più facile parlare esclusivamente tramite sticker.
+• Questo aggiornamento introduce anche vari miglioramenti all'interfaccia per iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

@@ -8,21 +8,20 @@ import LibSignalClient
 import SignalServiceKit
 import SignalUI
 
-// MARK: - RegistrationCaptchaPresenter
-
-protocol RegistrationSignalLoginPresenter: AnyObject {
-    func exitSignalLogin()
-    func submitLogin(
-        aci: Aci,
-        aep: SignalServiceKit.AccountEntropyPool,
-    )
-}
-
 // MARK: - RegistrationEnterAccountViewState
 
-public struct RegistrationSignalLoginState: Equatable {
+public struct RegistrationSignalLoginState {
     let aci: Aci?
+    let canEditAci: Bool
     let aep: SignalServiceKit.AccountEntropyPool?
+    let backAction: BackAction?
+    let lastAttemptError: Error?
+    let submitLogin: @MainActor (_ aci: Aci, _ aep: SignalServiceKit.AccountEntropyPool) -> Bool
+
+    enum BackAction {
+        case exitRegistration
+        case updateStateAndGoToNextStep(@MainActor () -> Void)
+    }
 }
 
 // MARK: - RegistrationCaptchaViewController
@@ -35,8 +34,9 @@ class RegistrationSignalLoginViewController: OWSViewController {
         static let bodyLabelMargins: CGFloat = 20
     }
 
-    private let state: RegistrationSignalLoginState
-    private weak var presenter: RegistrationSignalLoginPresenter?
+    private var state: RegistrationSignalLoginState
+    private let goToNextStep: @MainActor () -> Void
+    private let exitRegistration: @MainActor () -> Void
 
     private var titleImageView: UIImageView!
 
@@ -46,15 +46,34 @@ class RegistrationSignalLoginViewController: OWSViewController {
     private var loginView: SignalLoginView!
     private var cancellables = Set<AnyCancellable>()
 
+    private lazy var errorLabel = {
+        let errorLabel = UILabel()
+        errorLabel.textColor = .Signal.red
+        errorLabel.numberOfLines = 1
+        errorLabel.text = OWSLocalizedString(
+            "REGISTRATION_SIGNAL_LOGIN_FAILED_TITLE",
+            comment: "Title for error displayed when 'Signal Login' fails.",
+        )
+        return errorLabel
+    }()
+
     init(
         state: RegistrationSignalLoginState,
-        presenter: RegistrationSignalLoginPresenter,
+        goToNextStep: @escaping @MainActor () -> Void,
+        exitRegistration: @escaping @MainActor () -> Void,
     ) {
         self.state = state
-        self.presenter = presenter
+        self.goToNextStep = goToNextStep
+        self.exitRegistration = exitRegistration
 
         super.init()
-        navigationItem.hidesBackButton = true
+    }
+
+    func updateState(_ state: RegistrationSignalLoginState) {
+        self.state = state
+        buildStackView()
+        // Layout immediately to avoid any animation happening during the navigation pop
+        view.layoutIfNeeded()
     }
 
     override func viewDidLoad() {
@@ -64,8 +83,11 @@ class RegistrationSignalLoginViewController: OWSViewController {
 
         // X (cancel) --- "Next"
 
-        navigationItem.leftBarButtonItem = .closeButton { [weak self] in
-            self?.presenter?.exitSignalLogin()
+        if let action = state.backAction {
+            navigationItem.hidesBackButton = true
+            navigationItem.leftBarButtonItem = .closeButton { [weak self] in
+                self?.didTapClose(backAction: action)
+            }
         }
 
         navigationItem.rightBarButtonItem = .nextButton { [weak self] in
@@ -73,7 +95,17 @@ class RegistrationSignalLoginViewController: OWSViewController {
         }
         navigationItem.rightBarButtonItem?.isEnabled = false
 
+        buildStackView()
+    }
+
+    private var stackView: UIStackView?
+    private func buildStackView() {
+
+        self.stackView.take()?.removeFromSuperview()
+
         let stackView = UIStackView()
+        self.stackView = stackView
+
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.directionalLayoutMargins = Constants.stackEdgeInsets
         stackView.isLayoutMarginsRelativeArrangement = true
@@ -148,6 +180,7 @@ class RegistrationSignalLoginViewController: OWSViewController {
         let displayableAEP = state.aep.map(DisplayableAccountEntropyPool.init(aep:))
         let loginView = SignalLoginView(
             aci: state.aci,
+            canEditAci: state.canEditAci,
             displayableAEP: displayableAEP,
         )
         stackView.addArrangedSubview(loginView)
@@ -179,10 +212,16 @@ class RegistrationSignalLoginViewController: OWSViewController {
                     (.partial, .partial):
                     self?.navigationItem.rightBarButtonItem?.isEnabled = false
                 }
+                self?.errorLabel.isHidden = true
             }
             .store(in: &cancellables)
 
         // Spacer.
+        stackView.setCustomSpacing(16.0, after: loginView)
+        stackView.addArrangedSubview(
+            errorLabel.wrappedInContainerView(alignment: .center),
+        )
+        errorLabel.isHidden = (state.lastAttemptError == nil)
 
         let spacer = SpacerView()
         spacer.translatesAutoresizingMaskIntoConstraints = false
@@ -233,16 +272,56 @@ class RegistrationSignalLoginViewController: OWSViewController {
         owsFail("This should not be called")
     }
 
+    private func didTapClose(backAction: RegistrationSignalLoginState.BackAction) {
+        switch backAction {
+        case .exitRegistration:
+            exitRegistration()
+        case .updateStateAndGoToNextStep(let updateState):
+            updateState()
+            goToNextStep()
+        }
+    }
+
     private func didTapNext() {
         switch loginView.currentLoginValues {
         case (.valid(let aci), .valid(let aep)):
-            presenter?.submitLogin(aci: aci, aep: aep)
+            if state.submitLogin(aci, aep) {
+                goToNextStep()
+            } else {
+                errorLabel.isHidden = false
+                showFailedLoginDialog()
+            }
         case
             (.valid, .partial),
             (.partial, .valid),
             (.partial, .partial):
             owsFailDebug("This should not be called with partial values")
         }
+    }
+
+    private func showFailedLoginDialog() {
+        let actionSheet = ActionSheetController(
+            title: OWSLocalizedString(
+                "REGISTRATION_SIGNAL_LOGIN_INCORRECT_LOGIN_SHEET_TITLE",
+                comment: "Title for info sheet after failed 'Signal Login'.",
+            ),
+            message: OWSLocalizedString(
+                "REGISTRATION_SIGNAL_LOGIN_INCORRECT_LOGIN_SHEET_MESSAGE",
+                comment: "Body for info sheet after failed 'Signal Login'.",
+            ),
+        )
+        actionSheet.addAction(
+            ActionSheetAction(
+                title: CommonStrings.tryAgainButton,
+                style: .default,
+            ),
+        )
+        actionSheet.addAction(ActionSheetAction(
+            title: CommonStrings.learnMore,
+        ) { [weak self] _ in
+            self?.openLoginSupportArticle()
+        })
+        presentActionSheet(actionSheet)
     }
 
     private func showHelp() {
@@ -255,16 +334,20 @@ class RegistrationSignalLoginViewController: OWSViewController {
             ),
             primaryButton: .init(
                 title: CommonStrings.learnMore,
-                action: .custom({ _ in
-                    // TODO[#less]: Add proper support URL
-                    CurrentAppContext().open(
-                        URL.Support.generic,
-                        completion: nil,
-                    )
+                action: .custom({ [weak self] _ in
+                    self?.openLoginSupportArticle()
                 }),
             ),
         )
         present(helpSheet, animated: true)
+    }
+
+    private func openLoginSupportArticle() {
+        // TODO[#less]: Add proper support URL
+        CurrentAppContext().open(
+            URL.Support.generic,
+            completion: nil,
+        )
     }
 }
 
@@ -272,25 +355,28 @@ class RegistrationSignalLoginViewController: OWSViewController {
 
 #if DEBUG
 
-private class PreviewRegistrationEnterAccountPresenter: RegistrationSignalLoginPresenter {
-    func submitLogin(
-        aci: LibSignalClient.Aci,
-        aep: SignalServiceKit.AccountEntropyPool,
-    ) {
-        print("ACI: \(aci) \n AEP: \(aep)")
+private func submitLoginBlock(_ returnValue: Bool) -> (@MainActor (_ aci: Aci, _ aep: SignalServiceKit.AccountEntropyPool) -> Bool) {
+    return {
+        print("ACI: \($0) \n AEP: \($1)")
+        return returnValue
     }
-
-    func exitSignalLogin() { }
 }
 
 @available(iOS 17, *)
 #Preview("No Values") {
-    let state = RegistrationSignalLoginState(aci: nil, aep: nil)
-    let presenter = PreviewRegistrationEnterAccountPresenter()
+    let state = RegistrationSignalLoginState(
+        aci: nil,
+        canEditAci: true,
+        aep: nil,
+        backAction: .updateStateAndGoToNextStep({}),
+        lastAttemptError: nil,
+        submitLogin: submitLoginBlock(true),
+    )
     return UINavigationController(
         rootViewController: RegistrationSignalLoginViewController(
             state: state,
-            presenter: presenter,
+            goToNextStep: {},
+            exitRegistration: {},
         ),
     )
 }
@@ -299,13 +385,36 @@ private class PreviewRegistrationEnterAccountPresenter: RegistrationSignalLoginP
 #Preview("AEP & ACI") {
     let state = RegistrationSignalLoginState(
         aci: Aci.randomForTesting(),
+        canEditAci: true,
         aep: AccountEntropyPool(),
+        backAction: .updateStateAndGoToNextStep({}),
+        lastAttemptError: nil,
+        submitLogin: submitLoginBlock(true),
     )
-    let presenter = PreviewRegistrationEnterAccountPresenter()
     return UINavigationController(
         rootViewController: RegistrationSignalLoginViewController(
             state: state,
-            presenter: presenter,
+            goToNextStep: {},
+            exitRegistration: {},
+        ),
+    )
+}
+
+@available(iOS 17, *)
+#Preview("Fail login") {
+    let state = RegistrationSignalLoginState(
+        aci: Aci.randomForTesting(),
+        canEditAci: true,
+        aep: AccountEntropyPool(),
+        backAction: .updateStateAndGoToNextStep({}),
+        lastAttemptError: nil,
+        submitLogin: submitLoginBlock(false),
+    )
+    return UINavigationController(
+        rootViewController: RegistrationSignalLoginViewController(
+            state: state,
+            goToNextStep: {},
+            exitRegistration: {},
         ),
     )
 }

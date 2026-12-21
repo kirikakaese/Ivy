@@ -35,7 +35,6 @@ class MediaGalleryAlbum {
 struct MediaGalleryItem:
     Equatable,
     Hashable,
-    MediaGallerySectionItem,
     MediaGallery.DownloadableItem
 {
     struct Sender {
@@ -65,9 +64,8 @@ struct MediaGalleryItem:
         referencedAttachment: ReferencedAttachment,
         albumIndex: Int,
         numItemsInAlbum: Int,
-        spoilerState: SpoilerRenderState,
         threadRowId: Int64,
-        transaction: DBReadTransaction,
+        captionForDisplay: MediaCaptionView.Content?,
     ) {
         self.message = message
         self.sender = sender
@@ -78,22 +76,8 @@ struct MediaGalleryItem:
         self.numItemsInAlbum = numItemsInAlbum
         self.orderingKey = MediaGalleryItemOrderingKey(messageSortKey: message.sortId, attachmentSortKey: albumIndex)
         self.threadRowId = threadRowId
-        if let captionText = referencedAttachment.reference.legacyMessageCaption?.filterForDisplay {
-            self.captionForDisplay = .attachmentStreamCaption(captionText)
-        } else if let body = message.body {
-            let hydratedMessageBody = MessageBody(
-                text: body,
-                ranges: message.bodyRanges ?? .empty,
-            ).hydrating(
-                mentionHydrator: ContactsMentionHydrator.mentionHydrator(transaction: transaction),
-            )
-            self.captionForDisplay = .messageBody(hydratedMessageBody, .fromInteraction(message))
-        } else {
-            self.captionForDisplay = nil
-        }
+        self.captionForDisplay = captionForDisplay
     }
-
-    private var mimeType: String { referencedAttachment.attachment.mimeType }
 
     var isVideo: Bool {
         switch referencedAttachment.attachment.contentType {
@@ -113,21 +97,9 @@ struct MediaGalleryItem:
         }
     }
 
-    var isAnimated: Bool {
-        switch referencedAttachment.attachment.contentType {
-        case .video:
-            return renderingFlag == .shouldLoop
-        case .image:
-            // Important that this remains synced with the conditions for the
-            // MessageAttachmentReference/isGifCategory computed column, which
-            // powers the MediaGalleryAttachmentFinder "GIFs" query.
-            return mimeType == MimeType.imageGif.rawValue
-        case .file, .audio:
-            return false
-        }
+    var attachmentReferenceId: AttachmentReferenceId {
+        referencedAttachment.reference.referenceId
     }
-
-    var attachmentId: AttachmentReferenceId { referencedAttachment.reference.referenceId }
 
     typealias AsyncThumbnailBlock = @MainActor (UIImage) -> Void
     func thumbnailImage(completion: @escaping AsyncThumbnailBlock) {
@@ -147,8 +119,8 @@ struct MediaGalleryItem:
     static func ==(lhs: MediaGalleryItem, rhs: MediaGalleryItem) -> Bool {
         let lhsHasStreamInfo = lhs.referencedAttachment.attachment.streamInfo != nil
         let rhsHasStreamInfo = rhs.referencedAttachment.attachment.streamInfo != nil
-        return lhs.referencedAttachment.attachment.id == rhs.referencedAttachment.attachment.id
-            && lhs.referencedAttachment.reference.hasSameOwner(as: rhs.referencedAttachment.reference)
+
+        return lhs.attachmentReferenceId == rhs.attachmentReferenceId
             && lhs.referencedAttachment.attachment.localRelativeFilePathThumbnail == rhs.referencedAttachment.attachment.localRelativeFilePathThumbnail
             && lhsHasStreamInfo == rhsHasStreamInfo
     }
@@ -156,9 +128,7 @@ struct MediaGalleryItem:
     // MARK: Hashable
 
     func hash(into hasher: inout Hasher) {
-        hasher.combine(referencedAttachment.attachment.id)
-        let attachmentReference = referencedAttachment.reference
-        hasher.combine(attachmentReference.owner.id)
+        hasher.combine(attachmentReferenceId)
     }
 
     // MARK: Sorting
@@ -181,6 +151,26 @@ struct MediaGalleryItem:
             }
 
             return false
+        }
+    }
+}
+
+extension PhotoGridItemType {
+    init(referencedAttachment: ReferencedAttachment) {
+        let attachment = referencedAttachment.attachment
+        let renderingFlag = referencedAttachment.reference.renderingFlag
+        switch attachment.contentType {
+        case .video where renderingFlag == .shouldLoop:
+            self = .animated
+        case .video:
+            self = .video(duration: referencedAttachment.asReferencedStream?.attachmentStream.videoDuration)
+        // Important that this remains synced with the conditions for the
+        // MessageAttachmentReference/isGifCategory computed column, which
+        // powers the MediaGalleryAttachmentFinder "GIFs" query.
+        case .image where attachment.mimeType == MimeType.imageGif.rawValue:
+            self = .animated
+        case .image, .file, .audio:
+            self = .photo
         }
     }
 }
@@ -324,19 +314,17 @@ class MediaGallery {
 
     private var mediaGalleryFinder: MediaGalleryAttachmentFinder
     private var sections: Sections!
-    private let spoilerState: SpoilerRenderState
 
     deinit {
         Logger.debug("")
     }
 
     @MainActor
-    init(thread: TSThread, mediaCategory: AllMediaCategory, spoilerState: SpoilerRenderState) {
+    init(thread: TSThread, mediaCategory: AllMediaCategory) {
         self.threadUniqueId = thread.uniqueId
         mediaFilter = AllMediaFilter.defaultMediaType(for: mediaCategory)
         let finder = MediaGalleryAttachmentFinder(threadId: thread.grdbId!.int64Value, filter: mediaFilter)
         self.mediaGalleryFinder = finder
-        self.spoilerState = spoilerState
         self.mediaCategory = mediaCategory
         self.sections = MediaGallerySections(loader: Loader(mediaGallery: self, finder: finder))
         NotificationCenter.default.addObserver(
@@ -516,14 +504,13 @@ class MediaGallery {
     var galleryDates: [GalleryDate] { sections.sectionDates }
 
     private func buildGalleryItem(
-        attachment: ReferencedAttachment,
-        spoilerState: SpoilerRenderState,
+        referencedAttachment: ReferencedAttachment,
         transaction: DBReadTransaction,
     ) -> MediaGalleryItem? {
 
         let message: TSMessage
         let threadRowId: Int64
-        switch attachment.reference.owner {
+        switch referencedAttachment.reference.owner {
         case .message(let messageSource):
             if
                 let owningMessage = InteractionFinder.fetch(
@@ -583,7 +570,7 @@ class MediaGallery {
         } ?? []
         // Re-normalize the index in the album; albumOrder may have gaps but MediaGalleryItem.albumIndex
         // needs to have no gaps as its used to index _into_ the ordered attachments.
-        let albumOrder = attachment.reference.orderInOwningMessage
+        let albumOrder = referencedAttachment.reference.orderInOwningMessage
         let albumIndex: Int
         if let albumOrder {
             albumIndex = itemsInAlbum.firstIndex(where: { $0.orderInOwningMessage == albumOrder }) ?? 0
@@ -591,15 +578,29 @@ class MediaGallery {
             albumIndex = 0
         }
 
+        let captionForDisplay: MediaCaptionView.Content?
+        if let captionText = referencedAttachment.reference.legacyMessageCaption?.filterForDisplay {
+            captionForDisplay = .attachmentStreamCaption(captionText)
+        } else if let body = message.body {
+            let hydratedMessageBody = MessageBody(
+                text: body,
+                ranges: message.bodyRanges ?? .empty,
+            ).hydrating(
+                mentionHydrator: ContactsMentionHydrator.mentionHydrator(transaction: transaction),
+            )
+            captionForDisplay = .messageBody(hydratedMessageBody, .fromInteraction(message))
+        } else {
+            captionForDisplay = nil
+        }
+
         return MediaGalleryItem(
             message: message,
             sender: sender,
-            referencedAttachment: .init(reference: attachment.reference, attachment: attachment.attachment),
+            referencedAttachment: .init(reference: referencedAttachment.reference, attachment: referencedAttachment.attachment),
             albumIndex: Int(albumIndex),
             numItemsInAlbum: itemsInAlbum.count,
-            spoilerState: spoilerState,
             threadRowId: threadRowId,
-            transaction: transaction,
+            captionForDisplay: captionForDisplay,
         )
     }
 
@@ -723,8 +724,7 @@ class MediaGallery {
         return SSKEnvironment.shared.databaseStorageRef.read { transaction -> MediaGalleryItem? in
             guard
                 let focusedItem = buildGalleryItem(
-                    attachment: referencedAttachment,
-                    spoilerState: spoilerState,
+                    referencedAttachment: referencedAttachment,
                     transaction: transaction,
                 )
             else {
@@ -930,11 +930,15 @@ class MediaGallery {
                     }
                 }
 
-                if let localIdentifiers = tsAccountManager.localIdentifiers(tx: tx) {
+                for message in messagesWithAttachmentsRemaining.keys {
+                    db.touch(interaction: message, shouldReindex: false, tx: tx)
+                }
+
+                if let registeredState = try? tsAccountManager.registeredState(tx: tx) {
                     deleteForMeOutgoingSyncMessageManager.send(
                         deletedAttachments: messagesWithAttachmentsRemaining,
                         thread: thread,
-                        localIdentifiers: localIdentifiers,
+                        localIdentifiers: registeredState.localIdentifiers,
                         tx: tx,
                     )
                 }
@@ -1152,7 +1156,6 @@ extension MediaGallery: DatabaseChangeDelegate {
 extension MediaGallery {
     struct Loader: MediaGallerySectionLoader {
         typealias EnumerationCompletion = MediaGalleryAttachmentFinder.EnumerationCompletion
-        typealias Item = MediaGalleryItem
 
         fileprivate weak var mediaGallery: MediaGallery?
         fileprivate let finder: MediaGalleryAttachmentFinder
@@ -1229,8 +1232,7 @@ extension MediaGallery {
                 block(offset, attachment.reference.referenceId) {
                     guard
                         let item: MediaGalleryItem = mediaGallery.buildGalleryItem(
-                            attachment: attachment,
-                            spoilerState: mediaGallery.spoilerState,
+                            referencedAttachment: attachment,
                             transaction: transaction,
                         )
                     else {

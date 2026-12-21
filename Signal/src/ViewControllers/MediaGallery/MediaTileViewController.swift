@@ -82,7 +82,7 @@ class MediaTileViewController: UICollectionViewController, MediaGalleryDelegate,
     private let spoilerState: SpoilerRenderState
 
     private lazy var mediaGallery: MediaGallery = {
-        let mediaGallery = MediaGallery(thread: thread, mediaCategory: mediaCategory, spoilerState: spoilerState)
+        let mediaGallery = MediaGallery(thread: thread, mediaCategory: mediaCategory)
         mediaGallery.addDelegate(self)
         return mediaGallery
     }()
@@ -98,7 +98,7 @@ class MediaTileViewController: UICollectionViewController, MediaGalleryDelegate,
             let mediaCategoryChanged = self.mediaCategory != mediaCategory
             if mediaCategoryChanged {
                 mediaGallery.removeAllDelegates()
-                mediaGallery = MediaGallery(thread: thread, mediaCategory: mediaCategory, spoilerState: spoilerState)
+                mediaGallery = MediaGallery(thread: thread, mediaCategory: mediaCategory)
                 mediaGallery.addDelegate(self)
                 self.mediaCategory = mediaCategory
             }
@@ -257,8 +257,6 @@ class MediaTileViewController: UICollectionViewController, MediaGalleryDelegate,
 
         accessoriesHelper.installViews()
 
-        NotificationCenter.default.addObserver(self, selector: #selector(contentSizeCategoryDidChange), name: UIContentSizeCategory.didChangeNotification, object: nil)
-
         if #unavailable(iOS 26) {
             NotificationCenter.default.addObserver(self, selector: #selector(applyTheme), name: .themeDidChange, object: nil)
             applyTheme()
@@ -332,7 +330,18 @@ class MediaTileViewController: UICollectionViewController, MediaGalleryDelegate,
         accessoriesHelper.applyTheme()
     }
 
-    @objc
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+
+        if
+            let previousTraitCollection,
+            previousTraitCollection.preferredContentSizeCategory
+            != traitCollection.preferredContentSizeCategory
+        {
+            contentSizeCategoryDidChange()
+        }
+    }
+
     private func contentSizeCategoryDidChange() {
         cachedDateHeaderHeight = nil
         cachedLoadingDataHeaderHeight = nil

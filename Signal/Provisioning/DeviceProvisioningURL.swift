@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
+public import Foundation
 public import LibSignalClient
 import SignalServiceKit
 
@@ -22,7 +23,8 @@ public class DeviceProvisioningURL {
 
     let ephemeralDeviceId: String
 
-    let publicKey: PublicKey
+    /// The secondary's public key.
+    let publicKey: ProvisioningPublicKey
 
     public let capabilities: [Capability]
 
@@ -41,7 +43,7 @@ public class DeviceProvisioningURL {
     public init(
         type: LinkType,
         ephemeralDeviceId: String,
-        publicKey: PublicKey,
+        publicKey: ProvisioningPublicKey,
         capabilities: [Capability] = [],
     ) {
         self.linkType = type
@@ -50,17 +52,26 @@ public class DeviceProvisioningURL {
         self.capabilities = capabilities
     }
 
-    // We don't use URLComponents to generate this URL as it encodes '+' and '/'
-    // in the base64 pub_key in a way the Android doesn't tolerate.
     public func buildUrl() throws -> URL {
-        var urlString = Constants.sgnlPrefix
-        urlString.append("://")
-        urlString.append(linkType.rawValue)
-        urlString.append("?\(Constants.uuidParamName)=\(ephemeralDeviceId)")
-        urlString.append("&\(Constants.publicKeyParamName)=\(try Self.encodePublicKey(publicKey))")
-        urlString.append("&\(Constants.capabilitiesParamName)=\(capabilities.map(\.rawValue).joined(separator: ","))")
+        let publicKeyTemplate = Randomness.generateRandomBytes(32).hexadecimalString
+        var components = URLComponents()
+        components.scheme = Constants.sgnlPrefix
+        components.host = linkType.rawValue
+        components.queryItems = [
+            URLQueryItem(name: Constants.uuidParamName, value: ephemeralDeviceId),
+            URLQueryItem(name: Constants.publicKeyParamName, value: publicKeyTemplate),
+            URLQueryItem(name: Constants.capabilitiesParamName, value: capabilities.map(\.rawValue).joined(separator: ",")),
+        ]
+        guard let templateUrl = components.url else {
+            throw OWSGenericError("couldn't encode url")
+        }
+        var urlString = templateUrl.absoluteString
+        // We don't use queryItems to generate this parameter because it encodes
+        // '+' and '/' in the pub_key in a way the Android doesn't tolerate.
+        let encodedPublicKey = try Self.encodePublicKey(publicKey)
+        urlString = urlString.replacingOccurrences(of: publicKeyTemplate, with: encodedPublicKey)
         guard let url = URL(string: urlString) else {
-            throw OWSAssertionError("invalid url: \(urlString)")
+            throw OWSGenericError("couldn't re-encode url")
         }
         return url
     }
@@ -77,7 +88,7 @@ public class DeviceProvisioningURL {
         }
 
         var ephemeralDeviceId: String?
-        var publicKey: PublicKey?
+        var publicKey: ProvisioningPublicKey?
         var capabilities: [Capability] = []
         for queryItem in queryItems {
             switch queryItem.name {
@@ -111,7 +122,7 @@ public class DeviceProvisioningURL {
         self.capabilities = capabilities
     }
 
-    private static func encodePublicKey(_ publicKey: PublicKey) throws -> String {
+    private static func encodePublicKey(_ publicKey: ProvisioningPublicKey) throws -> String {
         let base64PubKey: String = publicKey.serialize().base64EncodedString()
         guard let encodedPubKey = base64PubKey.encodeURIComponent else {
             throw OWSAssertionError("Failed to url encode query params")
@@ -119,20 +130,13 @@ public class DeviceProvisioningURL {
         return encodedPubKey
     }
 
-    private static func decodePublicKey(_ encodedPublicKey: String?) -> PublicKey? {
-        guard let encodedPublicKey else {
+    private static func decodePublicKey(_ encodedPublicKey: String?) -> ProvisioningPublicKey? {
+        guard
+            let encodedPublicKey,
+            let pubkeyBytes = try? Data.data(fromBase64Url: encodedPublicKey)
+        else {
             return nil
         }
-        guard let annotatedPublicKey = Data(base64Encoded: encodedPublicKey, options: [.ignoreUnknownCharacters]) else {
-            return nil
-        }
-        let publicKey: PublicKey
-        do {
-            publicKey = try PublicKey(annotatedPublicKey)
-        } catch {
-            owsFailDebug("failed to parse key: \(error)")
-            return nil
-        }
-        return publicKey
+        return ProvisioningPublicKey(pubkeyBytes)
     }
 }

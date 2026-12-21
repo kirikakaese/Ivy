@@ -123,10 +123,9 @@ class CallMemberCameraOffView: UIView, CallMemberComposableView {
         switch type {
         case .local:
             SSKEnvironment.shared.databaseStorageRef.read { tx in
-                guard let localAddress = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx)?.aciAddress else {
-                    owsFailDebug("missing local address")
-                    return
-                }
+                let tsAccountManager = DependenciesBridge.shared.tsAccountManager
+                let registeredState = tsAccountManager.mustBeRegisteredState(tx: tx)
+                let localAddress = registeredState.localIdentifiers.aciAddress
                 updateCircularAvatarIfNecessary(
                     address: localAddress,
                     tx: tx,
@@ -290,7 +289,7 @@ class BlurredAvatarBackgroundView: UIView {
         let avatarDefaultColorManager = DependenciesBridge.shared.avatarDefaultColorManager
         let contactManagerImpl = SSKEnvironment.shared.contactManagerImplRef
         let databaseStorage = SSKEnvironment.shared.databaseStorageRef
-        let recipientDatabaseTable = DependenciesBridge.shared.recipientDatabaseTable
+        let recipientStore = RecipientStore()
 
         let (
             profileImage,
@@ -298,7 +297,7 @@ class BlurredAvatarBackgroundView: UIView {
         ): (UIImage?, AvatarTheme) = databaseStorage.read { tx in
             let avatarImage = contactManagerImpl.avatarImage(forAddress: address, transaction: tx)
 
-            if let recipient = recipientDatabaseTable.fetchRecipient(address: address, tx: tx) {
+            if let recipient = recipientStore.fetchRecipient(address: address, tx: tx) {
                 return (
                     avatarImage,
                     avatarDefaultColorManager.defaultColor(useCase: .contact(recipient: recipient), tx: tx),

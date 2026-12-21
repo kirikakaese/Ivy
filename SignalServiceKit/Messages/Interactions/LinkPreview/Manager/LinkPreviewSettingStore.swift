@@ -17,11 +17,11 @@ public class LinkPreviewSettingStore {
     }
 
     public func areLinkPreviewsEnabled(tx: DBReadTransaction) -> Bool {
-        return keyValueStore.getBool(Constants.areLinkPreviewsEnabledKey, defaultValue: true, transaction: tx)
+        return keyValueStore.fetchValue(Bool.self, forKey: Constants.areLinkPreviewsEnabledKey, tx: tx) ?? true
     }
 
     func setAreLinkPreviewsEnabled(_ newValue: Bool, tx: DBWriteTransaction) {
-        keyValueStore.setBool(newValue, key: Constants.areLinkPreviewsEnabledKey, transaction: tx)
+        keyValueStore.writeValue(newValue, forKey: Constants.areLinkPreviewsEnabledKey, tx: tx)
     }
 
 #if TESTABLE_BUILD

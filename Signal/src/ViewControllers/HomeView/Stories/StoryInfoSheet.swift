@@ -27,7 +27,6 @@ class StoryInfoSheet: OWSTableViewController2, DatabaseChangeDelegate, UIAdaptiv
         DependenciesBridge.shared.databaseChangeObserver.appendDatabaseChangeDelegate(self)
 
         overrideUserInterfaceStyle = .dark
-        forceDarkMode = true
 
         modalPresentationStyle = .pageSheet
         presentationController?.delegate = self
@@ -46,7 +45,13 @@ class StoryInfoSheet: OWSTableViewController2, DatabaseChangeDelegate, UIAdaptiv
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        backgroundStyle = .clear
+        if #available(iOS 26, *) {
+            backgroundStyle = .clear
+            // Semi-transparent because it's overlaid over glass.
+            view.backgroundColor = .Signal.background.withAlphaComponent(0.7)
+        } else {
+            view.backgroundColor = .Signal.background
+        }
 
         tableView.register(ContactTableViewCell.self, forCellReuseIdentifier: ContactTableViewCell.reuseIdentifier)
 
@@ -302,7 +307,6 @@ class StoryInfoSheet: OWSTableViewController2, DatabaseChangeDelegate, UIAdaptiv
 
             SSKEnvironment.shared.databaseStorageRef.read { transaction in
                 var configuration = ContactCellView.Configuration(address: address, localUserDisplayMode: .asUser)
-                configuration.forceDarkAppearance = true
                 configuration.accessory = self.buildContactCellAccessory(
                     text: accessoryText,
                     transaction: transaction,

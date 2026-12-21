@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal kini dioptimumkan untuk iPhone Duo.
+=======
+• Kemas kini papan kekunci pelekat, termasuk antara muka carian baharu.
+• Penambahbaikan tambahan pada antara muka untuk iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

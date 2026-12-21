@@ -4,67 +4,56 @@
 //
 
 import SignalServiceKit
-public import SignalUI
+import SignalUI
 
-public protocol CVBackgroundContainerDelegate: AnyObject {
+protocol CVBackgroundContainerDelegate: AnyObject {
     func updateScrollingContent()
 }
 
-// MARK: -
-
-public class CVBackgroundContainer: ManualLayoutViewWithLayer {
-
-    private enum ZPositioning: CGFloat {
-        case wallpaperContent = 0
-        case wallpaperDimming = 1
-        case selectionHighlight = 2
-    }
+class CVBackgroundContainer: ManualLayoutViewWithLayer, WallpaperBlurProvider {
 
     fileprivate var wallpaperView: WallpaperView?
 
-    public weak var delegate: CVBackgroundContainerDelegate?
+    weak var delegate: CVBackgroundContainerDelegate?
 
-    public init() {
+    init() {
         super.init(name: "CVBackgroundContainer")
 
-        self.shouldDeactivateConstraints = false
-        self.isUserInteractionEnabled = false
-        // Render all background views behind the collection view.
-        self.layer.zPosition = -1
+        shouldDeactivateConstraints = false
+        isUserInteractionEnabled = false
 
         // Wallpaper blocks voiceover's ability to focus on the
         // correct message when a user opens a conversation since it
         // appears later in the subview array than the message collection view.
         // Hide it from the accessibility tree so voiceover users can read messages properly.
-        self.accessibilityElementsHidden = true
+        accessibilityElementsHidden = true
     }
 
-    public func set(wallpaperView: WallpaperView?) {
-        self.wallpaperView?.contentView?.removeFromSuperview()
-        self.wallpaperView?.dimmingView?.removeFromSuperview()
+    func set(wallpaperView: WallpaperView?) {
+        if let previousWallpaperView = self.wallpaperView {
+            previousWallpaperView.contentView?.removeFromSuperview()
+            previousWallpaperView.dimmingView?.removeFromSuperview()
+        }
+
         self.wallpaperView = wallpaperView
 
         if let wallpaperView {
-            self.backgroundColor = .clear
+            backgroundColor = .clear
 
             if let contentView = wallpaperView.contentView {
                 addSubview(contentView)
-                contentView.layer.zPosition = ZPositioning.wallpaperContent.rawValue
             }
             if let dimmingView = wallpaperView.dimmingView {
                 addSubview(dimmingView)
-                dimmingView.layer.zPosition = ZPositioning.wallpaperDimming.rawValue
             }
 
             setNeedsLayout()
         } else {
-            self.backgroundColor = Theme.backgroundColor
+            backgroundColor = .Signal.background
         }
     }
 
-    override public func layoutSubviews() {
-        AssertIsOnMainThread()
-
+    override func layoutSubviews() {
         super.layoutSubviews()
 
         wallpaperView?.contentView?.frame = bounds
@@ -72,12 +61,10 @@ public class CVBackgroundContainer: ManualLayoutViewWithLayer {
 
         delegate?.updateScrollingContent()
     }
-}
 
-// MARK: -
+    // MARK: - WallpaperBlurProvider
 
-extension CVBackgroundContainer: WallpaperBlurProvider {
-    public var wallpaperBlurState: WallpaperBlurState? {
+    var wallpaperBlurState: WallpaperBlurState? {
         wallpaperView?.blurProvider?.wallpaperBlurState
     }
 }
@@ -86,9 +73,7 @@ extension CVBackgroundContainer: WallpaperBlurProvider {
 
 extension ConversationViewController: CVBackgroundContainerDelegate {
 
-    public func updateScrollingContent() {
-        AssertIsOnMainThread()
-
+    func updateScrollingContent() {
         UIView.performWithoutAnimation {
             for cell in collectionView.visibleCells {
                 guard let cell = cell as? CVCell else {

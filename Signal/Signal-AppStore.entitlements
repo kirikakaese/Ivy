@@ -8,7 +8,22 @@
      notifications show the sender's picture. -->
 <dict>
 	<key>aps-environment</key>
+<<<<<<< HEAD
 	<string>production</string>
+=======
+	<string>development</string>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:signal.art</string>
+		<string>applinks:signal.tube</string>
+		<string>applinks:signal.group</string>
+		<string>applinks:signal.me</string>
+		<string>applinks:signaldonations.org</string>
+		<string>applinks:signal.link</string>
+		<string>webcredentials:signal.org</string>
+		<string>webcredentials:login.signal.org</string>
+	</array>
+>>>>>>> upstream/8.41.0.2075
 	<key>com.apple.developer.default-data-protection</key>
 	<string>NSFileProtectionComplete</string>
 	<key>com.apple.developer.usernotifications.communication</key>
@@ -17,6 +32,21 @@
 	<array>
 		<string>group.$(SIGNAL_BUNDLEID_PREFIX).ivy.group</string>
 	</array>
+<<<<<<< HEAD
+=======
+	<key>com.apple.security.hardened-process</key>
+	<true/>
+	<key>com.apple.security.hardened-process.checked-allocations</key>
+	<true/>
+	<key>com.apple.security.hardened-process.dyld-ro</key>
+	<true/>
+	<key>com.apple.security.hardened-process.enhanced-security-version-string</key>
+	<string>2</string>
+	<key>com.apple.security.hardened-process.hardened-heap</key>
+	<true/>
+	<key>com.apple.security.hardened-process.platform-restrictions-string</key>
+	<string>2</string>
+>>>>>>> upstream/8.41.0.2075
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(SIGNAL_BUNDLEID_PREFIX).ivy</string>

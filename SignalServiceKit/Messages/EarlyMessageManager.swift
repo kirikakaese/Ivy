@@ -167,9 +167,9 @@ public class EarlyMessageManager {
     private static let maxEarlyEnvelopeSize: Int = 1024
     private static let maxQueuedPerMessage: Int = 128
 
-    private let pendingEnvelopeStore = NewKeyValueStore(collection: "EarlyEnvelopesStore")
-    private let pendingReceiptStore = NewKeyValueStore(collection: "EarlyReceiptsStore")
-    private var metadataStore = KeyValueStore(collection: "EarlyMessageManager.metadata")
+    private let pendingEnvelopeStore = KeyValueStore(collection: "EarlyEnvelopesStore")
+    private let pendingReceiptStore = KeyValueStore(collection: "EarlyReceiptsStore")
+    private let metadataStore = KeyValueStore(collection: "EarlyMessageManager.metadata")
 
     public init(appReadiness: AppReadiness) {
 
@@ -569,13 +569,13 @@ public class EarlyMessageManager {
         }
 
         let trimmedReceiptsKey = "trimmedReceiptsKey"
-        let hasTrimmedReceipts = self.metadataStore.getBool(
-            trimmedReceiptsKey,
-            defaultValue: false,
-            transaction: transaction,
-        )
+        let hasTrimmedReceipts = self.metadataStore.fetchValue(
+            Bool.self,
+            forKey: trimmedReceiptsKey,
+            tx: transaction,
+        ) ?? false
         guard !hasTrimmedReceipts else { return }
-        self.metadataStore.setBool(true, key: trimmedReceiptsKey, transaction: transaction)
+        self.metadataStore.writeValue(true, forKey: trimmedReceiptsKey, tx: transaction)
 
         var removedTotal: Int = 0
         for receiptKey in remainingReceiptKeys {

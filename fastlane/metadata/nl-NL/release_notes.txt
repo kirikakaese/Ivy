@@ -1,1 +1,6 @@
+<<<<<<< HEAD
 • Signal is nu geoptimaliseerd voor iPhone Duo. Met slechts één update ben je helemaal klaar voor twee schermen. In de toekomst zullen er meer verbeteringen worden toegepast.
+=======
+• Vernieuwd stickertoetsenbord met onder andere een nieuwe zoekfunctie.
+• Deze update bevat ook aanvullende interfaceverbeteringen voor iPhone Duo.
+>>>>>>> upstream/8.41.0.2075

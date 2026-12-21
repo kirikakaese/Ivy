@@ -313,8 +313,28 @@ public class RemoteConfig {
 
     // MARK: -
 
+    public var enableScreenshotBlocking: Bool {
+        return isEnabled(.enableScreenshotBlocking, defaultValue: true)
+    }
+
+    // MARK: -
+
+    public var clearNotificationsOnAppActivate: Bool {
+        return isEnabled(.clearNotificationsOnAppActivate)
+    }
+
+    // MARK: -
+
     public var shouldCheckForServiceExtensionFailures: Bool {
         return !isEnabled(.serviceExtensionFailureKillSwitch)
+    }
+
+    public var serviceExtensionDeliveryLoopEntireOperationThreshold: UInt64 {
+        return getUInt64Value(forFlag: .serviceExtensionDeliveryLoopEntireOperationThreshold, defaultValue: 0)
+    }
+
+    public var serviceExtensionDeliveryLoopMessageDeliveryThreshold: UInt64 {
+        return getUInt64Value(forFlag: .serviceExtensionDeliveryLoopMessageDeliveryThreshold, defaultValue: 0)
     }
 
     // MARK: -
@@ -393,14 +413,54 @@ public class RemoteConfig {
 
     // MARK: -
 
+    /// The maximum number of attachments in an outgoing envelope that may
+    /// include an incremental MAC.
+    public var maxIncrementalMacsPerEnvelope: Int {
+        let value = getUInt32Value(
+            forFlag: .maxIncrementalMacsPerEnvelope,
+            defaultValue: 10,
+        )
+        return Int(value)
+    }
+
+    // MARK: -
+
     public var wifiAwareDeviceTransferEnabled: Bool {
-        return !isEnabled(.wifiAwareDeviceTransferKillSwitch, defaultValue: false) && BuildFlags.wifiAwareDeviceTransfer
+        return !isEnabled(.wifiAwareDeviceTransferKillSwitch, defaultValue: false)
     }
 
     // MARK: -
 
     public var accountIdentifierSharingSend: Bool {
         return BuildFlags.accountIdentifierSharingSend || isEnabled(.contactSharingV2)
+    }
+
+    // MARK: -
+
+    public var groupDataDeletionSend: Bool {
+        return BuildFlags.groupDataDeletionSend && isEnabled(.groupDataDeletionSend)
+    }
+
+    public var groupDataDeletionSkipCapabilityCheck: Bool {
+        return isEnabled(.groupDataDeletionSkipCapabilityCheck)
+    }
+
+    // MARK: -
+
+    public var maxMfaKeys: Int {
+        let value = getUInt32Value(
+            forFlag: .maxMfaKeys,
+            defaultValue: 10,
+        )
+        return Int(value)
+    }
+
+    public var maxTotpApps: Int {
+        let value = getUInt32Value(
+            forFlag: .maxTotpApps,
+            defaultValue: 2,
+        )
+        return Int(value)
     }
 
     // MARK: - RingRTC
@@ -425,6 +485,15 @@ public class RemoteConfig {
 
     public var ringrtcNwPathMonitorTrial: Bool {
         return !isEnabled(.ringrtcNwPathMonitorTrialKillSwitch, defaultValue: false)
+    }
+
+    /// Value for the WebRTC field trial "WebRTC-Audio-NetEqSmartFlushing".
+    public var ringrtcSmartFlushing: String? {
+        return value(.ringrtcSmartFlushing)
+    }
+
+    public var ringrtcH265Enabled: Bool {
+        return isEnabled(.ringrtcH265Enabled, defaultValue: false)
     }
 
     public var ringrtcVp9Enabled: Bool {
@@ -660,8 +729,19 @@ public class RemoteConfig {
 
     // MARK: -
 
+    /// Parses an interval (in seconds) from the server.
+    ///
+    /// We must handle these carefully because they can cause a crash loop if
+    /// we try to cast an invalid one.
+    ///
+    /// NB: The one year limit is arbitrary. It's larger than any value we expect to configure
+    /// right now and small enough to not cause a crash.
     private func interval(_ flag: ValueFlag, defaultInterval: TimeInterval) -> TimeInterval {
-        guard let intervalString: String = value(flag), let interval = TimeInterval(intervalString) else {
+        guard let intervalString: String = value(flag) else {
+            return defaultInterval
+        }
+        guard let interval = TimeInterval(intervalString), 0 <= interval, interval <= .year else {
+            Logger.warn("Ignoring invalid interval for \(flag.rawValue): \(intervalString)")
             return defaultInterval
         }
         return interval
@@ -718,9 +798,13 @@ private enum IsEnabledFlag: String, FlagType {
     case cardGiftDonationKillSwitch = "ios.cardGiftDonationKillSwitch"
     case cardMonthlyDonationKillSwitch = "ios.cardMonthlyDonationKillSwitch"
     case cardOneTimeDonationKillSwitch = "ios.cardOneTimeDonationKillSwitch"
-    case contactSharingV2 = "ios.contactSharingV2"
+    case clearNotificationsOnAppActivate = "ios.clearNotificationsOnAppActivate"
+    case contactSharingV2 = "ios.contactSharingV2.2"
     case enableAutoAPNSRotation = "ios.enableAutoAPNSRotation"
     case enableGifSearch = "global.gifSearch"
+    case enableScreenshotBlocking = "ios.enableScreenshotBlocking"
+    case groupDataDeletionSend = "ios.groupDeleteData.send"
+    case groupDataDeletionSkipCapabilityCheck = "ios.groupDeleteData.skipCapabilityCheck"
     case messageResendKillSwitch = "ios.messageResendKillSwitch"
     case paymentsResetKillSwitch = "ios.paymentsResetKillSwitch"
     case paypalGiftDonationKillSwitch = "ios.paypalGiftDonationKillSwitch"
@@ -728,6 +812,7 @@ private enum IsEnabledFlag: String, FlagType {
     case paypalOneTimeDonationKillSwitch = "ios.paypalOneTimeDonationKillSwitch"
     case ringrtcNwPathMonitorTrialKillSwitch = "ios.ringrtcNwPathMonitorTrialKillSwitch"
     case ringrtcSvcEnabled = "ios.ringrtcSvcEnabled"
+    case ringrtcH265Enabled = "ios.ringrtcH265Enabled"
     case ringrtcVp9Enabled = "ios.ringrtcVp9Enabled.2"
     case serviceExtensionFailureKillSwitch = "ios.serviceExtensionFailureKillSwitch"
     case wifiAwareDeviceTransferKillSwitch = "ios.wifiAwareDeviceTransferKillSwitch"
@@ -746,9 +831,13 @@ private enum IsEnabledFlag: String, FlagType {
         case .cardGiftDonationKillSwitch: false
         case .cardMonthlyDonationKillSwitch: false
         case .cardOneTimeDonationKillSwitch: false
+        case .clearNotificationsOnAppActivate: true
         case .contactSharingV2: false
         case .enableAutoAPNSRotation: false
         case .enableGifSearch: false
+        case .enableScreenshotBlocking: true
+        case .groupDataDeletionSend: true
+        case .groupDataDeletionSkipCapabilityCheck: true
         case .messageResendKillSwitch: false
         case .paymentsResetKillSwitch: false
         case .paypalGiftDonationKillSwitch: false
@@ -757,6 +846,7 @@ private enum IsEnabledFlag: String, FlagType {
         case .ringrtcNwPathMonitorTrialKillSwitch: true // cached during launch, so not hot-swapped in practice
         case .ringrtcSvcEnabled: false
         case .ringrtcVp9Enabled: true
+        case .ringrtcH265Enabled: true
         case .serviceExtensionFailureKillSwitch: true
         case .wifiAwareDeviceTransferKillSwitch: true
 #if TESTABLE_BUILD
@@ -777,19 +867,22 @@ private enum ValueFlag: String, FlagType {
     case backupAttachmentMaxEncryptedBytes = "ios.backupAttachments.maxBytes"
     case backupListMediaDefaultRefreshIntervalMs = "ios.backupListMediaDefaultRefreshIntervalMs"
     case backupListMediaOutOfQuotaRefreshIntervalMs = "ios.backupListMediaOutOfQuotaRefreshIntervalMs"
-    case callQualitySurveyPPM = "ios.callQualitySurveyPPM"
+    case callQualitySurveyPPM = "ios.callQualitySurveyPPM2"
     case cdsSyncInterval = "cds.syncInterval.seconds"
     case clientExpiration = "ios.clientExpiration"
     case creditAndDebitCardDisabledRegions = "global.donations.ccDisabledRegions"
     case idealEnabledRegions = "global.donations.idealEnabledRegions"
     case maxGroupCallRingSize = "global.calling.maxGroupCallRingSize"
+    case maxIncrementalMacsPerEnvelope = "global.maxIncrementalMacsPerEnvelope"
     case maxGroupSizeHardLimit = "global.groupsv2.groupSizeHardLimit"
     case maxGroupSizeRecommended = "global.groupsv2.maxGroupSize"
+    case maxMfaKeys = "global.maxMfaKeys"
     case maxNicknameLength = "global.nicknames.max"
     case maxPollOptionReceiveCount = "ios.polls.maxReceiveOptionCount"
     case maxPollOptionSendCount = "ios.polls.maxSendOptionCount"
     case maxSenderKeyAge = "ios.maxSenderKeyAge"
     case maxThumbnailFileSizeBytes = "global.backups.maxThumbnailFileSizeBytes"
+    case maxTotpApps = "global.maxTotpApps"
     case mediaTierFallbackCdnNumber = "global.backups.mediaTierFallbackCdnNumber"
     case messageQueueTimeInSeconds = "global.messageQueueTimeInSeconds"
     case messageSendLogEntryLifetime = "ios.messageSendLogEntryLifetime"
@@ -803,12 +896,15 @@ private enum ValueFlag: String, FlagType {
     case reactiveProfileKeyAttemptInterval = "ios.reactiveProfileKeyAttemptInterval"
     case replaceableInteractionExpiration = "ios.replaceableInteractionExpiration"
     case ringrtcDredDuration = "ios.ringrtcDredDuration"
+    case ringrtcSmartFlushing = "ios.ringrtcSmartFlushing"
     case ringrtcSvcMaxBitrateBps = "ios.ringrtcSvcMaxBitrateBps"
     case ringrtcSvcMode = "ios.ringrtcSvcMode"
     case ringrtcSvcModeForScreenshare = "ios.ringrtcSvcModeForScreenshare"
     case ringrtcVp9DeviceModelDecodeDenylist = "ios.ringrtcVp9DeviceModelDecodeDenylist"
     case ringrtcVp9DeviceModelDenylist = "ios.ringrtcVp9DeviceModelDenylist"
     case sepaEnabledRegions = "global.donations.sepaEnabledRegions"
+    case serviceExtensionDeliveryLoopEntireOperationThreshold = "ios.serviceExtensionDeliveryLoopEntireOperationThreshold"
+    case serviceExtensionDeliveryLoopMessageDeliveryThreshold = "ios.serviceExtensionDeliveryLoopMessageDeliveryThreshold"
     case standardMediaQualityLevel = "ios.standardMediaQualityLevel"
     case videoAttachmentMaxEncryptedBytes = "ios.videoAttachments.maxBytes"
 
@@ -836,11 +932,14 @@ private enum ValueFlag: String, FlagType {
         case .maxGroupCallRingSize: true
         case .maxGroupSizeHardLimit: true
         case .maxGroupSizeRecommended: true
+        case .maxIncrementalMacsPerEnvelope: true
+        case .maxMfaKeys: true
         case .maxNicknameLength: false
         case .maxPollOptionReceiveCount: true
         case .maxPollOptionSendCount: true
         case .maxSenderKeyAge: true
         case .maxThumbnailFileSizeBytes: true
+        case .maxTotpApps: true
         case .mediaTierFallbackCdnNumber: true
         case .messageQueueTimeInSeconds: false
         case .messageSendLogEntryLifetime: false
@@ -854,12 +953,15 @@ private enum ValueFlag: String, FlagType {
         case .reactiveProfileKeyAttemptInterval: true
         case .replaceableInteractionExpiration: false
         case .ringrtcDredDuration: true
+        case .ringrtcSmartFlushing: false
         case .ringrtcSvcMaxBitrateBps: true
         case .ringrtcSvcMode: true
         case .ringrtcSvcModeForScreenshare: true
         case .ringrtcVp9DeviceModelDecodeDenylist: true
         case .ringrtcVp9DeviceModelDenylist: true
         case .sepaEnabledRegions: true
+        case .serviceExtensionDeliveryLoopEntireOperationThreshold: true
+        case .serviceExtensionDeliveryLoopMessageDeliveryThreshold: true
         case .standardMediaQualityLevel: true
         case .videoAttachmentMaxEncryptedBytes: true
 #if TESTABLE_BUILD
@@ -1281,11 +1383,11 @@ struct RemoteConfigStore {
 private extension KeyValueStore {
 
     func removeRemoteConfigIsEnabledFlags(tx: DBWriteTransaction) {
-        removeValue(forKey: Self.remoteConfigIsEnabledFlagsKey, transaction: tx)
+        removeValue(forKey: Self.remoteConfigIsEnabledFlagsKey, tx: tx)
     }
 
     func removeRemoteConfigTimeGatedFlags(tx: DBWriteTransaction) {
-        removeValue(forKey: Self.remoteConfigTimeGatedFlagsKey, transaction: tx)
+        removeValue(forKey: Self.remoteConfigTimeGatedFlagsKey, tx: tx)
     }
 
     // MARK: - Remote Config Enabled Flags
@@ -1293,13 +1395,11 @@ private extension KeyValueStore {
     private static var remoteConfigIsEnabledFlagsKey: String { "remoteConfigKey" }
 
     func getRemoteConfigIsEnabledFlags(transaction: DBReadTransaction) -> [String: Bool]? {
-        let decodedValue = getDictionary(
-            Self.remoteConfigIsEnabledFlagsKey,
-            keyClass: NSString.self,
-            objectClass: NSNumber.self,
-            transaction: transaction,
-        ) as [String: NSNumber]?
-        return decodedValue?.mapValues { $0.boolValue }
+        return try? fetchJSONAsValue(
+            [String: Bool].self,
+            forKey: Self.remoteConfigIsEnabledFlagsKey,
+            tx: transaction,
+        )
     }
 
     // MARK: - Remote Config Value Flags
@@ -1307,19 +1407,18 @@ private extension KeyValueStore {
     private static var remoteConfigValueFlagsKey: String { "remoteConfigValueFlags" }
 
     func getRemoteConfigValueFlags(transaction: DBReadTransaction) -> [String: String]? {
-        return getDictionary(
-            Self.remoteConfigValueFlagsKey,
-            keyClass: NSString.self,
-            objectClass: NSString.self,
-            transaction: transaction,
-        ) as [String: String]?
+        return try? fetchJSONAsValue(
+            [String: String].self,
+            forKey: Self.remoteConfigValueFlagsKey,
+            tx: transaction,
+        )
     }
 
     func setRemoteConfigValueFlags(_ newValue: [String: String], transaction: DBWriteTransaction) {
-        return setObject(
-            newValue as [NSString: NSString] as NSDictionary,
-            key: Self.remoteConfigValueFlagsKey,
-            transaction: transaction,
+        writeValueAsJSON(
+            newValue,
+            forKey: Self.remoteConfigValueFlagsKey,
+            tx: transaction,
         )
     }
 
@@ -1328,12 +1427,11 @@ private extension KeyValueStore {
     private static var remoteConfigTimeGatedFlagsKey: String { "remoteConfigTimeGatedFlags" }
 
     func getRemoteConfigTimeGatedFlags(transaction: DBReadTransaction) -> [String: Date]? {
-        return getDictionary(
-            Self.remoteConfigTimeGatedFlagsKey,
-            keyClass: NSString.self,
-            objectClass: NSDate.self,
-            transaction: transaction,
-        ) as [String: Date]?
+        return try? fetchJSONAsValue(
+            [String: Date].self,
+            forKey: Self.remoteConfigTimeGatedFlagsKey,
+            tx: transaction,
+        )
     }
 
     // MARK: - Last Fetched
@@ -1341,11 +1439,11 @@ private extension KeyValueStore {
     var lastFetchedKey: String { "lastFetchedKey" }
 
     func getLastFetched(transaction: DBReadTransaction) -> Date? {
-        return getDate(lastFetchedKey, transaction: transaction)
+        return fetchValue(Date.self, forKey: lastFetchedKey, tx: transaction)
     }
 
     func setLastFetched(_ newValue: Date, transaction: DBWriteTransaction) {
-        return setDate(newValue, key: lastFetchedKey, transaction: transaction)
+        return writeValue(newValue, forKey: lastFetchedKey, tx: transaction)
     }
 
     // MARK: - Clock Skew
@@ -1353,11 +1451,11 @@ private extension KeyValueStore {
     var clockSkewKey: String { "clockSkewKey" }
 
     func getLastKnownClockSkew(transaction: DBReadTransaction) -> TimeInterval {
-        return getDouble(clockSkewKey, defaultValue: 0, transaction: transaction)
+        return fetchValue(Double.self, forKey: clockSkewKey, tx: transaction) ?? 0
     }
 
     func setClockSkew(_ newValue: TimeInterval, transaction: DBWriteTransaction) {
-        return setDouble(newValue, key: clockSkewKey, transaction: transaction)
+        return writeValue(newValue, forKey: clockSkewKey, tx: transaction)
     }
 
     // MARK: - ETag
@@ -1365,10 +1463,10 @@ private extension KeyValueStore {
     private var eTagKey: String { "eTag" }
 
     func getETag(tx: DBReadTransaction) -> String? {
-        return getString(eTagKey, transaction: tx)
+        return fetchValue(String.self, forKey: eTagKey, tx: tx)
     }
 
     func setETag(_ newValue: String?, tx: DBWriteTransaction) {
-        setString(newValue, key: eTagKey, transaction: tx)
+        writeValue(newValue, forKey: eTagKey, tx: tx)
     }
 }

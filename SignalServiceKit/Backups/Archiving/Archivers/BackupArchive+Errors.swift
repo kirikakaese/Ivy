@@ -33,6 +33,10 @@ extension BackupArchive {
             /// e.g. we try to archive a message to a recipient aci, but that aci has no ``BackupArchive.RecipientId``.
             case referencedRecipientIdMissing(RecipientArchivingContext.Address)
 
+            /// The object we are archiving references a recipient that should already have an id assigned
+            /// from having been archived, but does not.
+            case referencedRecipientIdMissing2(SignalRecipient.RowId)
+
             /// The object we are archiving references a chat that should already have an id assigned
             /// from having been archived, but does not.
             /// e.g. we try to archive a message to a thread, but that group has no ``BackupArchive.ChatId``.
@@ -42,9 +46,6 @@ extension BackupArchive {
             /// from having been archived, but does not.
             /// e.g. we try to archive the chat style of a thread, but there is no ``BackupArchive.CustomChatColorId``.
             case referencedCustomChatColorMissing(CustomChatColor.Key)
-
-            /// We were unable to fetch the OWSRecipientIdentity for a recipient.
-            case unableToFetchRecipientIdentity(RawError)
 
             /// A V2 group *thread* that lacks a master key.
             case groupMasterKeyError(RawError)
@@ -104,9 +105,6 @@ extension BackupArchive {
             /// We only support backing up 1:1 story replies.
             case storyReplyInGroupThread
 
-            /// A reaction has an invalid or missing author address information, causing the
-            /// reaction to be skipped.
-            case invalidReactionAddress
             /// A reaction has an invalid (too large) timestamp.
             case invalidReactionTimestamp
 
@@ -293,6 +291,7 @@ extension BackupArchive {
             switch type {
             case
                 .referencedRecipientIdMissing,
+                .referencedRecipientIdMissing2,
                 .referencedThreadIdMissing,
                 .referencedCustomChatColorMissing,
                 .contactThreadMissingAddress,
@@ -306,7 +305,6 @@ extension BackupArchive {
                 .groupMasterKeyError,
                 .groupMasterKeyWarning,
                 .themedCustomChatColor,
-                .unableToFetchRecipientIdentity,
                 .distributionListMissingDistributionId,
                 .distributionListHasDefaultViewMode,
                 .customDistributionListBlocklistViewMode,
@@ -323,7 +321,6 @@ extension BackupArchive {
                 .storyReplyAuthorMissingAci,
                 .storyReplyEmptyContents,
                 .storyReplyInGroupThread,
-                .invalidReactionAddress,
                 .invalidReactionTimestamp,
                 .emptyGroupUpdate,
                 .missingLocalProfile,
@@ -380,9 +377,9 @@ extension BackupArchive {
             case
                 .streamWriteError,
                 .referencedRecipientIdMissing,
+                .referencedRecipientIdMissing2,
                 .referencedThreadIdMissing,
                 .referencedCustomChatColorMissing,
-                .unableToFetchRecipientIdentity,
                 .groupMasterKeyError,
                 .themedCustomChatColor,
                 .distributionListMissingDistributionId,
@@ -397,7 +394,6 @@ extension BackupArchive {
                 .storyReplyAuthorMissingAci,
                 .storyReplyEmptyContents,
                 .storyReplyInGroupThread,
-                .invalidReactionAddress,
                 .invalidReactionTimestamp,
                 .emptyGroupUpdate,
                 .missingLocalProfile,
@@ -643,6 +639,7 @@ extension BackupArchive {
                 /// The text body in a quoted message was too long (as enforced by standard message sending).
                 /// Oversized text in quotes is unsupported on all platforms.
                 case quotedMessageOversizeText
+                case quotedMessagePrivateReplyRecipientNotGroup
 
                 /// A link preview with an empty string for the url
                 case linkPreviewEmptyUrl
@@ -809,6 +806,19 @@ extension BackupArchive {
 
                 /// The admin delete author had an invalid non-contact address
                 case adminDeleteAuthorNotContact
+
+                /// A sticker favorite had invalid pack info
+                case invalidFavoriteStickerPackInfo
+
+                /// A chat folder ID was not a 16-byte UUID.
+                case invalidChatFolderId
+                /// A folder ID or the All Chats folder appeared more than once.
+                case duplicateChatFolder
+                /// A folder member was not a contact, Note to Self, or stored group.
+                case invalidChatFolderRecipient(RecipientId)
+
+                /// A hidden sticker pack had invalid pack info
+                case invalidHiddenStickerPackInfo
             }
 
             /// The proto contained invalid or self-contradictory data, e.g an invalid ACI.
@@ -916,6 +926,7 @@ extension BackupArchive {
                     .longTextStandardMessageMissingBody,
                     .quotedMessageEmptyContent,
                     .quotedMessageOversizeText,
+                    .quotedMessagePrivateReplyRecipientNotGroup,
                     .linkPreviewEmptyUrl,
                     .linkPreviewUrlNotInBody,
                     .contactMessageMissingContactAttachment,
@@ -968,7 +979,12 @@ extension BackupArchive {
                     .pinMessageAuthorNotContact,
                     .invalidNumberOfPinnedMessages,
                     .sentTimestampOverflowedLocalType,
-                    .adminDeleteAuthorNotContact:
+                    .adminDeleteAuthorNotContact,
+                    .invalidFavoriteStickerPackInfo,
+                    .invalidChatFolderId,
+                    .duplicateChatFolder,
+                    .invalidChatFolderRecipient,
+                    .invalidHiddenStickerPackInfo:
                     return typeLogString
                 }
             case .referencedChatThreadNotFound, .referencedGroupThreadNotFound, .failedToCreateAttachment:
@@ -1033,6 +1049,7 @@ extension BackupArchive {
                     .longTextStandardMessageWithOversizeBody,
                     .longTextStandardMessageMissingBody,
                     .quotedMessageOversizeText,
+                    .quotedMessagePrivateReplyRecipientNotGroup,
                     .linkPreviewEmptyUrl,
                     .contactMessageMissingContactAttachment,
                     .contactAttachmentPhoneNumberMissingValue,
@@ -1084,7 +1101,12 @@ extension BackupArchive {
                     .pinMessageAuthorNotContact,
                     .invalidNumberOfPinnedMessages,
                     .sentTimestampOverflowedLocalType,
-                    .adminDeleteAuthorNotContact:
+                    .adminDeleteAuthorNotContact,
+                    .invalidFavoriteStickerPackInfo,
+                    .invalidChatFolderId,
+                    .duplicateChatFolder,
+                    .invalidChatFolderRecipient,
+                    .invalidHiddenStickerPackInfo:
                     return .error
                 case .quotedMessageEmptyContent:
                     // It was historically possible to end up with a quote that

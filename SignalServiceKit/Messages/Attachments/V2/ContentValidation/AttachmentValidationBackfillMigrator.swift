@@ -27,7 +27,7 @@ public protocol AttachmentValidationBackfillMigrator {
     func runNextBatch() async -> Bool
 }
 
-enum ValidationBackfill: Int, CaseIterable {
+enum ValidationBackfill: Int64, CaseIterable {
 
     case recomputeAudioDurations = 1
 
@@ -250,7 +250,7 @@ public class AttachmentValidationBackfillMigratorImpl: AttachmentValidationBackf
                 localRelativeFilePath: nil,
                 localRelativeFilePathThumbnail: nil,
                 localRelativeFilePathAudioWaveform: nil,
-                localRelativeFilePathVideoStillFrame: streamInfo.cachedVideoStillFrameRelativeFilePath,
+                localRelativeFilePathVideoStillFrame: streamInfo.videoStillFrameRelativeFilePath,
                 timestamp: dateProvider().ows_millisecondsSince1970,
             )
         }()
